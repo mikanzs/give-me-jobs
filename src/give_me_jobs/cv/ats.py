@@ -11,7 +11,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .. import ats_match
+from .. import ats_match, checks as readability
 from ..profile import Profile, Taxonomy, jd_keywords, required_years
 from ..textutil import contains_term, fold
 from .parse import ParsedDoc, parse
@@ -129,8 +129,10 @@ def detect_language(text: str) -> str:
 
 def assess(cv_path: Path, jd: str, title: str, ats: str, profile: Profile, tax: Taxonomy,
            unmet_mandatory: list[str] | None = None, cv_language: str = "en",
-           match: dict | None = None) -> CVAssessment:
-    """`match`: the Job's ATS match explanation; without one, the rough estimate (no AI) stands in."""
+           match: dict | None = None,
+           limits: readability.FileLimits = readability.GENERAL_LIMITS) -> CVAssessment:
+    """`match`: the Job's ATS match explanation; without one, the rough estimate (no AI) stands in. `limits`: the
+    employer system's CV file limits, for the readability check."""
     doc = parse(cv_path)
     checks = parsing_checks(doc, profile)
     cv_f = fold(doc.text)
@@ -189,7 +191,7 @@ def assess(cv_path: Path, jd: str, title: str, ats: str, profile: Profile, tax: 
                and not any(contains_term(cv_f, v) for v in tax.variants(r["skill"]))]
     addable = list(dict.fromkeys(surface + addable))  # the Tailored CV names the Must-haves first
     jd_lang = detect_language(jd)
-    decision, reasons = _decide(percent, surface, readability_failures(checks),
+    decision, reasons = _decide(percent, surface, readability_failures(cv_path, checks, limits),
                                 [c for c in qual if c.status == "fail"], jd_lang, cv_language)
     if gaps:
         reasons.append(f"Not in your Fact bank, so never added: {', '.join(gaps[:8])}.")
@@ -200,9 +202,12 @@ def assess(cv_path: Path, jd: str, title: str, ats: str, profile: Profile, tax: 
                         ats_match=percent, surface=surface)
 
 
-def readability_failures(checks: list[Check]) -> list[Check]:
-    """The parsing checks this CV fails: each one a risk of the employer's system not scoring it at all."""
-    return [c for c in checks if c.status == "fail"]
+def readability_failures(cv_path: Path, checks: list[Check],
+                         limits: readability.FileLimits = readability.GENERAL_LIMITS) -> list[Check]:
+    """What the CV readability check (checks.py: the parsing checks plus the system's file format and size limits)
+    finds this CV failing: each one a risk of the employer's system not scoring it at all."""
+    return [Check(i["name"], i["status"], i["detail"])
+            for i in readability.readability(cv_path, checks, limits)["items"] if i["status"] == "fail"]
 
 
 def _decide(percent: int | None, surface: list[str], unreadable: list[Check], qual_fail: list[Check],

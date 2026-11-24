@@ -46,6 +46,17 @@ def _require_fact_bank(a) -> None:
         raise typer.Exit(1)
 
 
+def _refused(ev: dict) -> bool:
+    """Whether the evaluation was refused (no Fact bank yet); says why, and that the jobs wait for onboarding."""
+    if ev.get("status") != "onboarding_needed":
+        return False
+    typer.echo(f"{ev['detail']}\nJobs are not scored until then: they stay new.")
+    return True
+
+
+SCORING_METHODS = {"heuristic": "rules-based scoring", "llm": "AI scoring"}  # how the tracker's fit_method reads
+
+
 def _print_jobs(rows, limit: int = 30) -> None:
     for r in rows[:limit]:
         typer.echo(f"{r['uid'][:8]}  {str(r['fit_score'] or '—'):>3}  {r['stage']:<12} {(r['eligibility'] or '—'):<10} "
@@ -94,7 +105,7 @@ def doctor():
     walk(s.answers)
     typer.echo(f"gmj {__version__}  root={s.root}")
     typer.echo(f"  Fact bank: {s.onboarding_needed or 'ok (' + str(s.get('paths.master_profile')) + ')'}")
-    typer.echo(_ai_status(llm))
+    typer.echo(f"  LLM ({llm.provider}/{llm.model}): {llm.check()}")
     typer.echo(f"  Browser automation: {pw_ok}")
     typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
     typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
@@ -114,26 +125,6 @@ def _schedule_status(s) -> str:
         return scheduler.status(s)
     except Exception as e:  # the doctor reports; it never stops on a check
         return f"could not check ({type(e).__name__}: {e})"
-
-
-def _ai_status(llm) -> str:
-    """The doctor's AI line. For Claude Code: is it installed, and does one minimal tool-free call get an answer?"""
-    from .llm import LLMUnavailable
-    label = f"  LLM ({llm.provider}/{llm.model})"
-    if llm.provider != "claude_code":
-        return f"{label}: {'ok' if llm.available else 'not configured → heuristic scoring only; no custom CVs/cover letters'}"
-    without = "until then heuristic scoring only; no custom CVs/cover letters"
-    exe = llm.claude_code.executable
-    if not exe:
-        return f"{label}: Claude Code not found → install it (https://claude.com/claude-code) and sign in; {without}"
-    try:
-        llm.complete("This is a connection check.", "Reply with the single word OK.", fast=True)
-    except LLMUnavailable as e:
-        return (f"{label}: Claude Code found ({exe}) but not answering ({e}): not signed in or usage limit "
-                f"reached → run `claude` to sign in or check your usage; {without}")
-    except Exception as e:
-        return f"{label}: Claude Code found ({exe}) but the sign-in check failed ({e})"
-    return f"{label}: Claude Code found and signed in ({exe})"
 
 
 @sources_app.command("check")
@@ -160,6 +151,8 @@ def discover(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON 
             typer.echo(f"  source {k}: {v}")
     if evaluate:
         ev = a.evaluate()
+        if _refused(ev):
+            raise typer.Exit(1)
         typer.echo(f"evaluated {ev['evaluated']} · qualified {len(ev['qualified'])} · review {len(ev['review'])} · low fit {ev['low_fit']} · filtered {ev['filtered']}")
 
 
@@ -175,7 +168,7 @@ def add(url: str, company: str = typer.Option("", help="Company name"), jd_file:
     if location:
         job.location = location
     uid, outcome = a.tracker.upsert_job(job)
-    a.evaluate([uid], force=True)
+    _refused(a.evaluate([uid], force=True))
     typer.echo(f"{outcome}: {uid[:8]}")
     show(uid)
 
@@ -185,6 +178,8 @@ def evaluate(uid: Optional[str] = typer.Argument(None), all_new: bool = True):
     """(Re)score one job, or all new jobs."""
     a = _app()
     ev = a.evaluate([_job(a, uid)["uid"]], force=True) if uid else a.evaluate()
+    if _refused(ev):
+        raise typer.Exit(1)
     typer.echo(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in ev.items()}))
 
 
@@ -205,7 +200,7 @@ def show(uid: str):
     typer.echo(f"stage: {j['stage']} · published: {j['published_at']} · location: {j['location']}")
     typer.echo(f"eligibility: {j['eligibility_evidence']}")
     if j["fit_score"] is not None:
-        typer.echo(f"fit: {j['fit_score']}/100 ({j['fit_method']})")
+        typer.echo(f"fit: {j['fit_score']}/100 ({SCORING_METHODS.get(j['fit_method'], j['fit_method'])})")
         for k, v in json.loads(j["fit_breakdown"] or "{}").items():
             typer.echo(f"   {k:<24} {v}")
         fr = json.loads(j["fit_reasons"] or "{}")
@@ -334,7 +329,7 @@ def monitor():
 
 @app.command()
 def report(weekly: bool = False):
-    """Write the cycle (or weekly) report."""
+    """Write the daily (or weekly) report."""
     from . import reports
     a = _app()
     typer.echo((reports.weekly if weekly else reports.daily)(a))
@@ -350,17 +345,27 @@ def export_cmd():
 
 @app.command("run-daily")
 def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON list of jobs"),
-              mode: Optional[str] = typer.Option(None, help="Override apply.mode")):
-    """The whole cycle: discover → evaluate → prepare → apply → monitor → export → report."""
+              mode: Optional[str] = typer.Option(None, help="Override apply.mode"),
+              scheduled: bool = typer.Option(False, "--scheduled",
+                                             help="Started by the schedule: nobody is at the screen, so assisted "
+                                                  "mode works as dry run")):
+    """One Run: discover → evaluate → prepare → apply → monitor → export → report."""
     from . import reports
     from .export import export
+    from .scheduler import scheduled_apply_mode
     from .sources import discover as disc, load_fixture
     a = _app()
-    cycle = {}
-    jobs_, cycle["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
-    cycle["ingest"] = a.ingest(jobs_)
-    cycle["evaluate"] = a.evaluate()
+    this_run = {}
+    jobs_, this_run["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
+    this_run["ingest"] = a.ingest(jobs_)
+    this_run["evaluate"] = a.evaluate()
+    if _refused(this_run["evaluate"]):  # nothing to prepare or apply yet; the Run still ends cleanly, with its report
+        export(a)
+        typer.echo(f"report: {reports.daily(a, this_run)}")
+        return
     mode = mode or a.s.get("apply.mode", "dry_run")
+    if scheduled:
+        mode, this_run["apply_mode_note"] = scheduled_apply_mode(mode)
     results = []
     for j in a.apply_queue(mode):
         if mode == "auto" and a.tracker.applications_today() >= int(a.s.get("apply.max_per_day", 5)):
@@ -377,9 +382,9 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
                 results.append((j, a.apply(j["uid"], mode=mode)))
         except Exception as e:
             results.append((j, {"status": "failed", "detail": f"{type(e).__name__}: {e}"}))
-    cycle["monitor"] = a.monitor() if not from_file else {}
+    this_run["monitor"] = a.monitor() if not from_file else {}
     export(a)
-    path = reports.daily(a, cycle)
+    path = reports.daily(a, this_run)
     for j, r in results:
         typer.echo(f"  {j['company'][:22]:<22} {j['title'][:45]:<45} → {r['status']}: {str(r.get('detail', ''))[:80]}")
     typer.echo(f"report: {path}")
@@ -426,7 +431,7 @@ def daemon():
     """Run the schedule in the foreground (Docker / always-on machine)."""
     from . import scheduler
     s = load_settings()
-    scheduler.daemon(s, lambda: run_daily(None, None), run_weekly)
+    scheduler.daemon(s, lambda: run_daily(None, None, scheduled=True), run_weekly)
 
 
 # ---------------------------------------------------------------- interviews

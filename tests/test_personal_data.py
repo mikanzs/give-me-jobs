@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from helpers import gmj_in_process, jobs_file
+
 ROOT = Path(__file__).resolve().parents[1]
 
 PERSONAL_PATHS = ["profile/master_profile.yaml", "profile/OPEN_QUESTIONS.md", "CLAUDE.local.md",
@@ -119,3 +121,72 @@ def test_the_example_candidate_is_refused_as_a_fact_bank_even_when_configured(wo
     result = app.prepare(_job(app, "PayLatam")["uid"], check_live=False)
     assert result["status"] == "onboarding_needed" and "example" in result["detail"]
     assert "Marina" not in app.profile.text
+
+
+class RecordingAI:
+    """An AI that is always available and records every call; it must never be asked anything here."""
+    available = True
+    unavailable_reason = None
+
+    def __init__(self):
+        self.calls = []
+
+    def complete(self, system, user, **kw):
+        self.calls.append(user)
+        return "{}"
+
+    def complete_json(self, system, user, **kw):
+        self.calls.append(user)
+        return {}
+
+
+def test_without_a_personal_fact_bank_evaluation_refuses_and_jobs_stay_new(workspace, sample_jobs):
+    shutil.rmtree(workspace / "profile")
+    app = _app(workspace)
+    app.llm = RecordingAI()
+    app.ingest(sample_jobs)
+
+    result = app.evaluate()
+
+    assert result["status"] == "onboarding_needed" and "onboarding needed" in result["detail"]
+    assert result["evaluated"] == 0
+    assert {r["stage"] for r in app.tracker.jobs()} == {"new"}  # scored after onboarding, not before
+    assert app.llm.calls == []  # nothing was sent to the AI
+
+
+def _stages(workspace) -> set:
+    return {r["stage"] for r in _app(workspace).tracker.jobs()}
+
+
+def test_without_a_personal_fact_bank_a_run_ends_cleanly_with_the_onboarding_note(workspace, tmp_path):
+    shutil.rmtree(workspace / "profile")
+
+    run = gmj_in_process("run-daily", "--from-file", str(jobs_file(tmp_path)))
+
+    assert run.exit_code == 0, run.output  # a scheduled Run ends cleanly
+    assert "onboarding needed" in run.output
+    report = Path(run.output.strip().splitlines()[-1].removeprefix("report: "))
+    assert "onboarding needed" in report.read_text(encoding="utf-8")
+    assert _stages(workspace) == {"new"}
+
+
+def test_without_a_personal_fact_bank_evaluate_and_discover_refuse_to_score(workspace, tmp_path):
+    shutil.rmtree(workspace / "profile")
+    jobs = str(jobs_file(tmp_path))
+    assert gmj_in_process("discover", "--from-file", jobs, "--no-evaluate").exit_code == 0  # finding jobs is fine
+
+    for command in (["evaluate"], ["discover", "--from-file", jobs]):
+        refused = gmj_in_process(*command)
+        assert refused.exit_code == 1 and "onboarding needed" in refused.output, (command, refused.output)
+    assert _stages(workspace) == {"new"}
+
+
+def test_without_a_personal_fact_bank_the_doctor_says_onboarding_is_needed(workspace):
+    shutil.rmtree(workspace / "profile")
+    (workspace / "config" / "settings.local.yaml").write_text("llm:\n  provider: none\n", encoding="utf-8")
+
+    doctor = gmj_in_process("doctor")
+
+    assert doctor.exit_code == 0, doctor.output
+    [line] = [line for line in doctor.output.splitlines() if line.strip().startswith("Fact bank:")]
+    assert "onboarding needed" in line

@@ -34,7 +34,7 @@ scoring:
   apply_threshold: 75          # autonomous application only at or above this
   review_threshold: 65         # 65-74 -> review queue
   llm_rescore: true            # use the LLM rubric when an LLM is configured
-  heuristic_prefilter: 45      # only jobs with heuristic score >= this are sent to the LLM (saves tokens)
+  heuristic_prefilter: 45      # only jobs whose rules-based score is >= this are sent to the AI (saves usage)
 
 cv:
   output_dir: data/applications

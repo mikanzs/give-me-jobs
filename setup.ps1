@@ -24,24 +24,39 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     }
 }
 
-Invoke-Step "Python and dependencies from uv.lock" { uv sync --locked --extra dev }
+# Without the contributors' extras; --inexact keeps them when a contributor added them (uv sync --extra dev)
+Invoke-Step "Python and dependencies from uv.lock" { uv sync --locked --inexact }
 Invoke-Step "Chromium for browser automation" { uv run --no-sync playwright install chromium }
 Invoke-Step "Local files from templates (existing ones are never overwritten)" {
     uv run --no-sync python -m give_me_jobs.local_files .
 }
-Invoke-Step "Commit guard" {
+Invoke-Step "Git: commit guard and commit identity" {
     $inCheckout = $false
     if (Get-Command git -ErrorAction SilentlyContinue) {
         git rev-parse --is-inside-work-tree 2>$null | Out-Null
         $inCheckout = $LASTEXITCODE -eq 0
     }
-    if ($inCheckout) {
-        git config --local core.hooksPath .githooks
-        if ($LASTEXITCODE -eq 0) { Write-Host "  active (git core.hooksPath = .githooks)" }
-    } else {
+    if (-not $inCheckout) {
         Write-Host "  not a git checkout (or git is not installed): commit guard not activated"
         $global:LASTEXITCODE = 0
+        return
     }
+    git config --local core.hooksPath .githooks
+    if ($LASTEXITCODE -ne 0) { return }
+    Write-Host "  commit guard active (git core.hooksPath = .githooks)"
+    # The identity is personal, so setup never sets one: it only checks this repository has its own
+    $name = "$(git config --local user.name 2>$null)".Trim()
+    $email = "$(git config --local user.email 2>$null)".Trim()
+    if ($name -and $email) {
+        Write-Host "  commit identity for this repository: $name <$email>"
+    } else {
+        Write-Host "  no commit identity for this repository yet: commits here would carry your global git name and email."
+        Write-Host "  To keep your real email out of the history, set a GitHub no-reply identity for this repository only:"
+        Write-Host '    git config --local user.name "<your GitHub username>"'
+        Write-Host '    git config --local user.email "<id>+<your GitHub username>@users.noreply.github.com"'
+        Write-Host "  (your no-reply address is listed at https://github.com/settings/emails)"
+    }
+    $global:LASTEXITCODE = 0  # a missing identity is advice, not a failure
 }
 $schedule = "Schedule: weekday Runs and the weekly review (Preferences: schedule.*, apply.mode)"
 if ($env:GMJ_SKIP_SCHEDULE -eq "1") {
@@ -51,6 +66,8 @@ if ($env:GMJ_SKIP_SCHEDULE -eq "1") {
     # Re-running replaces the two tasks; they run this folder, so install from the checkout you keep
     Invoke-Step $schedule { uv run --no-sync gmj schedule install }
 }
-Invoke-Step "gmj doctor" { uv run --no-sync gmj doctor }
+Invoke-Step "gmj init: the tracker, the baseline ATS check of your CV (once you have a Fact bank), then gmj doctor" {
+    uv run --no-sync gmj init
+}
 
 Write-Host "`nDone. Run commands with: uv run gmj <command>   (or activate first: .\.venv\Scripts\Activate.ps1)"

@@ -1,9 +1,10 @@
 # give-me-jobs — notes for Claude Code
 
-This repo is a job-search agent for the Candidate (see `GLOSSARY.md`). The `gmj` CLI does the deterministic work; you
-(Claude Code) can act as the LLM layer and the reviewer when no API key is configured, using the slash commands in
-`.claude/commands/`. The Candidate's personal rules live in the git-ignored `CLAUDE.local.md`: read it, when present,
-before acting for the Candidate.
+This repo is a job-search agent for the Candidate (see `GLOSSARY.md`). The `gmj` CLI does the deterministic work.
+Its AI calls go to Claude Code by default (`llm.provider: claude_code`, every tool off, on the Candidate's own
+sign-in). In an interactive session you are the reviewer, using the slash commands in `.claude/commands/`. The
+Candidate's personal rules live in the git-ignored `CLAUDE.local.md`: read it, when present, before acting for the
+Candidate.
 
 ## Hard rules (same as the claude.ai project instructions)
 - Never commit personal information or secrets (ADR-0001, `docs/adr/0001-personal-data-never-in-version-control.md`).
@@ -20,9 +21,10 @@ before acting for the Candidate.
 - Titles stay exactly as in the CV.
 
 ## Useful commands
-`gmj doctor` · `gmj run-daily` · `gmj jobs` · `gmj show <id>` · `gmj cv check <id>` · `gmj cv tailor <id>` ·
-`gmj apply <id> --mode assisted` · `gmj pending` · `gmj answer <qid> "…" --remember` · `gmj report --weekly` ·
-`gmj interview prep|mock|case <id>` · `python -m pytest -q`
+Run `gmj` through uv: `uv run gmj doctor` · `uv run gmj run-daily` · `uv run gmj jobs` · `uv run gmj show <id>` ·
+`uv run gmj cv check <id>` · `uv run gmj cv tailor <id>` · `uv run gmj apply <id> --mode assisted` ·
+`uv run gmj pending` · `uv run gmj answer <qid> "…" --remember` · `uv run gmj report --weekly` ·
+`uv run gmj interview prep|mock|case <id>`. Tests: `uv sync --extra dev` once, then `uv run pytest -q`.
 
 ## Agent skills
 

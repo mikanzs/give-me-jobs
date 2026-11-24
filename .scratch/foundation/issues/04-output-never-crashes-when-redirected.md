@@ -6,7 +6,7 @@ encoding).
 
 **Blocked by:** 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The CLI reconfigures stdout and stderr to UTF-8, replacing unencodable characters, before printing anything
 - [ ] `gmj doctor`, run as a real program with output redirected to a file under a legacy Windows code page, exits 0 and the file holds correct UTF-8

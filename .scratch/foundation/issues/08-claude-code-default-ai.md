@@ -12,7 +12,7 @@ See spec: Foundation (Claude Code AI option).
 
 **Blocked by:** 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] With the option selected, AI calls go through Claude Code with:
   - the prompt on stdin;

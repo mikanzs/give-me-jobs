@@ -10,7 +10,7 @@ The source check distinguishes "board not found", "ok, 0 open roles" and "ok, N 
 
 **Blocked by:** 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Teachable is gone; each of the four zero-result boards is verified and either corrected or kept, with a note of what was checked
 - [ ] `gmj sources check` prints the three outcomes distinctly

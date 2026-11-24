@@ -11,7 +11,7 @@ It also activates the commit guard and ends with `gmj doctor`. Re-running it is 
 
 **Blocked by:** 02 (Personal data out of shared files), 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Setup installs uv via its official standalone installer when missing, then syncs from the committed lockfile
 - [ ] Setup works on a machine whose default `py -3` is older than the project's minimum Python

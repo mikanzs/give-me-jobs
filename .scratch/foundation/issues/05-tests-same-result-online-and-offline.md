@@ -6,7 +6,7 @@ passes everywhere. See spec: Foundation (Hermetic tests).
 
 **Blocked by:** 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The full-pipeline apply test passes with network access available
 - [ ] The open-posting check is tested with a fake responder for: 404, 200 with "closed" wording, plain 200, and unreachable

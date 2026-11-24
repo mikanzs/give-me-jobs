@@ -329,7 +329,7 @@ def monitor():
 
 @app.command()
 def report(weekly: bool = False):
-    """Write the cycle (or weekly) report."""
+    """Write the daily (or weekly) report."""
     from . import reports
     a = _app()
     typer.echo((reports.weekly if weekly else reports.daily)(a))
@@ -355,17 +355,17 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
     from .scheduler import scheduled_apply_mode
     from .sources import discover as disc, load_fixture
     a = _app()
-    cycle = {}
-    jobs_, cycle["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
-    cycle["ingest"] = a.ingest(jobs_)
-    cycle["evaluate"] = a.evaluate()
-    if _refused(cycle["evaluate"]):  # nothing to prepare or apply yet; the Run still ends cleanly, with its report
+    this_run = {}
+    jobs_, this_run["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
+    this_run["ingest"] = a.ingest(jobs_)
+    this_run["evaluate"] = a.evaluate()
+    if _refused(this_run["evaluate"]):  # nothing to prepare or apply yet; the Run still ends cleanly, with its report
         export(a)
-        typer.echo(f"report: {reports.daily(a, cycle)}")
+        typer.echo(f"report: {reports.daily(a, this_run)}")
         return
     mode = mode or a.s.get("apply.mode", "dry_run")
     if scheduled:
-        mode, cycle["apply_mode_note"] = scheduled_apply_mode(mode)
+        mode, this_run["apply_mode_note"] = scheduled_apply_mode(mode)
     results = []
     for j in a.apply_queue(mode):
         if mode == "auto" and a.tracker.applications_today() >= int(a.s.get("apply.max_per_day", 5)):
@@ -382,9 +382,9 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
                 results.append((j, a.apply(j["uid"], mode=mode)))
         except Exception as e:
             results.append((j, {"status": "failed", "detail": f"{type(e).__name__}: {e}"}))
-    cycle["monitor"] = a.monitor() if not from_file else {}
+    this_run["monitor"] = a.monitor() if not from_file else {}
     export(a)
-    path = reports.daily(a, cycle)
+    path = reports.daily(a, this_run)
     for j, r in results:
         typer.echo(f"  {j['company'][:22]:<22} {j['title'][:45]:<45} → {r['status']}: {str(r.get('detail', ''))[:80]}")
     typer.echo(f"report: {path}")

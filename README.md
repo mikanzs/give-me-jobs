@@ -17,11 +17,38 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 ## Quick start
 ```bash
 ./setup.sh                                  # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
-# put ANTHROPIC_API_KEY in .env (optional but recommended), then:
-gmj doctor                                  # what can run on this machine
-gmj sources check                           # verify the company board tokens in config/companies.yaml
-gmj run-daily                               # first cycle (apply.mode starts as dry_run)
+# sign in to Claude Code once (`claude`): it is the default AI, then:
+uv run gmj doctor                           # what can run on this machine
+uv run gmj sources check                    # verify the company board tokens in config/companies.yaml
+uv run gmj run-daily                        # first Run (apply.mode starts as dry_run)
 ```
+Setup is the same on Windows, macOS and Linux, and safe to re-run at any time (to repair or update an install):
+1. Installs [uv](https://docs.astral.sh/uv/) with its official standalone installer, only if it is missing.
+2. `uv sync --locked --inexact`: uv picks or downloads a Python the project supports (see `requires-python` in
+   `pyproject.toml`), whatever Python your system has, into `.venv/`, and installs the exact versions in `uv.lock`.
+   The contributors' extras (pytest) are not installed, but are kept if you added them.
+3. Installs the Chromium browser that Playwright drives (on Linux you may also need `uv run playwright install-deps`).
+4. Creates the local files that are missing, and never overwrites one that exists: `.env` from `.env.example`, and,
+   in `profile/`, empty Application answers and the cover-letter template. It never creates a Fact bank (see below).
+5. Turns on the commit guard (`git config core.hooksPath .githooks`) and checks that this repository has its own
+   commit identity. Setup never sets one, since it is personal: when there is none, it shows how to set a GitHub
+   no-reply address for this repository only (`git config --local user.email "<id>+<username>@users.noreply.github.com"`),
+   so your real email never reaches the history, and carries on.
+6. Installs the schedule (`gmj schedule install`): weekday Runs at 09:00 and the Monday 08:30 weekly review,
+   Brasília time (`schedule.*` in Preferences), converted to this machine's clock. Windows Task Scheduler gets two
+   tasks, macOS/Linux two cron lines; re-running replaces them. Scheduled Runs use your apply mode, which starts as
+   **dry_run**; since nobody is at the screen, **assisted** works as dry run there (forms filled, nothing
+   submitted), while **auto** is kept once you choose it. On Windows the tasks start `data/run-daily.cmd` and
+   `data/run-weekly.cmd`; on every system the scheduled command runs Python in UTF-8 mode, puts the Claude Code
+   found at install time on PATH (installed it later? run setup again) and logs to `data/logs/run-daily.log` and
+   `data/logs/run-weekly.log`. The schedule always runs the folder it was installed from: in a second checkout or a
+   git worktree, skip this step with `GMJ_SKIP_SCHEDULE=1`.
+7. Runs `gmj init`: it creates the tracker, writes the baseline ATS check of your CV once you have a Fact bank, and
+   ends with `gmj doctor`, which also shows whether the schedule is installed for this folder and when the next Run is.
+
+Prefix commands with `uv run`, or activate the environment once per terminal (`source .venv/bin/activate`; Windows:
+`.\.venv\Scripts\Activate.ps1`) and type `gmj …` directly. Contributors: run `uv sync --extra dev` once to get the
+test tools. After changing dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock`.
 Docker (always-on, headless): `docker compose up -d`.
 
 ## Before you let it apply
@@ -67,6 +94,7 @@ src/give_me_jobs/
   interview/ prep · mock · case      pipeline.py · reports.py · export.py · scheduler.py · cli.py
 data/      tracker.db · applications_tracker.xlsx · applications/<Company>/ · reports/ · interviews/ · screenshots/
 ```
-Using Claude Code instead of an API key: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
+The AI is Claude Code on your Claude subscription by default (`llm.provider: claude_code`; every Claude Code tool is switched off, and `gmj doctor` checks the sign-in). To use an API key, a local model or no AI, change `llm.provider` in `config/settings.local.yaml`.
+You can also work interactively: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
 
-Tests: `python -m pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).
+Tests: `uv sync --extra dev`, then `uv run pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).

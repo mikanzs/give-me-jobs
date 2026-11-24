@@ -1,4 +1,4 @@
-# Keyword taxonomy used for JD keyword extraction, CV coverage and heuristic scoring.
+# Keyword taxonomy used for JD keyword extraction, CV coverage and rules-based scoring.
 # canonical term: [synonyms / variants]  (matching is case- and accent-insensitive, word-bounded)
 
 pm:

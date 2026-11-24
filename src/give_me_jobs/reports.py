@@ -1,4 +1,4 @@
-"""Cycle reports (project section 12) and the weekly review. Only real tracker data is reported."""
+"""Daily Run reports (project section 12) and the weekly review. Only real tracker data is reported."""
 from __future__ import annotations
 
 import json
@@ -13,10 +13,10 @@ def _link(r) -> str:
     return f"[{r['company']} — {r['title']}]({r['url']})"
 
 
-def daily(app, cycle: dict | None = None) -> Path:
+def daily(app, run: dict | None = None) -> Path:
     t = app.tracker
     d = today()
-    cycle = cycle or {}
+    run = run or {}
     new = t.jobs(where="discovered_at=?", params=(d,))
     qualified = [r for r in new if r["stage"] in ("qualified", "prepared", "applied", "blocked")]
     best = [r for r in t.jobs(stage=["qualified", "prepared", "blocked", "manual", "review", "applied"]) if (r["fit_score"] or 0) >= 65][:8]
@@ -35,17 +35,25 @@ def daily(app, cycle: dict | None = None) -> Path:
             if c["status"] != "pass":
                 issues[f"{c['name']}: {c['detail']}"] += 1
     due = t.applications("a.follow_up_date<=? AND a.current_status IN ('Applied','Unconfirmed','In Review')", (d,))
-    email = (cycle.get("monitor") or {}).get("email", {})
+    email = (run.get("monitor") or {}).get("email", {})
 
-    L = [f"# Job search cycle — {d}", "", "## Job discovery"]
-    L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in cycle.get('sources', {}).items())})" if cycle.get("sources") else ""))
+    L = [f"# Daily Run — {d}", "", "## Job discovery"]
+    L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in run.get('sources', {}).items())})" if run.get("sources") else ""))
+    if app.s.onboarding_needed:
+        L.append(f"- **{app.s.onboarding_needed}** Jobs found are kept as new: nothing is scored, prepared or "
+                 "applied to until then.")
+    if app.llm.unavailable_reason:
+        L.append(f"- AI unavailable for the rest of this Run ({app.llm.unavailable_reason}): "
+                 "rules-based scoring used from then on")
     L.append(f"- Qualified (eligible + score ≥ {app.s.get('scoring.apply_threshold', 75)}): **{len(qualified)}**")
     L.append(f"- In review queue (65-74 or eligibility to verify): **{len(t.jobs(stage='review'))}**")
     L.append("- Best opportunities:" if best else "- Best opportunities: none yet")
     for r in best:
         L.append(f"  - {r['fit_score']} · {_link(r)} · {r['eligibility']} · stage: {r['stage']}")
-    L += ["", "## Application activity",
-          f"- Submitted (confirmed): **{len(submitted)}**" + "".join(f"\n  - {a['company']} — {a['title']} ({a['confirmation_evidence'] or ''})" for a in submitted),
+    L += ["", "## Application activity"]
+    if run.get("apply_mode_note"):
+        L.append(f"- Apply mode: {run['apply_mode_note']}. To submit, run `gmj apply <id> --mode assisted`.")
+    L += [f"- Submitted (confirmed): **{len(submitted)}**" + "".join(f"\n  - {a['company']} — {a['title']} ({a['confirmation_evidence'] or ''})" for a in submitted),
           f"- Submitted but unconfirmed: **{len(unconfirmed)}**",
           f"- Prepared, awaiting your review/submit: **{len(prepared)}**" + "".join(f"\n  - {_link(r)} → `gmj apply {r['uid'][:8]} --mode assisted`" for r in prepared[:8]),
           f"- Blocked by missing information: **{len(blocked)}** ({len(questions)} open question(s) → `gmj pending`)",
@@ -58,7 +66,7 @@ def daily(app, cycle: dict | None = None) -> Path:
     L.append("- Recurring ATS/parsing warnings: " + ("; ".join(f"{k} ×{v}" for k, v in issues.most_common(4)) or "none"))
     L += ["", "## Follow-up",
           f"- Follow-ups due (no reply sent automatically): **{len(due)}**" + "".join(f"\n  - {a['company']} — {a['title']} (applied {a['application_date']})" for a in due),
-          "- Recruiter responses: " + ("email monitor not run this cycle" if not email else
+          "- Recruiter responses: " + ("email monitor not run in this Run" if not email else
                                        f"email monitor off ({email['skipped']})" if "skipped" in email else
                                        ("; ".join(email.get("updates", [])) or "none")),
           f"- Next scheduled run: {schedule_note(app.s)}"]

@@ -115,15 +115,21 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
-def load_settings(root: Path | None = None) -> Settings:
+def read_settings(root: Path) -> Settings:
     """Shared defaults (config/settings.yaml) with the Candidate's Preferences (config/settings.local.yaml) on top.
 
     The shared defaults file is only ever read; the Candidate's choices belong in the git-ignored local file.
+    Unlike `load_settings`, the environment file is left alone.
     """
-    r = root or find_root()
-    load_env(r / ".env")
-    raw = _load_yaml(r / "config" / "settings.yaml")
-    local = r / "config" / "settings.local.yaml"
+    raw = _load_yaml(root / "config" / "settings.yaml")
+    local = root / "config" / "settings.local.yaml"
     if local.exists():
         raw = _deep_merge(raw, _load_yaml(local))
-    return Settings(root=r, raw=raw)
+    return Settings(root=root, raw=raw)
+
+
+def load_settings(root: Path | None = None) -> Settings:
+    """`read_settings` for the project root, after loading the environment file (.env) into the process."""
+    r = root or find_root()
+    load_env(r / ".env")
+    return read_settings(r)

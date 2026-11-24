@@ -1,4 +1,4 @@
-Run today's job-search cycle and brief me.
+Do today's job-search Run and brief me.
 
 1. `gmj run-daily` (respects `apply.mode`: config/settings.local.yaml over config/settings.yaml).
 2. Read the newest file in `data/reports/` and `gmj jobs --stage review`.

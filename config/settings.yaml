@@ -34,7 +34,7 @@ scoring:
   apply_threshold: 75          # autonomous application only at or above this
   review_threshold: 65         # 65-74 -> review queue
   llm_rescore: true            # use the LLM rubric when an LLM is configured
-  heuristic_prefilter: 45      # only jobs with heuristic score >= this are sent to the LLM (saves tokens)
+  heuristic_prefilter: 45      # only jobs whose rules-based score is >= this are sent to the AI (saves usage)
 
 cv:
   output_dir: data/applications
@@ -60,9 +60,13 @@ monitor:
   liveness_check: true
 
 llm:
-  provider: anthropic          # anthropic | openai_compatible | none
-  model: claude-sonnet-5-5     # scoring, tailoring, cover letters, interviews
-  fast_model: claude-haiku-5-5 # email classification
+  provider: claude_code        # claude_code | anthropic | openai_compatible | none
+  claude_code:                 # Claude Code with your Claude subscription (no API key); all its tools are switched off
+    model: sonnet              # Claude Code model alias: scoring, tailoring, cover letters, interviews
+    fast_model: haiku          # Claude Code model alias: quick classification
+    timeout_s: 300             # per call
+  model: claude-sonnet-5-5     # anthropic / openai_compatible: scoring, tailoring, cover letters, interviews
+  fast_model: claude-haiku-5-5 # anthropic / openai_compatible: email classification
   base_url: null               # for openai_compatible (Ollama: http://localhost:11434/v1, LM Studio, OpenRouter...)
   max_tokens: 3000
 

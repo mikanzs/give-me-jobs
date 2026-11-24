@@ -43,6 +43,10 @@ _Avoid_: remote-friendly
 A 0-100 judgement of whether a Job is right for the candidate, given their record and Preferences.
 _Avoid_: match, rating
 
+**Rules-based scoring**:
+Scoring done without AI, from the keyword taxonomy and fixed rules only.
+_Avoid_: heuristic
+
 **ATS match**:
 A 0-100 estimate of how well one specific CV would read to the employer's applicant tracking system for one Job.
 Never blended with the Fit score.

@@ -6,12 +6,30 @@ import logging
 import re
 from pathlib import Path
 
+import httpx
+
 from ..models import Job, detect_ats
 from ..textutil import html_to_text, today
 from . import ats_boards, remote_boards
 from .base import HTTP
 
 log = logging.getLogger("gmj.sources")
+BOARD_NOT_FOUND = "board not found (check the ats and token in config/companies.yaml)"
+# Systems that answer an unknown board exactly like an empty one, so "0 open roles" may also mean a wrong token
+EMPTY_OR_UNKNOWN = {"smartrecruiters": "SmartRecruiters can't tell an unknown board from an empty one"}
+
+
+def _open_roles(jobs: list[Job], ats: str | None = None) -> str:
+    """The source check's words for a source that answered: open with N roles, or open but empty right now."""
+    if jobs:
+        return f"ok, {len(jobs)} role{'s' if len(jobs) > 1 else ''}"
+    caveat = EMPTY_OR_UNKNOWN.get(ats)
+    return f"ok, 0 open roles ({caveat})" if caveat else "ok, 0 open roles"
+
+
+def _error(e: Exception) -> str:
+    """The source check's words for a source that failed; one broken source never stops the Run."""
+    return f"error: {type(e).__name__}: {str(e)[:120]}"
 
 
 def discover(settings, http: HTTP | None = None) -> tuple[list[Job], dict]:
@@ -30,18 +48,20 @@ def discover(settings, http: HTTP | None = None) -> tuple[list[Job], dict]:
             try:
                 found = fn(http, c["name"], c["token"])
                 jobs += found
-                report[key] = f"ok ({len(found)})"
-            except Exception as e:  # one broken board never stops the run
-                report[key] = f"error: {type(e).__name__}: {str(e)[:120]}"
+                report[key] = _open_roles(found, c.get("ats"))
+            except httpx.HTTPStatusError as e:
+                report[key] = BOARD_NOT_FOUND if e.response.status_code == 404 else _error(e)
+            except Exception as e:
+                report[key] = _error(e)
     for name, fn in remote_boards.BOARDS.items():
         if not enabled.get(name, False):
             continue
         try:
             found = fn(http, queries)
             jobs += found
-            report[name] = f"ok ({len(found)})"
+            report[name] = _open_roles(found)
         except Exception as e:
-            report[name] = f"error: {type(e).__name__}: {str(e)[:120]}"
+            report[name] = _error(e)
     return jobs, report
 
 

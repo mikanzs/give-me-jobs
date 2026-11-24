@@ -11,7 +11,7 @@ and later the board, all render from it. This ticket does it for the Fit score:
 
 **Blocked by:** foundation 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Every evaluated Job stores a Fit explanation with total, band, components (label, weight, points), strengths, lacking items, method and caveats
 - [ ] Rules-based and AI-scored paths produce the same explanation shape, including strengths and lacking items

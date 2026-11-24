@@ -171,7 +171,7 @@ def test_the_daily_report_gives_each_best_job_its_band_strengths_and_lacking_ite
                               "Prioritization, Go-to-Market); Experience and seniority alignment: 20 of 20 points")
     assert best[acme + 2] == ("    - Lacking: Company, product, and strategic alignment: you haven't set any "
                               "preferred industries or signals in your Preferences; Technical and domain "
-                              "alignment: required by the posting, not found in your CV: SaaS")
+                              "alignment: required by the posting, not proven by your Fact bank: SaaS")
 
 
 OLD_JOBS_TABLE = """CREATE TABLE jobs (

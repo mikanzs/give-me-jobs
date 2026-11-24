@@ -51,8 +51,11 @@ class App:
 
     # ---------------------------------------------------------------- evaluate
     def evaluate(self, uids: list[str] | None = None, force: bool = False) -> dict:
-        rows = [self.tracker.job(u) for u in uids] if uids else self.tracker.jobs(stage="new")
         out = {"evaluated": 0, "qualified": [], "review": [], "filtered": 0, "low_fit": 0}
+        refusal = self._onboarding_refusal()
+        if refusal:  # scoring against an empty Fact bank is meaningless: the jobs wait in `new`
+            return {**out, **refusal}
+        rows = [self.tracker.job(u) for u in uids] if uids else self.tracker.jobs(stage="new")
         max_age = int(self.s.get("search.max_age_days", 14))
         apply_t, review_t = int(self.s.get("scoring.apply_threshold", 75)), int(self.s.get("scoring.review_threshold", 65))
         for j in rows:
@@ -131,7 +134,7 @@ class App:
         return a
 
     def _onboarding_refusal(self) -> dict | None:
-        """Materials and applications need the Candidate's own Fact bank; the job is left untouched until then."""
+        """Scores, materials and applications need the Candidate's own Fact bank; jobs are left untouched until then."""
         why = self.s.onboarding_needed
         return {"status": "onboarding_needed", "detail": why} if why else None
 

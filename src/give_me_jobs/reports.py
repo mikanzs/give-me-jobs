@@ -39,6 +39,9 @@ def daily(app, cycle: dict | None = None) -> Path:
 
     L = [f"# Job search cycle — {d}", "", "## Job discovery"]
     L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in cycle.get('sources', {}).items())})" if cycle.get("sources") else ""))
+    if app.s.onboarding_needed:
+        L.append(f"- **{app.s.onboarding_needed}** Jobs found are kept as new: nothing is scored, prepared or "
+                 "applied to until then.")
     if app.llm.unavailable_reason:
         L.append(f"- AI unavailable for the rest of this Run ({app.llm.unavailable_reason}): "
                  "rules-based scoring used from then on")

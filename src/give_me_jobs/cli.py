@@ -46,6 +46,14 @@ def _require_fact_bank(a) -> None:
         raise typer.Exit(1)
 
 
+def _refused(ev: dict) -> bool:
+    """Whether the evaluation was refused (no Fact bank yet); says why, and that the jobs wait for onboarding."""
+    if ev.get("status") != "onboarding_needed":
+        return False
+    typer.echo(f"{ev['detail']}\nJobs are not scored until then: they stay new.")
+    return True
+
+
 def _print_jobs(rows, limit: int = 30) -> None:
     for r in rows[:limit]:
         typer.echo(f"{r['uid'][:8]}  {str(r['fit_score'] or '—'):>3}  {r['stage']:<12} {(r['eligibility'] or '—'):<10} "
@@ -160,6 +168,8 @@ def discover(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON 
             typer.echo(f"  source {k}: {v}")
     if evaluate:
         ev = a.evaluate()
+        if _refused(ev):
+            raise typer.Exit(1)
         typer.echo(f"evaluated {ev['evaluated']} · qualified {len(ev['qualified'])} · review {len(ev['review'])} · low fit {ev['low_fit']} · filtered {ev['filtered']}")
 
 
@@ -175,7 +185,7 @@ def add(url: str, company: str = typer.Option("", help="Company name"), jd_file:
     if location:
         job.location = location
     uid, outcome = a.tracker.upsert_job(job)
-    a.evaluate([uid], force=True)
+    _refused(a.evaluate([uid], force=True))
     typer.echo(f"{outcome}: {uid[:8]}")
     show(uid)
 
@@ -185,6 +195,8 @@ def evaluate(uid: Optional[str] = typer.Argument(None), all_new: bool = True):
     """(Re)score one job, or all new jobs."""
     a = _app()
     ev = a.evaluate([_job(a, uid)["uid"]], force=True) if uid else a.evaluate()
+    if _refused(ev):
+        raise typer.Exit(1)
     typer.echo(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in ev.items()}))
 
 
@@ -360,6 +372,10 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
     jobs_, cycle["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
     cycle["ingest"] = a.ingest(jobs_)
     cycle["evaluate"] = a.evaluate()
+    if _refused(cycle["evaluate"]):  # nothing to prepare or apply yet; the Run still ends cleanly, with its report
+        export(a)
+        typer.echo(f"report: {reports.daily(a, cycle)}")
+        return
     mode = mode or a.s.get("apply.mode", "dry_run")
     results = []
     for j in a.apply_queue(mode):

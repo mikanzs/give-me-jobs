@@ -7,7 +7,7 @@ Transparent scores (Tailoring decision).
 
 **Blocked by:** 04 (ATS match calculation)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The tailoring decision is derived from the ATS match percent, the unmet Must-haves that could be truthfully surfaced, and readability failures
 - [ ] After tailoring, the explanation holds both the master-CV and Tailored-CV values

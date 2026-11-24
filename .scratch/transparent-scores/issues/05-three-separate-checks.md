@@ -11,7 +11,7 @@ See spec: Transparent scores (Separate checks).
 
 **Blocked by:** 04 (ATS match calculation)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Knockout requirements (work authorization, country or timezone, language, licence or certification, on-site or relocation, minimum years) are resolved from Application answers and Eligibility only
 - [ ] A null Application answer yields "unknown" plus a pointer to that answer; a contradicting answer yields the conditional failure wording

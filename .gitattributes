@@ -1,3 +1,5 @@
 # Keep shell scripts and git hooks LF on every platform (Windows checkouts would otherwise get CRLF and break them)
 *.sh text eol=lf
 .githooks/* text eol=lf
+# uv writes its lockfile with LF; keep it that way so re-locking never shows a whole-file diff
+uv.lock text eol=lf

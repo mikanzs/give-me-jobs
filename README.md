@@ -18,10 +18,22 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 ```bash
 ./setup.sh                                  # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
 # put ANTHROPIC_API_KEY in .env (optional but recommended), then:
-gmj doctor                                  # what can run on this machine
-gmj sources check                           # verify the company board tokens in config/companies.yaml
-gmj run-daily                               # first cycle (apply.mode starts as dry_run)
+uv run gmj doctor                           # what can run on this machine
+uv run gmj sources check                    # verify the company board tokens in config/companies.yaml
+uv run gmj run-daily                        # first cycle (apply.mode starts as dry_run)
 ```
+Setup is the same on Windows, macOS and Linux, and safe to re-run at any time (to repair or update an install):
+1. Installs [uv](https://docs.astral.sh/uv/) with its official standalone installer, only if it is missing.
+2. `uv sync --locked --extra dev`: uv picks or downloads a Python the project supports (see `requires-python` in
+   `pyproject.toml`), whatever Python your system has, into `.venv/`, and installs the exact versions in `uv.lock`.
+3. Installs the Chromium browser that Playwright drives (on Linux you may also need `uv run playwright install-deps`).
+4. Creates the local files that are missing, and never overwrites one that exists: `.env` from `.env.example`, and,
+   in `profile/`, empty Application answers and the cover-letter template. It never creates a Fact bank (see below).
+5. Turns on the commit guard (`git config core.hooksPath .githooks`), then runs `gmj doctor`.
+
+Prefix commands with `uv run`, or activate the environment once per terminal (`source .venv/bin/activate`; Windows:
+`.\.venv\Scripts\Activate.ps1`) and type `gmj …` directly. After changing dependencies in `pyproject.toml`, run
+`uv lock` and commit `uv.lock`.
 Docker (always-on, headless): `docker compose up -d`.
 
 ## Before you let it apply
@@ -69,4 +81,4 @@ data/      tracker.db · applications_tracker.xlsx · applications/<Company>/ ·
 ```
 Using Claude Code instead of an API key: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
 
-Tests: `python -m pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).
+Tests: `uv run pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).

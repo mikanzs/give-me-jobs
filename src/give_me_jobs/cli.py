@@ -83,7 +83,7 @@ def doctor():
             pw.chromium.launch().close()
         pw_ok = "ok"
     except Exception as e:
-        pw_ok = f"missing ({type(e).__name__}) → pip install playwright && playwright install chromium"
+        pw_ok = f"missing ({type(e).__name__}) → run setup again (or: uv run playwright install chromium)"
     nulls = []
     def walk(node, path=""):
         if isinstance(node, dict):

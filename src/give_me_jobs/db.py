@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   role_tier TEXT,
   fit_score INTEGER, fit_breakdown TEXT, fit_reasons TEXT, fit_method TEXT,
   fit_explanation TEXT,              -- json: the Fit explanation (see explanation.py)
+  ats_explanation TEXT,              -- json: the ATS match explanation (see ats_match.py)
   cv_assessment TEXT, cv_report TEXT, cv_version TEXT,
   cover_letter TEXT,
   flags TEXT,                        -- json list (e.g. prompt-injection, duplicate-of)
@@ -49,13 +50,18 @@ CREATE TABLE IF NOT EXISTS pending_questions (
   options TEXT, reason TEXT, answer TEXT, created_at TEXT, answered_at TEXT,
   UNIQUE(job_uid, question)
 );
+CREATE TABLE IF NOT EXISTS requirement_analyses (
+  posting_hash TEXT PRIMARY KEY,     -- sha256 of the posting text (see ats_match.posting_hash)
+  requirements TEXT,                 -- json: the posting's Must-haves and Nice-to-haves, before any rating
+  analysed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS emails (
   msg_id TEXT PRIMARY KEY, received_at TEXT, sender TEXT, subject TEXT,
   classification TEXT, job_uid TEXT, processed_at TEXT
 );
 """
 
-ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT"}}
+ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT"}}
 """Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
@@ -203,6 +209,17 @@ class Tracker:
     def answered(self, job_uid: str) -> dict[str, str]:
         rows = self.conn.execute("SELECT question, answer FROM pending_questions WHERE job_uid=? AND answer IS NOT NULL", (job_uid,))
         return {r["question"]: r["answer"] for r in rows}
+
+    # ---------- requirement analyses (the ATS match's AI reading of a posting, reused until the text changes) ----------
+    def requirement_analysis(self, posting_hash: str) -> list[dict] | None:
+        row = self.conn.execute("SELECT requirements FROM requirement_analyses WHERE posting_hash=?",
+                                (posting_hash,)).fetchone()
+        return json.loads(row["requirements"]) if row else None
+
+    def save_requirement_analysis(self, posting_hash: str, requirements: list[dict]) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO requirement_analyses VALUES (?,?,?)",
+                          (posting_hash, json.dumps(requirements, ensure_ascii=False), now_iso()))
+        self.conn.commit()
 
     def email_seen(self, msg_id: str) -> bool:
         return bool(self.conn.execute("SELECT 1 FROM emails WHERE msg_id=?", (msg_id,)).fetchone())

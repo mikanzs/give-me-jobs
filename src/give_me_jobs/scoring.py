@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .evidence import PAIRS, gaps, term_pairs, verbatim
 from .filters.role import title_seniority
 from .profile import Profile, Taxonomy, jd_keywords, required_years
 from .textutil import fold
@@ -42,6 +43,8 @@ class Fit:
     eligibility_verdict: str = ""
     found: dict[str, list[str]] = field(default_factory=dict)    # per component: what earned points, plain words
     lacking: dict[str, list[str]] = field(default_factory=dict)  # per component: what cost points, plain words
+    evidence: dict[str, list[dict]] = field(default_factory=dict)  # per component: {quote, bullet_id} pairs
+    gaps: list[dict] = field(default_factory=list)  # {term, kind}: what the posting asks that no bullet proves
 
 
 def _sentence(note: str) -> str:
@@ -51,6 +54,7 @@ def _sentence(note: str) -> str:
 def heuristic(title: str, jd: str, role_tier: str, profile: Profile, tax: Taxonomy) -> Fit:
     kw = jd_keywords(tax, jd)
     f = fold(jd)
+    gaps_found = gaps(jd, profile, tax)
     parts, reasons, risks = {}, [], []
     found: dict[str, list[str]] = {}
     lacking: dict[str, list[str]] = {}
@@ -95,8 +99,11 @@ def heuristic(title: str, jd: str, role_tier: str, profile: Profile, tax: Taxono
     if td_have:
         plus("technical_domain", f"in both the posting and your CV: {', '.join(td_have[:6])}")
     missing_td = [k for k in td if k not in td_have and kw[k].get("required")]
-    if missing_td:
-        minus("technical_domain", f"required by the posting, not found in your CV: {', '.join(missing_td[:5])}")
+    unproven = {g["term"] for g in gaps_found if g["kind"] == "unproven"}
+    for words, terms in (("not in your CV", [k for k in missing_td if k not in unproven]),
+                         ("not proven by your Fact bank", [k for k in missing_td if k in unproven])):
+        if terms:
+            minus("technical_domain", f"required by the posting, {words}: {', '.join(terms[:5])}")
 
     ai = [k for k, v in kw.items() if v["category"] == "ai"]
     ai_have = [k for k in ai if profile.has(k)]
@@ -125,7 +132,7 @@ def heuristic(title: str, jd: str, role_tier: str, profile: Profile, tax: Taxono
 
     total = round(sum(parts.values()))
     return Fit(total=total, parts={k: round(v, 1) for k, v in parts.items()}, reasons=reasons[:4], risks=risks[:5],
-               found=found, lacking=lacking)
+               found=found, lacking=lacking, evidence=term_pairs(jd, profile, tax), gaps=gaps_found)
 
 
 LLM_SYSTEM = """You are a rigorous, honest career analyst scoring how well a candidate fits a job.
@@ -150,7 +157,9 @@ Location field: {location}
 Return JSON:
 {{"scores": {{"pm_responsibilities": int, "experience_seniority": int, "technical_domain": int,
   "ai_data_software": int, "company_strategy": int, "language_collaboration": int}},
- "top_reasons": [{{"component": one of the score keys above, "text": str}}, ...up to 4],
+ "top_reasons": [{{"component": one of the score keys above, "text": str,
+                  "evidence": [{{"quote": words copied exactly from the job posting,
+                                "bullet_id": the [id] of the profile bullet that proves it}}, ...up to 3]}}, ...up to 4],
  "risks": [{{"component": one of the score keys above, "text": str}}, ...up to 4],
  "unmet_mandatory": [str],          // hard requirements the candidate clearly does not meet (empty if none)
  "remote_eligibility": "yes" | "no" | "unclear",
@@ -177,10 +186,30 @@ def llm_score(llm, profile: Profile, company: str, title: str, location: str, jd
         verdict = "no"
     reasons, found = _notes(data.get("top_reasons"))
     risks, lacking = _notes(data.get("risks"))
+    # the AI's own evidence where it cited a real pair, the posting's terms proven by a bullet elsewhere
+    evidence = {**term_pairs(jd, profile, profile.tax), **_cited(data.get("top_reasons"), jd, profile)}
     return Fit(total=round(sum(parts.values())), parts=parts, reasons=reasons, risks=risks, method="llm",
                unmet_mandatory=list(data.get("unmet_mandatory") or []),
                cover_letter_recommended=bool(data.get("cover_letter_recommended")),
-               eligibility_quote=quote, eligibility_verdict=verdict, found=found, lacking=lacking)
+               eligibility_quote=quote, eligibility_verdict=verdict, found=found, lacking=lacking,
+               evidence=evidence, gaps=gaps(jd, profile, profile.tax))
+
+
+def _cited(items, jd: str, profile: Profile) -> dict[str, list[dict]]:
+    """The evidence pairs the AI cited, per component, keeping only quotes found in the posting (in its own words)
+    and bullet ids the Fact bank has."""
+    ids, by_component = {b.id for b in profile.bullets}, {}
+    for item in list(items or [])[:4]:
+        if not isinstance(item, dict) or not isinstance(item.get("component"), str) or item["component"] not in WEIGHTS:
+            continue
+        pairs = by_component.setdefault(item["component"], [])
+        for cited in item.get("evidence") or []:
+            if not isinstance(cited, dict) or not all(isinstance(cited.get(k), str) for k in ("quote", "bullet_id")):
+                continue
+            pair = {"quote": verbatim(cited["quote"], jd), "bullet_id": cited.get("bullet_id")}
+            if pair["quote"] and pair["bullet_id"] in ids and pair not in pairs and len(pairs) < PAIRS:
+                pairs.append(pair)
+    return {k: v for k, v in by_component.items() if v}
 
 
 def _notes(items) -> tuple[list[str], dict[str, list[str]]]:

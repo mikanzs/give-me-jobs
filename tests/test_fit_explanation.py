@@ -169,8 +169,8 @@ def test_the_daily_report_gives_each_best_job_its_band_strengths_and_lacking_ite
     assert best[acme + 1] == ("    - Strengths: Product Management responsibilities and ownership: the posting describes "
                               "real product ownership (Product Strategy, Roadmapping, Product Discovery, "
                               "Prioritization, Go-to-Market); Experience and seniority alignment: 20 of 20 points")
-    assert best[acme + 2] == ("    - Lacking: Technical and domain alignment: required by the posting, not found in "
-                              "your CV: SaaS")
+    assert best[acme + 2] == ("    - Lacking: Technical and domain alignment: required by the posting, not proven by "
+                              "your Fact bank: SaaS")
 
 
 OLD_JOBS_TABLE = """CREATE TABLE jobs (

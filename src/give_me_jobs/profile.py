@@ -32,6 +32,10 @@ class Taxonomy:
                 out[canon] = {"category": cat, "count": n}
         return out
 
+    def variants(self, canonical: str) -> list[str]:
+        """A term's spellings: the canonical one and its synonyms."""
+        return next((variants for _, canon, variants in self.terms if canon == canonical), [canonical])
+
 
 def split_requirements(jd: str) -> tuple[str, str]:
     """Return (requirements_text, nice_to_have_text) using heading heuristics."""
@@ -120,6 +124,18 @@ class Profile:
                     return True
                 return any(contains_term(self.folded, v) for v in variants)
         return contains_term(self.folded, canonical)
+
+    def proof(self, canonical: str) -> list[str]:
+        """Ids of the Fact bank bullets proving a term: those its verified equivalents list, then those naming it."""
+        ids = {b.id for b in self.bullets}
+        proven = [i for i in self.verified.get(canonical, []) if i in ids]
+        variants = self.tax.variants(canonical)
+        return proven + [b.id for b in self.bullets if b.id not in proven
+                         and any(contains_term(fold(b.text), v) for v in variants)]
+
+    def mentions(self, canonical: str) -> bool:
+        """Whether the Fact bank names a term anywhere, with or without proof (an empty equivalents list counts)."""
+        return self.has(canonical) or canonical in (self.data.get("verified_equivalents") or {})
 
     def numbers(self) -> set[str]:
         return set(re.findall(r"\d+(?:[.,]\d+)?", self.text))

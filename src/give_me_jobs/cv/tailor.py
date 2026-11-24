@@ -3,14 +3,15 @@ Every bullet keeps a pointer to its source bullet; anything that fails the fabri
 from __future__ import annotations
 
 import copy
+import difflib
+import json
 import logging
 import re
 from datetime import date
 from pathlib import Path
 
-from ..profile import Profile, Taxonomy, jd_keywords
+from ..profile import Profile, Taxonomy, field_references, jd_keywords
 from ..textutil import contains_term, fold, safe_filename
-from .ats import CUSTOM, LIGHT
 from .guard import check_text
 from .render import render_cv, to_pdf
 
@@ -51,7 +52,7 @@ def _relevance(text: str, tags: list[str], kw: dict, tax: Taxonomy, title: str =
     f = fold(text)
     score = 0.0
     for canon, v in kw.items():
-        variants = next((vs for _, c, vs in tax.terms if c == canon), [canon])
+        variants = tax.variants(canon)
         if any(contains_term(f, x) for x in variants):
             score += v["weight"]
     j = fold(jd)
@@ -164,26 +165,127 @@ def output_name(company: str, position: str, kind: str = "CV", ext: str = "docx"
     return f"{safe_filename(company)}_{safe_filename(position)}_{kind}_{date.today().isoformat()}.{ext}"
 
 
-def build(settings, llm, profile: Profile, tax: Taxonomy, job, assessment) -> tuple[Path, list[str]]:
-    """Returns (cv_path, change_log). READY -> master CV untouched; MANUAL -> raises."""
-    decision = assessment.decision
-    if decision == "READY":
-        return settings.path("master_cv"), ["master CV used unchanged"]
-    if decision == "MANUAL_REVIEW":
+def build(settings, llm, profile: Profile, tax: Taxonomy, job, assessment) -> tuple[Path, list[str], dict | None]:
+    """Returns (cv_path, change_log, the Tailored CV's content), as the CV assessment (cv.ats) decided: the master CV
+    untouched (no content) when it is used as it is; raises when the decision needs the Candidate's review."""
+    if assessment.as_is:
+        return settings.path("master_cv"), ["master CV used unchanged"], None
+    if assessment.needs_review:
         raise ValueError("CV assessment requires manual review: " + "; ".join(assessment.reasons))
-    if decision == CUSTOM and llm.available:
+    if assessment.custom and llm.available:
         cv = llm_customize(llm, profile, tax, job["company"], job["title"], job["description"],
                            assessment.addable, assessment.gaps)
     else:
         cv = light_optimize(profile, tax, job["description"], assessment.addable, job["title"])
-        if decision == CUSTOM:
-            cv["changes"].append("CUSTOM requested but no LLM configured: produced a light optimisation — review before applying")
+        if assessment.custom:
+            cv["changes"].append("a custom CV was decided but no AI is configured: produced a light optimisation — "
+                                 "review it before applying")
     out_dir = settings.root / settings.get("cv.output_dir", "data/applications") / safe_filename(job["company"])
     path = render_cv(cv, out_dir / output_name(job["company"], job["title"]))
     if settings.get("cv.render_pdf"):
         to_pdf(path)
     (path.with_suffix(".changes.txt")).write_text("\n".join(cv["changes"]), encoding="utf-8")
-    return path, cv["changes"]
+    path.with_suffix(".json").write_text(json.dumps(cv, ensure_ascii=False, default=str), encoding="utf-8")
+    return path, cv["changes"], cv
 
 
-__all__ = ["build", "light_optimize", "llm_customize", "base_cv", "output_name", "LIGHT", "CUSTOM"]
+def content(cv_path) -> dict | None:
+    """A Tailored CV's content as `build` made it (kept next to the file, so its ATS match can be worked out again),
+    or None for a CV it didn't make."""
+    saved = Path(cv_path).with_suffix(".json")
+    return json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else None
+
+
+# A CV's content, in the shape `base_cv` gives it: what the ATS match reads, for the master CV and a Tailored CV alike.
+SHOWN_AT_LEAST = 0.85  # the share of an entry's words a CV must have, in order, to show that entry
+
+
+def _words_of(text: str) -> list[str]:
+    """Text as words compared case- and accent-insensitively (a PDF breaks lines anywhere)."""
+    return re.findall(r"[a-z0-9]+", fold(text))
+
+
+def _shows(cv_words: list[str], text: str | None) -> bool:
+    """Whether a CV's words show an entry: nearly all its words in order, most of them in one run (so a Fact bank
+    entry reworded a little since the CV was made still counts, and words scattered over the CV don't)."""
+    words = _words_of(text or "")
+    if not words:
+        return False
+    blocks = difflib.SequenceMatcher(None, words, cv_words, autojunk=False).get_matching_blocks()
+    return sum(b.size for b in blocks) >= SHOWN_AT_LEAST * len(words) and max(b.size for b in blocks) * 2 >= len(words)
+
+
+def master(profile: Profile, text: str | None) -> dict:
+    """The master CV's content: the Fact bank laid out as `base_cv` does, keeping only what the master CV file's own
+    text shows (its headline, summary, bullets, skills, certifications, education and languages), and that text as
+    `text`. With no text (no master CV file was found) it is all of the Fact bank."""
+    cv = base_cv(profile)
+    if text is None:
+        return cv
+    shown = _words_of(text)
+    cv["text"] = text
+
+    def on_cv(words: str | None) -> bool:
+        return _shows(shown, words)
+
+    cv["headline"] = cv["headline"] if on_cv(cv["headline"]) else ""
+    cv["summary"] = cv["summary"] if on_cv(cv["summary"]) else ""
+    for exp in cv["experience"]:
+        exp["blurb"] = exp["blurb"] if on_cv(exp["blurb"]) else ""
+        for role in exp["roles"]:
+            kept = [(i, b) for i, b in zip(role["bullet_ids"], role["bullets"]) if on_cv(b)]
+            role["bullet_ids"], role["bullets"] = [i for i, _ in kept], [b for _, b in kept]
+    cv["skills"] = {group: [s for s in items if on_cv(s)] for group, items in cv["skills"].items()}
+    cv["certifications"] = [c for c in cv["certifications"] if on_cv(c["name"])]
+    cv["education"] = [e for e in cv["education"] if on_cv(e.get("degree") or e.get("institution"))]
+    cv["languages"] = {name: level for name, level in cv["languages"].items() if on_cv(name)}
+    return cv
+
+
+def bullets(cv: dict) -> dict[str, str]:
+    """A CV's bullets by the id of the Fact bank bullet each one comes from."""
+    return {i: text for exp in cv["experience"] for role in exp["roles"]
+            for i, text in zip(role["bullet_ids"], role["bullets"])}
+
+
+def references(cv: dict) -> dict[str, str]:
+    """What a rating of this CV may cite, by reference, with the CV's text for it: its bullets, languages, education
+    entries and certifications (see `profile.field_references`)."""
+    return {**bullets(cv), **field_references(cv)}
+
+
+def _skills(cv: dict) -> list[str]:
+    return [s for group in (cv.get("skills") or {}).values() for s in group]
+
+
+def words(cv: dict) -> str:
+    """Everything a CV says, as one text: the file's own text when the content was read from one."""
+    if cv.get("text"):
+        return cv["text"]
+    parts = [cv.get("headline") or "", cv.get("summary") or "",
+             *(exp.get("blurb") or "" for exp in cv["experience"]),
+             *(role["title"] for exp in cv["experience"] for role in exp["roles"]), *bullets(cv).values(),
+             *_skills(cv), *field_references(cv).values()]
+    return "\n".join(p for p in parts if p)
+
+
+def reading(cv: dict, years: int) -> str:
+    """A CV laid out for the AI, each bullet, language, education entry and certification after its reference in
+    square brackets; `years`: the years in product its dates show."""
+    contact = cv.get("contact") or {}
+    lines = [f"Name: {contact.get('full_name', '')} — {cv.get('headline') or ''}",
+             f"Based in: {contact.get('location')}. Years in product management: {years}.",
+             "Summary: " + (cv.get("summary") or "").strip(), "Experience:"]
+    for exp in cv["experience"]:
+        for role in exp["roles"]:
+            lines.append(f"- {role['title']} @ {exp['company']} ({role['start']} – {role['end']})")
+            lines += [f"    [{i}] {text}" for i, text in zip(role["bullet_ids"], role["bullets"])]
+    lines.append("Skills: " + "; ".join(_skills(cv)))
+    fields = field_references(cv)
+    for heading, kind in (("Certifications", "certification:"), ("Education", "education:"), ("Languages", "language:")):
+        lines += [f"{heading}:", *(f"    [{ref}] {text}" for ref, text in fields.items() if ref.startswith(kind))]
+    return "\n".join(lines)
+
+
+__all__ = ["build", "content", "light_optimize", "llm_customize", "base_cv", "output_name", "master", "bullets",
+           "references", "words", "reading"]

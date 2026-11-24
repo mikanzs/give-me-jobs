@@ -89,18 +89,20 @@ def test_scoring_goes_through_claude_code_with_every_tool_disabled(claude, tmp_p
     run = gmj("discover", "--from-file", str(jobs_file(tmp_path, 0)))
     assert run.returncode == 0, run.stderr
 
-    [call] = claude.calls
-    args = call["args"]
-    assert "-p" in args and args[args.index("--output-format") + 1] == "json"
-    assert args[args.index("--tools") + 1] == ""                     # no built-in tools
-    assert "--strict-mcp-config" in args and "--mcp-config" not in args  # no MCP tools either
-    assert "--no-session-persistence" in args
-    assert args[args.index("--model") + 1] == "sonnet"
-    assert "Senior Product Manager, AI Platform" in call["stdin"]       # the prompt travels on stdin
-    assert "Senior Product Manager, AI Platform" not in " ".join(args)
-    assert UNTRUSTED_NOTE in call["system"]
-    assert call["cwd_entries"] == [] and Path(call["cwd"]).resolve() != ROOT
-    assert not Path(call["cwd"]).exists()                               # the neutral directory is thrown away
+    calls = claude.calls
+    assert calls
+    for call in calls:  # the Fit score and the ATS match's reading of the posting alike
+        args = call["args"]
+        assert "-p" in args and args[args.index("--output-format") + 1] == "json"
+        assert args[args.index("--tools") + 1] == ""                     # no built-in tools
+        assert "--strict-mcp-config" in args and "--mcp-config" not in args  # no MCP tools either
+        assert "--no-session-persistence" in args
+        assert args[args.index("--model") + 1] == "sonnet"
+        assert "Senior Product Manager, AI Platform" in call["stdin"]       # the prompt travels on stdin
+        assert "Senior Product Manager, AI Platform" not in " ".join(args)
+        assert UNTRUSTED_NOTE in call["system"]
+        assert call["cwd_entries"] == [] and Path(call["cwd"]).resolve() != ROOT
+        assert not Path(call["cwd"]).exists()                               # the neutral directory is thrown away
 
     listing = gmj("jobs", "--stage", "qualified")
     assert "93" in listing.stdout and "Acme AI" in listing.stdout      # the canned JSON was parsed into the score
@@ -124,28 +126,29 @@ def failure(text: str) -> dict:
 
 
 FOUR_JOBS_FOR_THE_AI = (0, 2, 6, 9)  # eligible, and above the rules-based prefilter: each one is sent to the AI
+FOUR_COMPANIES = ["Acme AI", "PayLatam", "BuildFast", "Trappy"]
 HANG = dict(result(HIGH_SCORE), sleep=30)
 
 
-def calls_to_score_four_jobs(claude, tmp_path) -> int:
-    """Discover (and so score) the four jobs; how many Claude Code calls that took."""
+def companies_offered_to_claude_code(claude, tmp_path) -> list[str]:
+    """Discover (and so score) the four jobs; the companies whose job Claude Code was asked about."""
     run = gmj("discover", "--from-file", str(jobs_file(tmp_path, *FOUR_JOBS_FOR_THE_AI)))
     assert run.returncode == 0, run.stderr
-    return len(claude.calls)
+    return [c for c in FOUR_COMPANIES if any(c in call["stdin"] for call in claude.calls)]
 
 
 def test_a_failure_that_only_mentions_a_rate_limit_or_oauth_keeps_claude_code_for_the_next_jobs(claude, tmp_path):
     claude.reply(failure("API Error: 429 rate_limit_error: too many concurrent requests, please retry"),
                  failure("API Error: 500 the oauth proxy reset the connection"), result(HIGH_SCORE))
 
-    assert calls_to_score_four_jobs(claude, tmp_path) == 4  # every job was still offered to Claude Code
+    assert companies_offered_to_claude_code(claude, tmp_path) == FOUR_COMPANIES  # every job was still offered
 
 
 def test_timeouts_with_an_answer_in_between_keep_claude_code_on(claude, workspace, tmp_path):
     (workspace / "config" / "settings.local.yaml").write_text("llm:\n  claude_code:\n    timeout_s: 1\n", encoding="utf-8")
     claude.reply(HANG, result(HIGH_SCORE), HANG, result(HIGH_SCORE))
 
-    assert calls_to_score_four_jobs(claude, tmp_path) == 4
+    assert companies_offered_to_claude_code(claude, tmp_path) == FOUR_COMPANIES
 
 
 def test_two_timeouts_in_a_row_switch_the_rest_of_the_run_to_rules_based_scoring(claude, workspace, tmp_path):
@@ -163,7 +166,7 @@ def test_two_timeouts_in_a_row_switch_the_rest_of_the_run_to_rules_based_scoring
 def test_mock_interview_sends_the_whole_transcript_as_one_prompt(claude, tmp_path):
     claude.reply(result(HIGH_SCORE))
     gmj("discover", "--from-file", str(jobs_file(tmp_path, 0)))
-    uid = gmj("jobs").stdout.split()[0]
+    uid, discovered = gmj("jobs").stdout.split()[0], len(claude.calls)
     claude.reply(result("Tell me about a launch you led."), result("What would you change next time?"),
                  result("Feedback: clear structure."))
 
@@ -171,7 +174,7 @@ def test_mock_interview_sends_the_whole_transcript_as_one_prompt(claude, tmp_pat
     assert run.returncode == 0, run.stderr
     assert "What would you change next time?" in run.stdout and "Feedback: clear structure." in run.stdout
 
-    second_question = claude.calls[2]
+    second_question = claude.calls[discovered + 1]
     transcript = second_question["stdin"]
     assert transcript.index("Tell me about a launch you led.") < transcript.index("I shipped payouts over Pix in six weeks.")
     assert second_question["args"][second_question["args"].index("--tools") + 1] == ""
@@ -205,16 +208,14 @@ def test_models_come_from_preferences_as_claude_code_aliases(claude, workspace, 
     (workspace / "config" / "settings.local.yaml").write_text("llm:\n  claude_code:\n    model: opus\n", encoding="utf-8")
     claude.reply(result(HIGH_SCORE))
     gmj("discover", "--from-file", str(jobs_file(tmp_path, 0)))
-    [call] = claude.calls
-    assert call["args"][call["args"].index("--model") + 1] == "opus"
+    assert claude.calls and all(c["args"][c["args"].index("--model") + 1] == "opus" for c in claude.calls)
 
 
 def test_claude_code_uses_its_own_sign_in_not_an_api_key_from_the_environment(claude, tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-for-the-anthropic-option-only")
     claude.reply(result(HIGH_SCORE))
     gmj("discover", "--from-file", str(jobs_file(tmp_path, 0)))
-    [call] = claude.calls
-    assert call["api_key_seen"] is False
+    assert claude.calls and not any(call["api_key_seen"] for call in claude.calls)
 
 
 def test_a_call_that_hangs_is_stopped_at_the_timeout_and_the_job_keeps_its_rules_based_score(claude, workspace, tmp_path):

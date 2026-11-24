@@ -49,6 +49,15 @@ def _load_optional_yaml(path: Path) -> Any:
     return _load_yaml(path) if path.exists() else {}
 
 
+@dataclass(frozen=True)
+class Thresholds:
+    """The Fit scores that decide a Job's stage (Preferences `scoring.*`): at or above `apply` it is qualified, under
+    `review` it is a low fit; a rules-based score under `prefilter` is never sent to the AI and gets no ATS match."""
+    apply: int = 75
+    review: int = 65
+    prefilter: int = 45
+
+
 @dataclass
 class Settings:
     root: Path
@@ -61,6 +70,14 @@ class Settings:
                 return default
             node = node[part]
         return node
+
+    @property
+    def thresholds(self) -> Thresholds:
+        """The scoring thresholds, from the Preferences, with their defaults."""
+        default = Thresholds()
+        return Thresholds(apply=int(self.get("scoring.apply_threshold", default.apply)),
+                          review=int(self.get("scoring.review_threshold", default.review)),
+                          prefilter=int(self.get("scoring.heuristic_prefilter", default.prefilter)))
 
     def path(self, key: str) -> Path:
         return (self.root / self.get(f"paths.{key}")).resolve()
@@ -101,6 +118,11 @@ class Settings:
     @cached_property
     def keywords(self) -> dict:
         return _load_yaml(self.path("keywords"))
+
+    @cached_property
+    def ats_models(self) -> dict:
+        """The ATS models (shared defaults): how each applicant tracking system reads and ranks candidates."""
+        return _load_yaml(self.root / (self.get("paths.ats_models") or "config/ats_models.yaml"))
 
     @cached_property
     def companies(self) -> list[dict]:

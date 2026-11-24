@@ -137,7 +137,8 @@ follow down to quotes:
   rounded to a whole number.
 - Unknowns count as not met in the percent and are reported as "up to" the percent if met.
 - Tier:
-  - A: every Must-have met and more than half the Nice-to-haves;
+  - A: every Must-have met and more than half the Nice-to-haves (or every Must-have met when the posting lists no
+    Nice-to-haves);
   - B: every Must-have met;
   - C: more than half the Must-haves met;
   - D: otherwise.

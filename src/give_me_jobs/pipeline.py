@@ -6,9 +6,11 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from . import ats_match, freshness, wording
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
+from .assessment import Assessment
 from .cv import ats as cv_ats
 from .cv.guard import check_text
 from .cv.tailor import build as build_cv
@@ -17,8 +19,9 @@ from .filters import eligibility, injection, role
 from .llm import LLM
 from .models import Job
 from .monitor import email_monitor, liveness
+from .explanation import build_fit
 from .profile import Profile, Taxonomy
-from .scoring import heuristic, llm_score
+from .scoring import fit_preferences, heuristic, llm_score
 from .textutil import add_business_days, days_old, fold, today
 
 log = logging.getLogger("gmj")
@@ -33,6 +36,9 @@ class App:
         self.llm = LLM(settings)
         self.tax = Taxonomy(settings.keywords)
         self.profile = Profile(settings.profile, self.tax)
+        self.fit_prefs = fit_preferences(settings)
+        self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
+        self.assessment = Assessment(settings, self.tracker, self.profile, self.tax, self.inputs)
         self.approved_path = settings.data_dir / "approved_answers.json"
 
     # ------------------------------------------------------------------ ingest
@@ -50,21 +56,25 @@ class App:
         return stats
 
     # ---------------------------------------------------------------- evaluate
-    def evaluate(self, uids: list[str] | None = None, force: bool = False) -> dict:
+    def evaluate(self, uids: list[str] | None = None, force: bool = False, age_filter: bool = True) -> dict:
+        """Scores new Jobs (or, with `force`, the Jobs given), storing each explanation with the inputs it was worked
+        out from. A Job past applying keeps its scores; one already further on than qualified stays there while it
+        still qualifies, and keeps its tailoring. `age_filter=False` keeps a tracked Job from being dropped for the
+        age of its posting."""
         out = {"evaluated": 0, "qualified": [], "review": [], "filtered": 0, "low_fit": 0}
         refusal = self._onboarding_refusal()
         if refusal:  # scoring against an empty Fact bank is meaningless: the jobs wait in `new`
             return {**out, **refusal}
         rows = [self.tracker.job(u) for u in uids] if uids else self.tracker.jobs(stage="new")
         max_age = int(self.s.get("search.max_age_days", 14))
-        apply_t, review_t = int(self.s.get("scoring.apply_threshold", 75)), int(self.s.get("scoring.review_threshold", 65))
+        thresholds = self.s.thresholds
         for j in rows:
-            if j is None or (j["stage"] != "new" and not force):
+            if j is None or (j["stage"] != "new" and not force) or j["stage"] in freshness.PAST_APPLYING:
                 continue
             out["evaluated"] += 1
-            uid, notes = j["uid"], []
+            uid, notes, before = j["uid"], [], ats_match.ats_of(j)
             age = days_old(j["published_at"])
-            if age is not None and age > max_age:
+            if age_filter and age is not None and age > max_age:
                 self.tracker.update_job(uid, stage="filtered_out", notes=f"stale: published {age} days ago")
                 out["filtered"] += 1
                 continue
@@ -83,10 +93,12 @@ class App:
             if hits:
                 self.tracker.add_flag(uid, "prompt-injection")
                 notes.append(f"posting contains AI-directed instructions (ignored): {hits[0][:90]}")
-            fit = heuristic(j["title"], j["description"], tier, self.profile, self.tax)
-            if self.llm.available and self.s.get("scoring.llm_rescore", True) and fit.total >= int(self.s.get("scoring.heuristic_prefilter", 45)):
+            fit = heuristic(j["title"], j["description"], tier, self.profile, self.tax, self.fit_prefs)
+            past_prefilter = fit.total >= thresholds.prefilter
+            if self.llm.available and self.s.get("scoring.llm_rescore", True) and past_prefilter:
                 try:
-                    lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"])
+                    lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"],
+                                   self.fit_prefs)
                     if el.status in ("LIKELY", "UNCLEAR") and lf.eligibility_verdict == "yes" and lf.eligibility_quote:
                         el.status, el.evidence = "ELIGIBLE", [f"quoted from posting: \"{lf.eligibility_quote[:160]}\""]
                     elif lf.eligibility_verdict == "no" and el.status != "ELIGIBLE":
@@ -96,23 +108,33 @@ class App:
                     notes.append(f"AI scoring failed, rules-based score kept ({type(e).__name__})")
             if el.status == "INELIGIBLE":
                 stage = "filtered_out"
-            elif fit.total < review_t:
+            elif fit.total < thresholds.review:
                 stage = "low_fit"
-            elif fit.total >= apply_t and el.status == "ELIGIBLE" and not hits and not fit.unmet_mandatory:
+            elif fit.total >= thresholds.apply and el.status == "ELIGIBLE" and not hits and not fit.unmet_mandatory:
                 stage = "qualified"
             else:
                 stage = "review"
                 if el.status != "ELIGIBLE":
-                    notes.append(f"eligibility {el.status}: verify Brazil hiring before applying")
+                    notes.append(f"{wording.eligibility(el.status)}: verify Brazil hiring before applying")
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
+            if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got
+                stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
+            ats = self.assessment.match(self.llm, j) if past_prefilter and el.status != "INELIGIBLE" else None
+            if ats:
+                self.assessment.with_checks(j, ats, el)
             self.tracker.update_job(uid, stage=stage, role_tier=tier, eligibility=el.status, eligibility_evidence=el.summary,
                                     fit_score=fit.total, fit_breakdown=fit.parts, fit_method=fit.method,
+                                    fit_explanation={**build_fit(fit, thresholds),
+                                                     "inputs": freshness.recorded(self.inputs, freshness.FIT_INPUTS)},
+                                    ats_explanation=ats,
                                     fit_reasons=json.dumps({"reasons": fit.reasons, "risks": fit.risks,
                                                             "unmet_mandatory": fit.unmet_mandatory,
                                                             "cover_letter_recommended": fit.cover_letter_recommended}, ensure_ascii=False),
                                     notes=" | ".join(notes))
             self.tracker.event(uid, "evaluated", f"{stage} score={fit.total} ({fit.method}) eligibility={el.status}")
+            if ats and before and before.get("tailoring"):
+                self.assessment.keep_tailoring(self.llm, uid, before["tailoring"])
             if stage == "qualified":
                 out["qualified"].append(uid)
             elif stage == "review":
@@ -124,14 +146,42 @@ class App:
         self.tracker.commit()
         return out
 
+    def rescore(self, uids: list[str] | None = None, force: bool = False) -> dict:
+        """Works the scores out again for the Jobs whose inputs changed since they were scored (`stale`), or for
+        the Jobs given with `force`. Jobs past applying (applied, closed) keep theirs. A changed Fact bank, master CV
+        or Preferences redo the Fit score, the ATS ratings and the checks (a posting's requirement analysis is reused
+        while its text is unchanged); changed Application answers redo only the checks, the one part reading them."""
+        out = {"rescored": [], "rechecked": []}
+        refusal = self._onboarding_refusal()
+        if refusal:
+            return {**out, **refusal}
+        rows = [self.tracker.job(u) for u in uids] if uids else self.tracker.jobs(stage=list(freshness.RESCORED))
+        for j in rows:
+            if j is None or j["stage"] not in freshness.RESCORED:
+                continue
+            changed = set(self.stale(j))
+            if force or changed & freshness.RESCORED_FROM:
+                self.evaluate([j["uid"]], force=True, age_filter=False)
+                out["rescored"].append(j["uid"])
+            elif changed:
+                match = self.assessment.recheck(j)  # the checks, and the system's label that reads them
+                self.tracker.update_job(j["uid"], ats_explanation=match)
+                out["rechecked"].append(j["uid"])
+        self.tracker.commit()
+        return out
+
+    def checks(self, j, el=None, limits=None) -> dict:
+        """The separate checks shown next to a Job's ATS match (see Assessment.checks_for)."""
+        return self.assessment.checks_for(j, el, limits)
+
+    def stale(self, j) -> list[str]:
+        """The inputs (fact_bank, master_cv, answers, preferences) that changed since the Job's scores were worked out."""
+        return freshness.changed(j, self.inputs)
+
     # ----------------------------------------------------------------- prepare
-    def assess_cv(self, uid: str) -> cv_ats.CVAssessment:
-        j = self.tracker.job(uid)
-        unmet = json.loads(j["fit_reasons"] or "{}").get("unmet_mandatory", []) if j["fit_reasons"] else []
-        a = cv_ats.assess(self.s.path("master_cv"), j["description"], j["title"], j["ats"], self.profile, self.tax,
-                          unmet_mandatory=unmet, cv_language=self.s.get("cv.language", "en"))
-        self.tracker.update_job(j["uid"], cv_assessment=a.decision, cv_report=a.to_dict())
-        return a
+    def assess_cv(self, uid: str, cv_path: Path | None = None) -> cv_ats.CVAssessment:
+        """The tailoring decision for the master CV (or another CV file, then not stored): see Assessment.assess_cv."""
+        return self.assessment.assess_cv(self.llm, uid, cv_path)[0]
 
     def _onboarding_refusal(self) -> dict | None:
         """Scores, materials and applications need the Candidate's own Fact bank; jobs are left untouched until then."""
@@ -153,7 +203,9 @@ class App:
         if a.decision == cv_ats.MANUAL:
             self.tracker.update_job(j["uid"], stage="blocked", notes="CV manual review: " + "; ".join(a.reasons))
             return {"status": "manual_review", "detail": a.reasons}
-        cv_path, changes = build_cv(self.s, self.llm, self.profile, self.tax, self.tracker.job(j["uid"]), a)
+        cv_path, changes, tailored = build_cv(self.s, self.llm, self.profile, self.tax, self.tracker.job(j["uid"]), a)
+        if tailored is not None:
+            self.assessment.match_tailored(self.llm, j["uid"], tailored, Path(cv_path).name)
         fr = json.loads(j["fit_reasons"] or "{}") if j["fit_reasons"] else {}
         need, why = cover_needed(j["fit_score"], form_requires_cover, fr.get("cover_letter_recommended", False),
                                  int(self.s.get("cover_letter.auto_when_fit_at_least", 85)))
@@ -210,7 +262,7 @@ class App:
         return rows
 
     def can_apply(self, j, mode: str) -> str | None:
-        apply_t = int(self.s.get("scoring.apply_threshold", 75))
+        apply_t = self.s.thresholds.apply
         if self.tracker.already_applied(j["uid"]):
             return "already applied (or duplicate of an application)"
         if j["eligibility"] != "ELIGIBLE":

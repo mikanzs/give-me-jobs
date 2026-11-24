@@ -31,6 +31,22 @@ def fold(s: str | None) -> str:
     return "".join(c for c in s if not unicodedata.combining(c)).lower()
 
 
+LIST_MARKS = "-*•·"  # the marks a list item may start with
+
+
+def sentences(text: str | None) -> list[str]:
+    """A text's sentences, verbatim, each without its list mark."""
+    out = []
+    for line in (text or "").splitlines():
+        out += [s.strip().lstrip(LIST_MARKS).strip() for s in re.split(r"(?<=[.!?])\s+", line.strip())]
+    return [s for s in out if s]
+
+
+def points(n: float) -> str:
+    """Points as the Candidate reads them: 8, 8.5."""
+    return f"{n:g}"
+
+
 def term_regex(term: str) -> re.Pattern:
     t = re.escape(fold(term)).replace(r"\ ", r"[\s\-]+")
     return re.compile(rf"(?<![a-z0-9]){t}(?![a-z0-9])")

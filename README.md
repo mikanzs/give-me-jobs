@@ -17,7 +17,7 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 ## Quick start
 ```bash
 ./setup.sh                                  # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
-# put ANTHROPIC_API_KEY in .env (optional but recommended), then:
+# sign in to Claude Code once (`claude`): it is the default AI, then:
 gmj doctor                                  # what can run on this machine
 gmj sources check                           # verify the company board tokens in config/companies.yaml
 gmj run-daily                               # first cycle (apply.mode starts as dry_run)
@@ -67,6 +67,7 @@ src/give_me_jobs/
   interview/ prep · mock · case      pipeline.py · reports.py · export.py · scheduler.py · cli.py
 data/      tracker.db · applications_tracker.xlsx · applications/<Company>/ · reports/ · interviews/ · screenshots/
 ```
-Using Claude Code instead of an API key: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
+The AI is Claude Code on your Claude subscription by default (`llm.provider: claude_code`; every Claude Code tool is switched off, and `gmj doctor` checks the sign-in). To use an API key, a local model or no AI, change `llm.provider` in `config/settings.local.yaml`.
+You can also work interactively: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
 
 Tests: `python -m pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).

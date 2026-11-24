@@ -200,7 +200,7 @@ def show(uid: str):
     typer.echo(f"eligibility: {j['eligibility_evidence']}")
     fit = fit_of(j, int(a.s.get("scoring.apply_threshold", 75)), int(a.s.get("scoring.review_threshold", 65)))
     if fit:
-        typer.echo("\n".join(render_fit(fit)))
+        typer.echo("\n".join(render_fit(fit, {b.id: b.text for b in a.profile.bullets})))
     ats = ats_of(j)
     if ats:
         typer.echo("\n".join(render_ats(ats)))

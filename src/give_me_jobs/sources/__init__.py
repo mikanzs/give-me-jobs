@@ -6,12 +6,20 @@ import logging
 import re
 from pathlib import Path
 
+import httpx
+
 from ..models import Job, detect_ats
 from ..textutil import html_to_text, today
 from . import ats_boards, remote_boards
 from .base import HTTP
 
 log = logging.getLogger("gmj.sources")
+BOARD_NOT_FOUND = "board not found (check the ats and token in config/companies.yaml)"
+
+
+def _found(jobs: list[Job]) -> str:
+    """The source check's words for a board that answered: open, but empty right now, or open with N roles."""
+    return f"ok, {len(jobs)} roles" if jobs else "ok, 0 open roles"
 
 
 def discover(settings, http: HTTP | None = None) -> tuple[list[Job], dict]:
@@ -30,7 +38,10 @@ def discover(settings, http: HTTP | None = None) -> tuple[list[Job], dict]:
             try:
                 found = fn(http, c["name"], c["token"])
                 jobs += found
-                report[key] = f"ok ({len(found)})"
+                report[key] = _found(found)
+            except httpx.HTTPStatusError as e:
+                report[key] = (BOARD_NOT_FOUND if e.response.status_code == 404
+                               else f"error: {type(e).__name__}: {str(e)[:120]}")
             except Exception as e:  # one broken board never stops the run
                 report[key] = f"error: {type(e).__name__}: {str(e)[:120]}"
     for name, fn in remote_boards.BOARDS.items():
@@ -39,7 +50,7 @@ def discover(settings, http: HTTP | None = None) -> tuple[list[Job], dict]:
         try:
             found = fn(http, queries)
             jobs += found
-            report[name] = f"ok ({len(found)})"
+            report[name] = _found(found)
         except Exception as e:
             report[name] = f"error: {type(e).__name__}: {str(e)[:120]}"
     return jobs, report

@@ -93,7 +93,7 @@ class App:
                         el.status, el.evidence = "INELIGIBLE", el.evidence + ["LLM: relocation/office or country restriction"]
                     fit = lf
                 except Exception as e:
-                    notes.append(f"LLM scoring failed, heuristic kept ({type(e).__name__})")
+                    notes.append(f"AI scoring failed, rules-based score kept ({type(e).__name__})")
             if el.status == "INELIGIBLE":
                 stage = "filtered_out"
             elif fit.total < review_t:

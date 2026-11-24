@@ -54,6 +54,9 @@ def _refused(ev: dict) -> bool:
     return True
 
 
+SCORING_METHODS = {"heuristic": "rules-based scoring", "llm": "AI scoring"}  # how the tracker's fit_method reads
+
+
 def _print_jobs(rows, limit: int = 30) -> None:
     for r in rows[:limit]:
         typer.echo(f"{r['uid'][:8]}  {str(r['fit_score'] or '—'):>3}  {r['stage']:<12} {(r['eligibility'] or '—'):<10} "
@@ -102,7 +105,7 @@ def doctor():
     walk(s.answers)
     typer.echo(f"gmj {__version__}  root={s.root}")
     typer.echo(f"  Fact bank: {s.onboarding_needed or 'ok (' + str(s.get('paths.master_profile')) + ')'}")
-    typer.echo(_ai_status(llm))
+    typer.echo(f"  LLM ({llm.provider}/{llm.model}): {llm.check()}")
     typer.echo(f"  Browser automation: {pw_ok}")
     typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
     typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
@@ -122,26 +125,6 @@ def _schedule_status(s) -> str:
         return scheduler.status(s)
     except Exception as e:  # the doctor reports; it never stops on a check
         return f"could not check ({type(e).__name__}: {e})"
-
-
-def _ai_status(llm) -> str:
-    """The doctor's AI line. For Claude Code: is it installed, and does one minimal tool-free call get an answer?"""
-    from .llm import LLMUnavailable
-    label = f"  LLM ({llm.provider}/{llm.model})"
-    if llm.provider != "claude_code":
-        return f"{label}: {'ok' if llm.available else 'not configured → heuristic scoring only; no custom CVs/cover letters'}"
-    without = "until then heuristic scoring only; no custom CVs/cover letters"
-    exe = llm.claude_code.executable
-    if not exe:
-        return f"{label}: Claude Code not found → install it (https://claude.com/claude-code) and sign in; {without}"
-    try:
-        llm.complete("This is a connection check.", "Reply with the single word OK.", fast=True)
-    except LLMUnavailable as e:
-        return (f"{label}: Claude Code found ({exe}) but not answering ({e}): not signed in or usage limit "
-                f"reached → run `claude` to sign in or check your usage; {without}")
-    except Exception as e:
-        return f"{label}: Claude Code found ({exe}) but the sign-in check failed ({e})"
-    return f"{label}: Claude Code found and signed in ({exe})"
 
 
 @sources_app.command("check")
@@ -217,7 +200,7 @@ def show(uid: str):
     typer.echo(f"stage: {j['stage']} · published: {j['published_at']} · location: {j['location']}")
     typer.echo(f"eligibility: {j['eligibility_evidence']}")
     if j["fit_score"] is not None:
-        typer.echo(f"fit: {j['fit_score']}/100 ({j['fit_method']})")
+        typer.echo(f"fit: {j['fit_score']}/100 ({SCORING_METHODS.get(j['fit_method'], j['fit_method'])})")
         for k, v in json.loads(j["fit_breakdown"] or "{}").items():
             typer.echo(f"   {k:<24} {v}")
         fr = json.loads(j["fit_reasons"] or "{}")

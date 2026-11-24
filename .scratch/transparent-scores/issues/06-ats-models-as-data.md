@@ -15,7 +15,7 @@ model with a note. See spec: Transparent scores (ATS models as data).
 
 **Blocked by:** 05 (The three separate checks)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] A Greenhouse Job's explanation carries the native label mapped from percent and tier, plus Greenhouse tips and file limit
 - [ ] An iCIMS Job uses the general model with the "ranks against other applicants" note

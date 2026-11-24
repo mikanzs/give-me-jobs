@@ -6,7 +6,7 @@ the posting is unchanged. See spec: Transparent scores (No-AI fallback and cost)
 
 **Blocked by:** 02 (Fit weights and industries as Preferences), 05 (The three separate checks)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Editing a Fact bank bullet, an Application answer or a Preference marks affected scores stale, and the next Run (or an explicit rescore) recomputes them
 - [ ] Unchanged postings reuse their cached requirement analysis during the recompute

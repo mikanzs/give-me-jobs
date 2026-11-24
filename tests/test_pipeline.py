@@ -3,7 +3,7 @@ import json
 from give_me_jobs.cv import ats
 from give_me_jobs.cv.guard import check_text
 from give_me_jobs.cv.tailor import light_optimize, output_name
-from give_me_jobs.scoring import WEIGHTS, heuristic
+from give_me_jobs.scoring import heuristic
 
 
 def _by_company(app, name):
@@ -36,9 +36,9 @@ def test_evaluate_stages(app, sample_jobs):
 
 def test_score_respects_weights(app, sample_jobs):
     j = sample_jobs[0]
-    fit = heuristic(j.title, j.description, "primary", app.profile, app.tax)
+    fit = heuristic(j.title, j.description, "primary", app.profile, app.tax, app.fit_prefs)
     assert 0 <= fit.total <= 100
-    for k, w in WEIGHTS.items():
+    for k, w in app.fit_prefs.weights.items():
         assert 0 <= fit.parts[k] <= w
 
 

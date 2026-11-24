@@ -194,7 +194,7 @@ def test_only_jobs_past_eligibility_and_the_pre_filter_get_an_ats_match(workspac
 
     ineligible = {r["company"] for r in app.tracker.jobs() if r["eligibility"] == "INELIGIBLE"}
     assert {"Gringo Corp", "DevTools Inc"} <= ineligible
-    # DataGmbH is eligible, but its rules-based score of 61 is under the pre-filter of 65
+    # DataGmbH is eligible, but its rules-based score of 59 is under the pre-filter of 65
     assert _matched(app) == {"Acme AI", "Trappy", "PayLatam", "BuildFast", "TimeZoneCo"}
 
 

@@ -44,7 +44,7 @@ def test_llm_eligibility_quote_must_exist(app, sample_jobs):
     fake = FakeLLM({"scores": {k: 10 for k in ["pm_responsibilities", "experience_seniority", "technical_domain",
                                                 "ai_data_software", "company_strategy", "language_collaboration"]},
                     "remote_eligibility": "yes", "eligibility_quote": "We hire anywhere in Brazil and LATAM."})  # invented
-    fit = llm_score(fake, app.profile, job.company, job.title, job.location, job.description)
+    fit = llm_score(fake, app.profile, job.company, job.title, job.location, job.description, app.fit_prefs)
     assert fit.eligibility_verdict == "unclear" and fit.eligibility_quote == ""
     assert fit.parts["company_strategy"] == 10 and fit.total == 60
 

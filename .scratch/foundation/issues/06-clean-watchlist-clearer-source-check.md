@@ -10,8 +10,19 @@ The source check distinguishes "board not found", "ok, 0 open roles" and "ok, N 
 
 **Blocked by:** 03 (Git repository with commit guard)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Teachable is gone; each of the four zero-result boards is verified and either corrected or kept, with a note of what was checked
-- [ ] `gmj sources check` prints the three outcomes distinctly
-- [ ] The outcome classification is covered by tests with fake responses (no real network)
+- [x] Teachable is gone; each of the four zero-result boards is verified and either corrected or kept, with a note of what was checked
+- [x] `gmj sources check` prints the three outcomes distinctly
+- [x] The outcome classification is covered by tests with fake responses (no real network)
+
+## Comments
+
+- Merged into `spec/foundation` as c2dd5cd (ticket commit 7ce7558). Clean merge, no conflicts. Suite after merge:
+  116 passed, 1 failed (the known network-dependent `test_full_pipeline_block_answer_submit`).
+- Watchlist findings (checked 2026-11-24):
+  - Nubank moved from Greenhouse to Ashby (107 roles).
+  - Teachable removed (404).
+  - Remote, dLocal and Deel removed: their roles now live on their own hiring sites (apply.remote.com,
+    app.nodi.global, jobs.deel.com), which no adapter reads.
+  - SmartRecruiters answers "0 open roles" even for a token that doesn't exist.

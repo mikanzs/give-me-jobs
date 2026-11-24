@@ -54,9 +54,6 @@ def _refused(ev: dict) -> bool:
     return True
 
 
-SCORING_METHODS = {"heuristic": "rules-based scoring", "llm": "AI scoring"}  # how the tracker's fit_method reads
-
-
 def _print_jobs(rows, limit: int = 30) -> None:
     for r in rows[:limit]:
         typer.echo(f"{r['uid'][:8]}  {str(r['fit_score'] or '—'):>3}  {r['stage']:<12} {(r['eligibility'] or '—'):<10} "
@@ -193,21 +190,16 @@ def jobs(stage: Optional[str] = typer.Option(None, help="new|qualified|review|pr
 
 @app.command()
 def show(uid: str):
-    """Full detail: eligibility evidence, score breakdown, CV assessment."""
+    """Full detail: eligibility evidence, the Fit score explained, CV assessment."""
+    from .explanation import fit_of, render_fit
     a = _app()
     j = _job(a, uid)
     typer.echo(f"\n{j['company']} — {j['title']}  [{j['uid'][:8]}]\n{j['url']}\napply: {j['apply_url']}  (ATS: {j['ats'] or 'unknown'})")
     typer.echo(f"stage: {j['stage']} · published: {j['published_at']} · location: {j['location']}")
     typer.echo(f"eligibility: {j['eligibility_evidence']}")
-    if j["fit_score"] is not None:
-        typer.echo(f"fit: {j['fit_score']}/100 ({SCORING_METHODS.get(j['fit_method'], j['fit_method'])})")
-        for k, v in json.loads(j["fit_breakdown"] or "{}").items():
-            typer.echo(f"   {k:<24} {v}")
-        fr = json.loads(j["fit_reasons"] or "{}")
-        for r in fr.get("reasons", []):
-            typer.echo(f"   + {r}")
-        for r in fr.get("risks", []):
-            typer.echo(f"   - {r}")
+    fit = fit_of(j, int(a.s.get("scoring.apply_threshold", 75)), int(a.s.get("scoring.review_threshold", 65)))
+    if fit:
+        typer.echo("\n".join(render_fit(fit)))
     if j["cv_assessment"]:
         rep = json.loads(j["cv_report"])
         typer.echo(f"CV: {j['cv_assessment']} — " + " ".join(rep["reasons"]))

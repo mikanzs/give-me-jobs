@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   eligibility TEXT, eligibility_evidence TEXT,
   role_tier TEXT,
   fit_score INTEGER, fit_breakdown TEXT, fit_reasons TEXT, fit_method TEXT,
+  fit_explanation TEXT,              -- json: the Fit explanation (see explanation.py)
   cv_assessment TEXT, cv_report TEXT, cv_version TEXT,
   cover_letter TEXT,
   flags TEXT,                        -- json list (e.g. prompt-injection, duplicate-of)
@@ -54,6 +55,9 @@ CREATE TABLE IF NOT EXISTS emails (
 );
 """
 
+ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT"}}
+"""Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
+
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
 
 
@@ -63,6 +67,15 @@ class Tracker:
         self.conn = sqlite3.connect(str(path))
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        for table, columns in ADDED_COLUMNS.items():
+            have = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self.conn.commit()
 
     # ---------- jobs ----------
     def upsert_job(self, job: Job) -> tuple[str, str]:

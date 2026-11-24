@@ -17,6 +17,7 @@ from .filters import eligibility, injection, role
 from .llm import LLM
 from .models import Job
 from .monitor import email_monitor, liveness
+from .explanation import build_fit
 from .profile import Profile, Taxonomy
 from .scoring import heuristic, llm_score
 from .textutil import add_business_days, days_old, fold, today
@@ -108,6 +109,7 @@ class App:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
             self.tracker.update_job(uid, stage=stage, role_tier=tier, eligibility=el.status, eligibility_evidence=el.summary,
                                     fit_score=fit.total, fit_breakdown=fit.parts, fit_method=fit.method,
+                                    fit_explanation=build_fit(fit, apply_t, review_t),
                                     fit_reasons=json.dumps({"reasons": fit.reasons, "risks": fit.risks,
                                                             "unmet_mandatory": fit.unmet_mandatory,
                                                             "cover_letter_recommended": fit.cover_letter_recommended}, ensure_ascii=False),

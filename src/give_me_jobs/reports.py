@@ -6,11 +6,26 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
+from .explanation import BANDS, fit_of
 from .textutil import today
 
 
 def _link(r) -> str:
     return f"[{r['company']} — {r['title']}]({r['url']})"
+
+
+REPORT_TOP = 2  # strengths and lacking items per best Job in the daily report
+
+
+def _best_job(r, fit: dict | None) -> list[str]:
+    """One best Job: its Fit score and band, then its top strengths and lacking items."""
+    score = f"{fit['total']} {BANDS[fit['band']]}" if fit else str(r["fit_score"])
+    lines = [f"  - {score} · {_link(r)} · {r['eligibility']} · stage: {r['stage']}"]
+    if fit and fit["strengths"]:
+        lines.append("    - Strengths: " + "; ".join(s["text"] for s in fit["strengths"][:REPORT_TOP]))
+    if fit and fit["lacking"]:
+        lines.append("    - Lacking: " + "; ".join(x["text"] for x in fit["lacking"][:REPORT_TOP]))
+    return lines
 
 
 def daily(app, run: dict | None = None) -> Path:
@@ -48,8 +63,9 @@ def daily(app, run: dict | None = None) -> Path:
     L.append(f"- Qualified (eligible + score ≥ {app.s.get('scoring.apply_threshold', 75)}): **{len(qualified)}**")
     L.append(f"- In review queue (65-74 or eligibility to verify): **{len(t.jobs(stage='review'))}**")
     L.append("- Best opportunities:" if best else "- Best opportunities: none yet")
+    apply_t, review_t = int(app.s.get("scoring.apply_threshold", 75)), int(app.s.get("scoring.review_threshold", 65))
     for r in best:
-        L.append(f"  - {r['fit_score']} · {_link(r)} · {r['eligibility']} · stage: {r['stage']}")
+        L += _best_job(r, fit_of(r, apply_t, review_t))
     L += ["", "## Application activity"]
     if run.get("apply_mode_note"):
         L.append(f"- Apply mode: {run['apply_mode_note']}. To submit, run `gmj apply <id> --mode assisted`.")

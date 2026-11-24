@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -400,7 +401,10 @@ def schedule_uninstall():
 @schedule_app.command("show")
 def schedule_show():
     from . import scheduler
-    typer.echo(json.dumps(scheduler.commands(load_settings()), indent=2))
+    c = scheduler.commands(load_settings())
+    if "wrappers" in c:  # keyed by file path, which JSON can't hold as a key
+        c["wrappers"] = {str(path): body for path, body in c["wrappers"].items()}
+    typer.echo(json.dumps(c, indent=2))
 
 
 @app.command()
@@ -441,7 +445,17 @@ def interview_case(uid: str, kind: str = typer.Option("product", help="product|t
     typer.echo(interview.case(a, _job(a, uid), kind, prompt_file.read_text(encoding="utf-8") if prompt_file else ""))
 
 
+def _utf8_output() -> None:
+    """Write UTF-8 to every destination. Redirected to a file, a pipe or a scheduled task's log, Windows would
+    otherwise use its legacy code page and crash on the first '→'."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)  # absent when the stream is None or not a text file
+        if reconfigure:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main():
+    _utf8_output()
     app()
 
 

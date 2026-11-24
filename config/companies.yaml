@@ -6,19 +6,24 @@
 #   workable:        apply.workable.com/<token>
 #   smartrecruiters: jobs.smartrecruiters.com/<token>
 #
-# SEED LIST — tokens were not verified from this environment. Run `gmj sources check` and remove any that fail.
+# `gmj sources check` says, per board: "board not found" (fix the ats or token), "ok, 0 open roles" (right board,
+# nothing open right now) or "ok, N roles". SmartRecruiters answers "0 open roles" even for a token that doesn't exist.
 # Add companies you want to watch; LATAM-hiring remote companies are the best use of this list.
+#
+# Checked 2026-11-24 (careers page + ATS public API, read-only GETs):
+#   - Teachable: removed, its Greenhouse board no longer exists (404).
+#   - Nubank: moved from Greenhouse (board empty) to Ashby; nu.com/en/careers links jobs.ashbyhq.com/nubank.
+#   - Remote, dLocal, Deel: removed. Their old boards (Greenhouse remotecom, Lever dlocal, Ashby deel) still answer
+#     but are empty: Remote now hires through its own ATS (apply.remote.com), dLocal's careers page redirects to
+#     app.nodi.global, and Deel posts on jobs.deel.com. None of these has a supported public API, so add their jobs
+#     by hand with `gmj add`.
 
 companies:
   - {name: GitLab,      ats: greenhouse, token: gitlab}
   - {name: Canonical,   ats: greenhouse, token: canonical}
-  - {name: Nubank,      ats: greenhouse, token: nubank}
+  - {name: Nubank,      ats: ashby,      token: nubank}
   - {name: Vercel,      ats: greenhouse, token: vercel}
   - {name: Wellhub,     ats: greenhouse, token: gympass}
-  - {name: Teachable,   ats: greenhouse, token: teachable}
-  - {name: Remote,      ats: greenhouse, token: remotecom}
-  - {name: dLocal,      ats: lever,      token: dlocal}
   - {name: PostHog,     ats: ashby,      token: posthog}
   - {name: Supabase,    ats: ashby,      token: supabase}
-  - {name: Deel,        ats: ashby,      token: deel}
   - {name: n8n,         ats: ashby,      token: n8n}

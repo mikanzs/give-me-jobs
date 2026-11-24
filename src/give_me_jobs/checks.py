@@ -416,7 +416,8 @@ def _knockout_line(item: dict) -> str:
     return f"      {MARKS[item['status']]} {KINDS[item['kind']]}: {item['status']} — {quote} {item['detail']}{answer}"
 
 
-def _limits(limits: dict) -> str:
+def limits_text(limits: dict) -> str:
+    """Stored file limits in plain words: "general rules: PDF or DOCX up to 2.5 MB"."""
     return f"{limits['source']}: {' or '.join(f.upper() for f in limits['formats'])} up to {limits['max_mb']:g} MB"
 
 
@@ -432,7 +433,7 @@ def render_checks(checks: dict | None) -> list[str]:
     if readability["status"] == "unchecked":
         return lines + [f"    CV readability: {readability['summary']}"]
     lines.append(f"    CV readability: {readability['summary']} ({readability['file']}; "
-                 f"{_limits(readability['limits'])})")
+                 f"{limits_text(readability['limits'])})")
     flagged = [i for i in readability["items"] if i["status"] != "pass"]
     lines += [f"      {MARKS[i['status']]} {i['label']}: {i['detail']}" for i in flagged]
     passed = len(readability["items"]) - len(flagged)

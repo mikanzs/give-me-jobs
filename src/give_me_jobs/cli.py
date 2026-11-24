@@ -205,9 +205,11 @@ def show(uid: str):
     if ats:
         typer.echo("\n".join(render_ats(ats)))
     if j["cv_assessment"]:
+        from .cv.ats import decision_words
         rep = json.loads(j["cv_report"])
-        typer.echo(f"CV: {j['cv_assessment']} — " + " ".join(rep["reasons"]))
-        typer.echo(f"   coverage {rep['coverage']:.0%} · addable {rep['addable']} · gaps {rep['gaps']}")
+        typer.echo(f"CV: {decision_words(j['cv_assessment'])} — " + " ".join(rep["reasons"]))
+        typer.echo(f"   can be surfaced truthfully: {', '.join(rep['addable']) or 'nothing'} · "
+                   f"not in your Fact bank, never added: {', '.join(rep['gaps']) or 'nothing'}")
     if j["notes"]:
         typer.echo(f"notes: {j['notes']}")
 
@@ -223,16 +225,22 @@ def cv_check(uid: Optional[str] = typer.Argument(None, help="Job id; omit for th
     if not uid:
         typer.echo(ats.baseline_report(cv or a.s.path("master_cv"), a.profile))
         return
+    from .ats_match import ats_of, headline
     j = _job(a, uid)
-    r = ats.assess(cv or a.s.path("master_cv"), j["description"], j["title"], j["ats"], a.profile, a.tax)
-    if not cv:
-        a.tracker.update_job(j["uid"], cv_assessment=r.decision, cv_report=r.to_dict())
-    typer.echo(f"DECISION: {r.decision}\n  " + "\n  ".join(r.reasons))
-    typer.echo(f"\n1) Parsing ({r.ats}: {r.ats_note})")
-    for c in r.parsing:
-        typer.echo(f"   {c.status.upper():<4} {c.name}: {c.detail}")
-    typer.echo(f"2) JD alignment: coverage {r.coverage:.0%}, summary alignment {r.summary_alignment:.0%}")
-    typer.echo(f"   covered: {', '.join(r.covered)}\n   addable (true, missing from CV): {', '.join(r.addable) or '—'}\n   gaps (won't be added): {', '.join(r.gaps) or '—'}")
+    r = a.assess_cv(j["uid"], cv_path=cv)  # the master CV's decision is stored with the Job
+    match = ats_of(a.tracker.job(j["uid"]))
+    typer.echo(f"Decision: {ats.decision_words(r.decision)}\n  " + "\n  ".join(r.reasons))
+    from .checks import limits_text, readability
+    read = readability(cv or a.s.path("master_cv"), r.parsing)  # the check the decision reads
+    typer.echo(f"\n1) CV readability: {read['summary']} ({read['file']}; {limits_text(read['limits'])})")
+    typer.echo(f"   {r.ats}: {r.ats_note}")
+    for c in read["items"]:
+        typer.echo(f"   {c['status'].upper():<4} {c['label']}: {c['detail']}")
+    typer.echo(f"2) ATS match: {headline(match)}" if match else
+               "2) ATS match: the posting states no requirement to match your CV against")
+    typer.echo(f"   in your CV: {', '.join(r.covered) or '—'}\n   can be surfaced truthfully (your Fact bank proves it, "
+               f"your CV doesn't name it): {', '.join(r.addable) or '—'}\n   not in your Fact bank (never added): "
+               f"{', '.join(r.gaps) or '—'}")
     typer.echo("3) Qualifications:")
     for c in r.qualification or []:
         typer.echo(f"   {c.status.upper():<4} {c.name}: {c.detail}")
@@ -241,8 +249,11 @@ def cv_check(uid: Optional[str] = typer.Argument(None, help="Job id; omit for th
 @cv_app.command("tailor")
 def cv_tailor(uid: str):
     """Prepare the CV (and cover letter when it adds value) for a job."""
+    from .cv.ats import decision_words
     a = _app()
     r = a.prepare(_job(a, uid)["uid"], check_live=False)
+    if "decision" in r:
+        r["decision"] = decision_words(r["decision"])
     typer.echo(json.dumps(r, indent=2, ensure_ascii=False))
 
 

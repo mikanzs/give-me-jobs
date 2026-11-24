@@ -326,6 +326,60 @@ def test_a_systems_own_file_limits_can_be_applied_from_outside(app):
     assert (_statuses(readability)["file_format"], _statuses(readability)["file_size"]) == ("fail", "fail")
 
 
+def test_the_tailoring_decision_reads_readability_from_this_check_file_size_included(workspace, sample_jobs):
+    from test_ats_match import ACME_REQUIREMENTS, FakeAI, _met
+    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
+    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
+    app = _cv_at(workspace, "big_cv.pdf")  # parses as cleanly as the master CV, but is over 2.5 MB
+    app.ingest(sample_jobs)
+    acme = next(iter(app.tracker.jobs(where="company=?", params=("Acme AI",))))
+    app.llm = FakeAI(ACME_REQUIREMENTS, _met(4, 2))  # 91%: high enough to use the CV as it is, if it reads cleanly
+    app.evaluate([acme["uid"]], force=True)
+
+    app.assess_cv(acme["uid"])
+
+    tailoring = ats_of(app.tracker.job(acme["uid"]))["tailoring"]
+    assert (tailoring["before"], tailoring["decision"]) == (91, "CUSTOM_CV")
+    assert "risks not being read" in tailoring["reasons"][0] and "3.1 MB (limit: 2.5 MB)" in tailoring["reasons"][0]
+
+
+def test_cv_check_shows_the_readability_check_the_decision_reads(workspace, sample_jobs):
+    from helpers import gmj_in_process
+    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
+    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
+    app = App(load_settings(workspace))
+    app.ingest(sample_jobs)
+    app.evaluate()
+    uid = next(iter(app.tracker.jobs(where="company=?", params=("Acme AI",))))["uid"]
+
+    master = gmj_in_process("cv", "check", uid[:8]).output.splitlines()
+    big = gmj_in_process("cv", "check", uid[:8], "--cv", str(workspace / "profile" / "big_cv.pdf")).output.splitlines()
+
+    assert "1) CV readability: low risk of not being scored (master_cv.pdf; general rules: PDF or DOCX up to 2.5 MB)" \
+           in master
+    assert "   PASS File size: 0.1 MB (limit: 2.5 MB)" in master
+    assert "1) CV readability: high risk of not being scored: File size (big_cv.pdf; general rules: PDF or DOCX up to " \
+           "2.5 MB)" in big
+    assert "   FAIL File size: 3.1 MB (limit: 2.5 MB)" in big
+    assert big[0] == "Decision: Custom CV"
+
+
+def test_an_ats_match_first_worked_out_when_the_cv_is_assessed_also_gets_its_checks(workspace, sample_jobs):
+    (workspace / "config" / "settings.local.yaml").write_text("scoring:\n  heuristic_prefilter: 65\n", encoding="utf-8")
+    app = App(load_settings(workspace))
+    app.ingest(sample_jobs)
+    app.evaluate()  # DataGmbH's rules-based score is under this pre-filter: no ATS match yet
+    data_gmbh = next(iter(app.tracker.jobs(where="company=?", params=("DataGmbH",))))
+    assert ats_of(data_gmbh) is None
+
+    app.assess_cv(data_gmbh["uid"])
+
+    checks = ats_of(app.tracker.job(data_gmbh["uid"]))["checks"]
+    assert _languages(checks["knockout"]) == [("Fluent German required.", "unknown", "identity.german_level", None)]
+    assert _item(checks["knockout"], "location")["status"] == "pass"  # its stored Eligibility: "Americas"
+    assert (checks["title"]["status"], checks["readability"]["status"]) == ("aligned", "low")
+
+
 def test_no_check_changes_the_ats_match_percent(workspace, sample_jobs):
     from test_ats_match import ACME_RATINGS, ACME_REQUIREMENTS, FakeAI
     (workspace / "profile" / "cv.txt").write_text("Senior Product Manager\n", encoding="utf-8")

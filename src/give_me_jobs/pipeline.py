@@ -6,14 +6,14 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match, ats_models, checks as ats_checks
+from . import ats_match, ats_models, checks as ats_checks, freshness
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
 from .cv import ats as cv_ats
 from .cv.guard import check_text
 from .cv.parse import parse as parse_cv
-from .cv.tailor import build as build_cv
+from .cv.tailor import build as build_cv, content as tailored_content
 from .db import Tracker
 from .filters import eligibility, injection, role
 from .llm import LLM
@@ -25,6 +25,8 @@ from .scoring import fit_preferences, heuristic, llm_score
 from .textutil import add_business_days, days_old, fold, today
 
 log = logging.getLogger("gmj")
+TAILORED_UNREAD = ("Your scores were worked out again since your Tailored CV was matched, and it can't be read again: "
+                   "`gmj cv tailor {uid}` makes an up-to-date one.")
 
 
 class App:
@@ -38,6 +40,7 @@ class App:
         self.profile = Profile(settings.profile, self.tax)
         self.fit_prefs = fit_preferences(settings)
         self.ats_models = ats_models.Models(settings.ats_models)
+        self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
         self.approved_path = settings.data_dir / "approved_answers.json"
         self._parsed: dict = {}  # CV parsing checks per (file, version), for the readability check
 
@@ -56,7 +59,11 @@ class App:
         return stats
 
     # ---------------------------------------------------------------- evaluate
-    def evaluate(self, uids: list[str] | None = None, force: bool = False) -> dict:
+    def evaluate(self, uids: list[str] | None = None, force: bool = False, age_filter: bool = True) -> dict:
+        """Scores new Jobs (or, with `force`, the Jobs given), storing each explanation with the inputs it was worked
+        out from. A Job past applying keeps its scores; one already further on than qualified stays there while it
+        still qualifies, and keeps its tailoring. `age_filter=False` keeps a tracked Job from being dropped for the
+        age of its posting."""
         out = {"evaluated": 0, "qualified": [], "review": [], "filtered": 0, "low_fit": 0}
         refusal = self._onboarding_refusal()
         if refusal:  # scoring against an empty Fact bank is meaningless: the jobs wait in `new`
@@ -65,12 +72,12 @@ class App:
         max_age = int(self.s.get("search.max_age_days", 14))
         apply_t, review_t = int(self.s.get("scoring.apply_threshold", 75)), int(self.s.get("scoring.review_threshold", 65))
         for j in rows:
-            if j is None or (j["stage"] != "new" and not force):
+            if j is None or (j["stage"] != "new" and not force) or j["stage"] in freshness.PAST_APPLYING:
                 continue
             out["evaluated"] += 1
-            uid, notes = j["uid"], []
+            uid, notes, before = j["uid"], [], ats_match.ats_of(j)
             age = days_old(j["published_at"])
-            if age is not None and age > max_age:
+            if age_filter and age is not None and age > max_age:
                 self.tracker.update_job(uid, stage="filtered_out", notes=f"stale: published {age} days ago")
                 out["filtered"] += 1
                 continue
@@ -114,17 +121,23 @@ class App:
                     notes.append(f"eligibility {el.status}: verify Brazil hiring before applying")
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
+            if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got
+                stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
             ats = self.ats_match(j) if past_prefilter and el.status != "INELIGIBLE" else None
             if ats:
                 self._shape(j, ats, el)
             self.tracker.update_job(uid, stage=stage, role_tier=tier, eligibility=el.status, eligibility_evidence=el.summary,
                                     fit_score=fit.total, fit_breakdown=fit.parts, fit_method=fit.method,
-                                    fit_explanation=build_fit(fit, apply_t, review_t), ats_explanation=ats,
+                                    fit_explanation={**build_fit(fit, apply_t, review_t),
+                                                     "inputs": freshness.recorded(self.inputs, freshness.FIT_INPUTS)},
+                                    ats_explanation=ats,
                                     fit_reasons=json.dumps({"reasons": fit.reasons, "risks": fit.risks,
                                                             "unmet_mandatory": fit.unmet_mandatory,
                                                             "cover_letter_recommended": fit.cover_letter_recommended}, ensure_ascii=False),
                                     notes=" | ".join(notes))
             self.tracker.event(uid, "evaluated", f"{stage} score={fit.total} ({fit.method}) eligibility={el.status}")
+            if ats and before and before.get("tailoring"):
+                self._keep_tailoring(uid, before["tailoring"])
             if stage == "qualified":
                 out["qualified"].append(uid)
             elif stage == "review":
@@ -133,6 +146,46 @@ class App:
                 out["low_fit"] += 1
             else:
                 out["filtered"] += 1
+        self.tracker.commit()
+        return out
+
+    def _keep_tailoring(self, uid: str, tailoring: dict) -> None:
+        """A Job's tailoring, once its ATS match has been worked out again: the decision and the "before" value
+        follow the new match, and the Tailored CV it was matched on is read again for the "after" value (or, when
+        that CV's content can't be read again, the explanation says so)."""
+        self.assess_cv(uid)
+        if not tailoring.get("cv"):
+            return
+        j = self.tracker.job(uid)
+        cv = tailored_content(j["cv_version"]) if Path(j["cv_version"] or "").name == tailoring["cv"] else None
+        if cv is not None:
+            self._match_tailored(uid, cv, tailoring["cv"])
+            return
+        match = ats_match.ats_of(j)
+        match["tailoring"].update(cv=tailoring["cv"], note=TAILORED_UNREAD.format(uid=uid[:8]))
+        self.tracker.update_job(uid, ats_explanation=match)
+
+    def rescore(self, uids: list[str] | None = None, force: bool = False) -> dict:
+        """Works the scores out again for the Jobs whose inputs changed since they were scored (`stale`), or for
+        the Jobs given with `force`. Jobs past applying (applied, closed) keep theirs. A changed Fact bank or
+        Preferences redo the Fit score, the ATS ratings and the checks (a posting's requirement analysis is reused
+        while its text is unchanged); changed Application answers redo only the checks, the one part reading them."""
+        out = {"rescored": [], "rechecked": []}
+        refusal = self._onboarding_refusal()
+        if refusal:
+            return {**out, **refusal}
+        rows = [self.tracker.job(u) for u in uids] if uids else self.tracker.jobs(stage=list(freshness.RESCORED))
+        for j in rows:
+            if j is None or j["stage"] not in freshness.RESCORED:
+                continue
+            changed = set(self.stale(j))
+            if force or changed & {"fact_bank", "preferences"}:
+                self.evaluate([j["uid"]], force=True, age_filter=False)
+                out["rescored"].append(j["uid"])
+            elif changed:
+                match = self._shape(j, ats_match.ats_of(j))  # the checks, and the system's label that reads them
+                self.tracker.update_job(j["uid"], ats_explanation=match)
+                out["rechecked"].append(j["uid"])
         self.tracker.commit()
         return out
 
@@ -159,10 +212,12 @@ class App:
 
     def _shape(self, j, ats: dict, el: eligibility.Eligibility | None = None) -> dict:
         """What the employer's system adds to a Job's ATS match, through its ATS model: the separate checks (the CV
-        read against the system's file limits), then the system's own label, tips and verification status."""
+        read against the system's file limits), then the system's own label, tips and verification status; and the
+        inputs the match is now worked out from. Every path that works the checks out (again) goes through here."""
         model = self.ats_models.for_system(j["ats"])
         ats["checks"] = self.checks(j, el, model.limits)
         ats["system"] = model.explain(ats)
+        ats["inputs"] = freshness.recorded(self.inputs, freshness.ATS_INPUTS)
         return ats
 
     def checks(self, j, el: eligibility.Eligibility | None = None,
@@ -181,6 +236,10 @@ class App:
         return {"knockout": ats_checks.knockout(j["description"], self.s.answers, el, years),
                 "title": ats_checks.title_seniority(j["title"], required_years(j["description"]), roles, years),
                 "readability": ats_checks.readability(cv, self._parsing(cv), limits)}
+
+    def stale(self, j) -> list[str]:
+        """The inputs (fact_bank, answers, preferences) that changed since the Job's scores were worked out."""
+        return freshness.changed(j, self.inputs)
 
     def _parsing(self, cv: Path) -> list:
         """The CV parsing checks for a CV file, read once per version of the file."""

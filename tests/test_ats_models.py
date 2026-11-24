@@ -12,7 +12,7 @@ from give_me_jobs.ats_match import ats_of
 from give_me_jobs.config import load_settings
 from give_me_jobs.pipeline import App
 from helpers import gmj_in_process
-from test_ats_match import ACME_REQUIREMENTS, _estimate, _job, _met, _report_entry
+from test_ats_match import ACME_REQUIREMENTS, FakeAI, _estimate, _job, _met, _report_entry
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -220,6 +220,48 @@ def test_show_says_when_general_rules_apply_and_what_couldnt_be_verified(app, sa
     assert unknown["system"]["citations"] == [
         "docs/research/ats-candidate-matching.md § Implications for an ATS match % estimate"]
     assert any(line.startswith("    General rules, not specific to this employer's system (source: ") for line in elsewhere)
+
+
+def test_rescoring_after_a_fact_bank_change_keeps_the_employers_system(workspace, app, sample_jobs):
+    from test_scores_stay_up_to_date import GENERATIVE, _edit_fact_bank
+    app.ingest(sample_jobs)
+    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))  # Tier B
+
+    app = _edit_fact_bank(workspace, *GENERATIVE)
+    app.llm = FakeAI(ACME_REQUIREMENTS, _met(4, 2))  # the AI now rates one more Nice-to-have met: Tier A
+    done = app.rescore()
+
+    acme = _job(app, "Acme AI")
+    assert done["rescored"] == [acme["uid"]]
+    system = ats_of(acme)["system"]
+    assert (system["name"], system["native_label"], system["file_limits"]) == ("Greenhouse", "Strong", GREENHOUSE_LIMITS)
+
+
+def test_rescoring_after_an_answers_change_refreshes_the_employers_system_with_the_checks(workspace, app, sample_jobs):
+    app.ingest(sample_jobs)
+    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))  # Tier B: Good
+    acme = _job(app, "Acme AI")
+    stored = ats_of(acme)
+    del stored["system"]  # as stored before the employer's system was recorded
+    app.tracker.update_job(acme["uid"], ats_explanation=stored)
+    app.tracker.commit()
+    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()  # a new master CV, over Greenhouse's 2.5 MB
+    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
+    (workspace / "config" / "settings.local.yaml").write_text("paths:\n  master_cv: profile/big_cv.pdf\n",
+                                                              encoding="utf-8")
+    answers = workspace / "profile" / "application_answers.yaml"
+    data = yaml.safe_load(answers.read_text(encoding="utf-8"))
+    data["work_eligibility"]["authorized_to_work_in_brazil"] = True
+    answers.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    app = App(load_settings(workspace))
+
+    done = app.rescore()
+
+    assert done["rechecked"] == [acme["uid"]]  # only the checks are worked out again, with the system's block
+    ats = ats_of(_job(app, "Acme AI"))
+    assert (ats["percent"], ats["tier"], ats["checks"]["readability"]["status"]) == (82, "B", "high")
+    assert (ats["system"]["name"], ats["system"]["native_label"]) == ("Greenhouse", "Needs manual review")
+    assert ats["checks"]["readability"]["limits"] == GREENHOUSE_LIMITS
 
 
 def test_cv_check_reads_the_cv_against_the_employers_system_and_names_it(app, sample_jobs):

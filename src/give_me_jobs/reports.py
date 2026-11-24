@@ -70,6 +70,11 @@ def daily(app, run: dict | None = None) -> Path:
 
     L = [f"# Daily Run — {d}", "", "## Job discovery"]
     L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in run.get('sources', {}).items())})" if run.get("sources") else ""))
+    rescored = run.get("rescore") or {}
+    if rescored.get("rescored") or rescored.get("rechecked"):
+        L.append("- Scores worked out again, as your Fact bank, Application answers or Preferences changed: "
+                 f"**{len(rescored['rescored'])}**"
+                 + (f" (checks only: **{len(rescored['rechecked'])}**)" if rescored["rechecked"] else ""))
     if app.s.onboarding_needed:
         L.append(f"- **{app.s.onboarding_needed}** Jobs found are kept as new: nothing is scored, prepared or "
                  "applied to until then.")

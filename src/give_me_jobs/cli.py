@@ -181,6 +181,35 @@ def evaluate(uid: Optional[str] = typer.Argument(None), all_new: bool = True):
 
 
 @app.command()
+def rescore(uid: Optional[str] = typer.Argument(None, help="Job id; omit for every Job whose scores are out of date")):
+    """Work scores out again after your Fact bank, Application answers or Preferences changed (the next Run does it
+    too). With a job id, that Job is rescored even when it is up to date."""
+    from .freshness import KEPT_WORDS, PAST_APPLYING, RESCORED
+    a = _app()
+    j = _job(a, uid) if uid else None
+    if j is not None and j["stage"] in PAST_APPLYING:
+        typer.echo(f"Not rescored: {KEPT_WORDS[j['stage']]}, so it keeps the scores it had then.")
+        return
+    if j is not None and j["stage"] not in RESCORED:
+        why = KEPT_WORDS.get(j["stage"], f"this Job is {j['stage'].replace('_', ' ')}")
+        typer.echo(f"Not rescored: {why}, so its scores aren't kept up to date "
+                   f"(`gmj evaluate {j['uid'][:8]}` evaluates it from the start).")
+        return
+    done = a.rescore([j["uid"]], force=True) if j is not None else a.rescore()
+    if _refused(done):
+        raise typer.Exit(1)
+    for key, what in (("rescored", "Fit score, ATS match and checks worked out again"),
+                      ("rechecked", "Checks worked out again (only your Application answers changed)")):
+        if done[key]:
+            n = len(done[key])
+            typer.echo(f"{what} for {n} Job{'s' if n > 1 else ''}:")
+            for r in (a.tracker.job(u) for u in done[key]):
+                typer.echo(f"  {r['uid'][:8]}  {r['company']} — {r['title']}")
+    if not (done["rescored"] or done["rechecked"]):
+        typer.echo("Every score is up to date: nothing to rescore.")
+
+
+@app.command()
 def jobs(stage: Optional[str] = typer.Option(None, help="new|qualified|review|prepared|blocked|manual|applied|low_fit|filtered_out|closed"),
          limit: int = 30):
     """List tracked jobs (best first)."""
@@ -198,6 +227,10 @@ def show(uid: str):
     typer.echo(f"\n{j['company']} — {j['title']}  [{j['uid'][:8]}]\n{j['url']}\napply: {j['apply_url']}  (ATS: {j['ats'] or 'unknown'})")
     typer.echo(f"stage: {j['stage']} · published: {j['published_at']} · location: {j['location']}")
     typer.echo(f"eligibility: {j['eligibility_evidence']}")
+    from .freshness import out_of_date
+    stale = out_of_date(j, a.stale(j))
+    if stale:
+        typer.echo(stale)
     fit = fit_of(j, int(a.s.get("scoring.apply_threshold", 75)), int(a.s.get("scoring.review_threshold", 65)))
     if fit:
         typer.echo("\n".join(render_fit(fit, {b.id: b.text for b in a.profile.bullets})))
@@ -359,7 +392,7 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
               scheduled: bool = typer.Option(False, "--scheduled",
                                              help="Started by the schedule: nobody is at the screen, so assisted "
                                                   "mode works as dry run")):
-    """One Run: discover → evaluate → prepare → apply → monitor → export → report."""
+    """One Run: discover → evaluate (and rescore what is stale) → prepare → apply → monitor → export → report."""
     from . import reports
     from .export import export
     from .scheduler import scheduled_apply_mode
@@ -373,6 +406,7 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
         export(a)
         typer.echo(f"report: {reports.daily(a, this_run)}")
         return
+    this_run["rescore"] = a.rescore()  # the Jobs scored from a Fact bank, answers or Preferences since changed
     mode = mode or a.s.get("apply.mode", "dry_run")
     if scheduled:
         mode, this_run["apply_mode_note"] = scheduled_apply_mode(mode)

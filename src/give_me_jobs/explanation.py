@@ -11,6 +11,7 @@ A Fit explanation (stored as JSON in `jobs.fit_explanation`):
   component's evidence;
   gaps: {term, kind}, what the posting asks for that no bullet proves; kind is not_in_cv (the Fact bank never
   names it) or unproven (it names it, as a skill or an empty equivalents list, without proof).
+  inputs: fingerprints of the Fact bank and the Preferences it was worked out from (see freshness.py).
 Keys are stable for storage and the board; only labels and texts are ever shown to the Candidate.
 Later additions extend this shape without changing it, such as an ATS match explanation stored alongside in its own
 column.

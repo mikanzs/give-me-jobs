@@ -33,11 +33,13 @@ def commands(settings) -> dict:
     dh, dm, dshift = _local_hm(daily, tz)
     wh, wm, wshift = _local_hm(weekly, tz)
     if platform.system() == "Windows":
-        # small .cmd wrappers avoid schtasks quoting problems with spaces in paths
+        # small .cmd wrappers avoid schtasks quoting problems with spaces in paths;
+        # UTF-8 mode keeps the log readable instead of the legacy code page
         wrappers = {}
         for name in ("run-daily", "run-weekly"):
             wrappers[root / "data" / f"{name}.cmd"] = (
-                f'@echo off\r\ncd /d "{root}"\r\n"{py}" -m give_me_jobs.cli {name} >> "data\\logs\\{name}.log" 2>&1\r\n')
+                f'@echo off\r\nset PYTHONUTF8=1\r\ncd /d "{root}"\r\n'
+                f'"{py}" -m give_me_jobs.cli {name} >> "data\\logs\\{name}.log" 2>&1\r\n')
         return {
             "method": "windows-task-scheduler",
             "wrappers": wrappers,

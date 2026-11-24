@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import fake_executable, gmj
+from helpers import fake_executable, gmj, offline
 
 windows_only = pytest.mark.skipif(platform.system() != "Windows", reason="Task Scheduler exists only on Windows")
 
@@ -216,7 +216,7 @@ def test_the_weekly_review_started_by_its_task_logs_readable_utf8_to_the_data_fo
     # machine's legacy code page, not this terminal's), with no Python encoding settings. GMJ_HOME keeps this
     # throwaway run inside the workspace
     task = Path(scheduler.tasks["give-me-jobs-weekly"]["run"].strip('"'))
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+    env = offline({k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")})
     subprocess.run([str(task)], cwd=os.environ.get("SystemRoot"), env=env, capture_output=True, timeout=180,
                    creationflags=subprocess.CREATE_NO_WINDOW)
 

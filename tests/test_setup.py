@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from give_me_jobs.local_files import create_missing
-from helpers import ROOT, fake_executable
+from helpers import ROOT, fake_executable, offline
 
 FAKE_TOOL = r'''
 """Records its call; answers with the canned reply for that exact call, if any (else no output, exit code 0)."""
@@ -63,7 +63,7 @@ def run_setup(script: str, folder: Path, replies: dict | None = None,
         command = [_posix_shell(), str(folder / script)]
         path.insert(1, str(Path(command[0]).parent))  # the shell's own tools (dirname), after the fakes
     env = {k: v for k, v in os.environ.items() if k != "GMJ_SKIP_SCHEDULE"}
-    env.update(env_vars, PATH=os.pathsep.join(path))
+    env = offline({**env, **env_vars, "PATH": os.pathsep.join(path)})
     done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
     calls = [" ".join(json.loads(line)) for line in log.read_text(encoding="utf-8").splitlines()]
     return done, calls

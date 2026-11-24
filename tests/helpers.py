@@ -3,6 +3,7 @@ in-process or run as a real program."""
 import json
 import os
 import platform
+import socket
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -29,8 +30,29 @@ def fake_executable(folder: Path, name: str, script: Path, *args, shell: str | N
         (folder / name).chmod(0o755)
 
 
+def _dead_loopback_port() -> int:
+    """A loopback port nothing listens on (it was free a moment ago), so a connection there is refused at once."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+_DEAD_PROXY = f"http://127.0.0.1:{_dead_loopback_port()}"
+_PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]
+_PROXY_VARIABLES += [] if os.name == "nt" else [v.lower() for v in _PROXY_VARIABLES]  # Windows: case-insensitive
+NO_NETWORK = {**{v: _DEAD_PROXY for v in _PROXY_VARIABLES}, "NO_PROXY": "localhost,127.0.0.1,::1",
+              **({} if os.name == "nt" else {"no_proxy": "localhost,127.0.0.1,::1"})}
+"""Environment for a program a test starts: the audit hook can't see into it, so every request it makes goes to a
+proxy where nothing listens, and fails at once. Loopback addresses bypass the proxy and stay reachable."""
+
+
+def offline(env: dict) -> dict:
+    return {**env, **NO_NETWORK}
+
+
 def gmj(*args: str, system: str | None = None, stdin: str = "", env: dict | None = None, **redirect):
-    """`gmj` run as a real program against the workspace (GMJ_HOME), with `env` on top of this process's.
+    """`gmj` run as a real program against the workspace (GMJ_HOME), with `env` on top of this process's, and no
+    way to reach the network (see `NO_NETWORK`).
 
     With `system`, the program behaves as if this machine ran that system. Its output is captured as UTF-8 text,
     unless `stdout`/`stderr` are given: then they receive the raw bytes."""
@@ -39,7 +61,7 @@ def gmj(*args: str, system: str | None = None, stdin: str = "", env: dict | None
                           "from give_me_jobs.cli import main; main()"]
     else:
         launcher = ["-m", "give_me_jobs.cli"]
-    environment = {**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}
+    environment = offline({**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})})
     run = dict(cwd=os.environ.get("GMJ_HOME"), env=environment, timeout=180)
     if redirect:
         return subprocess.run([sys.executable, *launcher, *args], **run, **redirect)

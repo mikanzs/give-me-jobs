@@ -63,3 +63,7 @@ ADR-0001: no violation.
 
 - **Standards:** 4 hard findings plus about 10 smells. The worst is internal codes and config keys reaching the Candidate.
 - **Spec:** 12 findings. The worst is "before" rated against the Fact bank instead of the master CV, which makes before → after meaningless.
+
+## Resolution
+
+All **Fix** items applied on `ticket/transparent-scores-review` (15b44ac, 0b72402, e24751b) and merged as 23c9538. Suite: 325 passed. Notes: the master CV file is now a fingerprinted input (first Run after merge rescores stored ATS matches); stored rating key renamed bullet_ids -> references; Gupy keeps its own file formats; apply/fields.py still derives years for forms from CV dates (follow-up).

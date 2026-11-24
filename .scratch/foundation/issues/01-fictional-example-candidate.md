@@ -20,3 +20,4 @@ See spec: Foundation.
 ## Comments
 
 - 2026-11-24: Done in the main checkout before git existed; lands in the first commit (foundation 03). Suite 68 passed + 1 known network-dependent failure (fixed by foundation 05). Example candidate is fictional ("Marina Costa Ventura"); tests guard against reading the personal profile folder.
+- 2026-11-24: Landed in the first commit, `a17bac1` (foundation 03).

@@ -164,11 +164,12 @@ def output_name(company: str, position: str, kind: str = "CV", ext: str = "docx"
     return f"{safe_filename(company)}_{safe_filename(position)}_{kind}_{date.today().isoformat()}.{ext}"
 
 
-def build(settings, llm, profile: Profile, tax: Taxonomy, job, assessment) -> tuple[Path, list[str]]:
-    """Returns (cv_path, change_log). READY -> master CV untouched; MANUAL -> raises."""
+def build(settings, llm, profile: Profile, tax: Taxonomy, job, assessment) -> tuple[Path, list[str], dict | None]:
+    """Returns (cv_path, change_log, the Tailored CV's content). READY -> master CV untouched (no content);
+    MANUAL -> raises."""
     decision = assessment.decision
     if decision == "READY":
-        return settings.path("master_cv"), ["master CV used unchanged"]
+        return settings.path("master_cv"), ["master CV used unchanged"], None
     if decision == "MANUAL_REVIEW":
         raise ValueError("CV assessment requires manual review: " + "; ".join(assessment.reasons))
     if decision == CUSTOM and llm.available:
@@ -177,13 +178,14 @@ def build(settings, llm, profile: Profile, tax: Taxonomy, job, assessment) -> tu
     else:
         cv = light_optimize(profile, tax, job["description"], assessment.addable, job["title"])
         if decision == CUSTOM:
-            cv["changes"].append("CUSTOM requested but no LLM configured: produced a light optimisation — review before applying")
+            cv["changes"].append("a custom CV was decided but no AI is configured: produced a light optimisation — "
+                                 "review it before applying")
     out_dir = settings.root / settings.get("cv.output_dir", "data/applications") / safe_filename(job["company"])
     path = render_cv(cv, out_dir / output_name(job["company"], job["title"]))
     if settings.get("cv.render_pdf"):
         to_pdf(path)
     (path.with_suffix(".changes.txt")).write_text("\n".join(cv["changes"]), encoding="utf-8")
-    return path, cv["changes"]
+    return path, cv["changes"], cv
 
 
 __all__ = ["build", "light_optimize", "llm_customize", "base_cv", "output_name", "LIGHT", "CUSTOM"]

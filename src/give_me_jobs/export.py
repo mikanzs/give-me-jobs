@@ -17,14 +17,16 @@ PROMISING_COLUMNS = ["Job ID", "Company", "Position", "Stage", "Job Fit Score", 
 
 
 def _rows(tracker):
+    from .cv.ats import decision_words
     apps = []
     for a in tracker.applications():
         apps.append([a["app_id"], a["company"], a["title"], a["job_url"], a["application_url"], a["location"],
-                     a["eligibility"], a["published_at"], a["discovered_at"], a["ats"], a["fit_score"], a["cv_assessment"],
+                     a["eligibility"], a["published_at"], a["discovered_at"], a["ats"], a["fit_score"],
+                     decision_words(a["cv_assessment"]),
                      a["cv_version"], a["cover_letter"], a["application_date"], a["submission_status"], a["employer_app_id"],
                      a["current_status"], a["follow_up_date"], " | ".join(x for x in [a["notes"], a["confirmation_evidence"]] if x)])
     prom = [[r["uid"][:8], r["company"], r["title"], r["stage"], r["fit_score"], r["eligibility"], r["location"],
-             r["published_at"], r["ats"], r["cv_assessment"], r["url"], r["notes"]]
+             r["published_at"], r["ats"], decision_words(r["cv_assessment"]), r["url"], r["notes"]]
             for r in tracker.jobs(stage=["qualified", "review", "prepared", "blocked", "manual"])]
     qs = [[q["id"], q["job_uid"][:8], q["question"], q["reason"], q["options"]] for q in tracker.open_questions()]
     return apps, prom, qs

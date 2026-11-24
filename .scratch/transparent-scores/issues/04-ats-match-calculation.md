@@ -13,7 +13,7 @@
 
 **Blocked by:** 01 (One explanation format)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Percent = (2 × Must-haves met + 1 × Nice-to-haves met + half credit for partly met) ÷ maximum possible × 100, as a whole number; unknowns count as not met and produce the "up to" value
 - [ ] Tier A–D follows the spec's boundaries

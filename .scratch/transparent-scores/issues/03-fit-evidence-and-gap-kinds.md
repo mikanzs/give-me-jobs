@@ -6,7 +6,7 @@ doesn't prove it". See spec: Transparent scores (Fit score).
 
 **Blocked by:** 01 (One explanation format)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Strengths in the explanation carry a verbatim posting quote and a Fact bank bullet id that exists
 - [ ] Gaps carry one of the two kinds; a term listed in the Fact bank's skills or equivalents without proof is "unproven", a term absent everywhere is "not in your CV"

@@ -10,7 +10,7 @@ See spec: Transparent scores (Fit score).
 
 **Blocked by:** 01 (One explanation format), foundation 02 (Personal data out of shared files)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Changing a weight in Preferences changes the Fit score accordingly
 - [ ] Preferred signals in Preferences affect the score; with none set, no industry gets a bonus

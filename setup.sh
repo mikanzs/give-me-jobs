@@ -23,7 +23,8 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 step "Python and dependencies from uv.lock"
-uv sync --locked --extra dev
+# Without the contributors' extras; --inexact keeps them when a contributor added them (uv sync --extra dev)
+uv sync --locked --inexact
 
 step "Chromium for browser automation"
 uv run --no-sync playwright install chromium
@@ -31,10 +32,22 @@ uv run --no-sync playwright install chromium
 step "Local files from templates (existing ones are never overwritten)"
 uv run --no-sync python -m give_me_jobs.local_files .
 
-step "Commit guard"
+step "Git: commit guard and commit identity"
 if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git config --local core.hooksPath .githooks
-  echo "  active (git core.hooksPath = .githooks)"
+  echo "  commit guard active (git core.hooksPath = .githooks)"
+  # The identity is personal, so setup never sets one: it only checks this repository has its own
+  name="$(git config --local user.name || true)"
+  email="$(git config --local user.email || true)"
+  if [ -n "$name" ] && [ -n "$email" ]; then
+    echo "  commit identity for this repository: $name <$email>"
+  else
+    echo "  no commit identity for this repository yet: commits here would carry your global git name and email."
+    echo "  To keep your real email out of the history, set a GitHub no-reply identity for this repository only:"
+    echo "    git config --local user.name \"<your GitHub username>\""
+    echo "    git config --local user.email \"<id>+<your GitHub username>@users.noreply.github.com\""
+    echo "  (your no-reply address is listed at https://github.com/settings/emails)"
+  fi
 else
   echo "  not a git checkout (or git is not installed): commit guard not activated"
 fi
@@ -47,7 +60,7 @@ else
   uv run --no-sync gmj schedule install
 fi
 
-step "gmj doctor"
-uv run --no-sync gmj doctor
+step "gmj init: the tracker, the baseline ATS check of your CV (once you have a Fact bank), then gmj doctor"
+uv run --no-sync gmj init
 
 printf '\nDone. Run commands with: uv run gmj <command>   (or activate first: source .venv/bin/activate)\n'

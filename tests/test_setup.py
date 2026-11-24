@@ -17,9 +17,15 @@ from give_me_jobs.local_files import create_missing
 ROOT = Path(__file__).resolve().parents[1]
 
 FAKE_TOOL = r'''
+"""Records its call; answers with the canned reply for that exact call, if any (else no output, exit code 0)."""
 import json, sys
-with open(sys.argv[1], "a", encoding="utf-8") as fh:
-    fh.write(json.dumps(sys.argv[2:]) + "\n")
+log, replies, call = sys.argv[1], sys.argv[2], sys.argv[3:]
+with open(log, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(call) + "\n")
+with open(replies, encoding="utf-8") as fh:
+    reply = json.load(fh).get(" ".join(call), {})
+sys.stdout.write(reply.get("stdout", ""))
+sys.exit(reply.get("exit", 0))
 '''
 
 
@@ -27,8 +33,10 @@ def _posix_shell() -> str | None:
     if os.name != "nt":
         return shutil.which("bash")
     git = shutil.which("git")  # Git for Windows ships the bash that runs setup.sh there; this one keeps our PATH order
-    bash = Path(git).resolve().parents[1] / "usr" / "bin" / "bash.exe" if git else None
-    return str(bash) if bash and bash.exists() else None
+    for folder in Path(git).resolve().parents if git else []:  # git may be Git\cmd\git.exe or Git\mingw64\bin\git.exe
+        if (folder / "usr" / "bin" / "bash.exe").exists():
+            return str(folder / "usr" / "bin" / "bash.exe")
+    return None
 
 
 SETUP_SCRIPTS = [
@@ -37,19 +45,26 @@ SETUP_SCRIPTS = [
 ]
 
 
-def run_setup(script: str, folder: Path, **env_vars: str) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """Run a copy of the setup script with fake `uv` and `git` first on PATH; return its output and the calls."""
+def run_setup(script: str, folder: Path, replies: dict | None = None,
+              **env_vars: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Run a copy of the setup script with fake `uv` and `git` first on PATH; return its output and the calls.
+
+    `replies` maps a call ("git config --local user.name") to what the fake prints and its exit code."""
     shutil.copy(ROOT / script, folder / script)
-    fakes, log = folder / "fake-bin", folder / "calls.jsonl"
+    fakes, log, replies_file = folder / "fake-bin", folder / "calls.jsonl", folder / "replies.json"
     fakes.mkdir()
     (fakes / "fake_tool.py").write_text(FAKE_TOOL, encoding="utf-8")
+    replies_file.write_text(json.dumps(replies or {}), encoding="utf-8")
     for tool in ("uv", "git"):
         if script.endswith(".ps1"):
             (fakes / f"{tool}.cmd").write_text(
-                f'@echo off\r\n"{sys.executable}" "{fakes / "fake_tool.py"}" "{log}" {tool} %*\r\n', encoding="utf-8")
+                f'@echo off\r\n"{sys.executable}" "{fakes / "fake_tool.py"}" "{log}" "{replies_file}" {tool} %*\r\n',
+                encoding="utf-8")
         else:
-            py, tool_py, log_file = (Path(p).as_posix() for p in (sys.executable, fakes / "fake_tool.py", log))
-            (fakes / tool).write_text(f'#!/bin/sh\nexec "{py}" "{tool_py}" "{log_file}" {tool} "$@"\n')
+            py, tool_py, log_file, replies_path = (Path(p).as_posix() for p in (sys.executable, fakes / "fake_tool.py",
+                                                                                   log, replies_file))
+            (fakes / tool).write_text(f'#!/bin/sh\nexec "{py}" "{tool_py}" "{log_file}" "{replies_path}" {tool} "$@"\n',
+                                      encoding="utf-8", newline="\n")
             (fakes / tool).chmod(0o755)
     path = [str(fakes), os.environ["PATH"]]
     if script.endswith(".ps1"):
@@ -64,15 +79,28 @@ def run_setup(script: str, folder: Path, **env_vars: str) -> tuple[subprocess.Co
     return done, calls
 
 
+INIT = "uv run --no-sync gmj init"  # the tracker, the baseline ATS check when there is a Fact bank, then the doctor
+
+
 @pytest.mark.parametrize("script", SETUP_SCRIPTS)
-def test_setup_installs_the_schedule_after_the_commit_guard_and_before_doctor(script, tmp_path):
+def test_setup_installs_the_schedule_after_the_commit_guard_and_ends_with_gmj_init(script, tmp_path):
     done, calls = run_setup(script, tmp_path)
 
     assert done.returncode == 0, done.stdout + done.stderr
     guard = calls.index("git config --local core.hooksPath .githooks")
     schedule = calls.index("uv run --no-sync gmj schedule install")
-    assert guard < schedule < calls.index("uv run --no-sync gmj doctor")
+    assert guard < schedule < calls.index(INIT) == len(calls) - 1
     assert calls.count("uv run --no-sync gmj schedule install") == 1
+
+
+@pytest.mark.parametrize("script", SETUP_SCRIPTS)
+def test_setup_installs_from_the_lockfile_without_the_contributors_extras(script, tmp_path):
+    done, calls = run_setup(script, tmp_path)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    [sync] = [call for call in calls if call.startswith("uv sync")]
+    assert "--locked" in sync.split()
+    assert "--extra" not in sync and "--all-extras" not in sync  # pytest is for contributors only
 
 
 @pytest.mark.parametrize("script", SETUP_SCRIPTS)
@@ -81,8 +109,33 @@ def test_setup_leaves_the_schedule_alone_when_told_to_skip_it(script, tmp_path):
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert not any("schedule" in call for call in calls)
-    assert "uv run --no-sync gmj doctor" in calls
+    assert INIT in calls
     assert "GMJ_SKIP_SCHEDULE" in done.stdout
+
+
+NO_IDENTITY = {"git config --local user.name": {"exit": 1}, "git config --local user.email": {"exit": 1}}
+
+
+@pytest.mark.parametrize("script", SETUP_SCRIPTS)
+def test_without_a_repo_identity_setup_says_how_to_set_a_no_reply_one_and_carries_on(script, tmp_path):
+    done, calls = run_setup(script, tmp_path, replies=NO_IDENTITY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "git config --local user.email" in done.stdout and "@users.noreply.github.com" in done.stdout
+    assert not [call for call in calls if call.startswith("git config") and "user." in call
+                and len(call.split()) > 4]  # it never sets an identity itself: that is personal
+    assert INIT in calls  # and the rest of setup still ran
+
+
+@pytest.mark.parametrize("script", SETUP_SCRIPTS)
+def test_with_a_repo_identity_setup_shows_it_and_gives_no_advice(script, tmp_path):
+    done, _ = run_setup(script, tmp_path, replies={
+        "git config --local user.name": {"stdout": "example-dev\n"},
+        "git config --local user.email": {"stdout": "12345+example-dev@users.noreply.github.com\n"}})
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "example-dev <12345+example-dev@users.noreply.github.com>" in done.stdout
+    assert "git config --local user.email" not in done.stdout
 
 
 @pytest.fixture()

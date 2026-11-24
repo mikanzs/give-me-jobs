@@ -1,0 +1,298 @@
+# ATS models: what is known, from the vendors' own documentation, about how each applicant tracking system reads,
+# filters and ranks candidates. Shared defaults, no personal data. Every fact comes from the ATS candidate-matching
+# research note (docs/research/ats-candidate-matching.md); update a model here when a vendor changes, not the code.
+#
+# A Job's system (jobs.ats, detected from its URL) picks its model; an unknown or unmodelled system gets `general`.
+# Each model records:
+#   name, feature          the system and its matching feature
+#   scores                 whether it scores candidates: default (unless the employer switches it off) | optional
+#                          (only if the employer turns it on or buys it) | unknown
+#   how                    how it shows the result: percent | tier | stars | ranking | unknown
+#   scoring                the same in plain words, for the Candidate
+#   native_labels          how the ATS match would likely read in the system's own words: rules tried in order, the
+#                          first that matches wins. A rule may ask for `tiers` (the match's A-D tier) and for
+#                          `readability` (the CV readability risk: low | some | high); a rule asking for neither
+#                          always matches. `label` may use {percent} and {tier}. These are gmj's mappings: no vendor
+#                          publishes its thresholds. A rough estimate (no AI) gets no native label.
+#   inputs                 what the system reads (`reads`, plain words) and whether form answers count towards its
+#                          score (`form_answers`: true | false | null when not documented)
+#   file_limits            the CV files it reads: formats (extensions), max_mb (null: not documented, the general
+#                          rule's size applies) and verified (false: seen only in search snippets); null: the general
+#                          model's limits apply
+#   tips                   legitimate ways to improve the Candidate's chances, never keyword stuffing
+#   verification           status (verified | partly_unverified | general_rules) and `unverified`: the facts of the
+#                          model the research could not verify (snippet only, login-walled or not public)
+#   citation               the research note's section the model comes from
+#   note                   (optional) shown with the model
+#   estimate_with          (optional) another model whose labels, file limits and tips apply instead: iCIMS ranks
+#                          against the applicant pool, which can't be simulated, so it uses the general model
+
+research: docs/research/ats-candidate-matching.md
+
+models:
+  general:
+    name: General rules
+    feature: null
+    scores: unknown
+    how: unknown
+    scoring: >-
+      matching is opt-in or an add-on almost everywhere, so many employers' systems don't score at all; those that do
+      compare the posting's requirements with what your CV proves, and automatic rejections come from knockout
+      questions, not from a score
+    native_labels: []
+    inputs:
+      reads: your CV, compared with the posting's requirements (skills, experience and years, titles, education,
+        certifications and languages)
+      form_answers: null
+    file_limits:
+      formats: [pdf, docx]
+      max_mb: 2.5
+      verified: true
+    tips:
+      - Cover each Must-have you truthfully meet, in your field's standard terms.
+      - Answer knockout questions accurately; automatic rejections come from them, not from a match score.
+      - Keep your CV parseable (one column, no tables, text boxes or images, contact details outside headers and
+        footers), so it gets scored at all; a CV a system can't read usually goes unscored.
+      - Don't repeat keywords; the systems that match use AI or semantic models, not keyword counts.
+    verification:
+      status: general_rules
+      unverified: []
+    citation: docs/research/ats-candidate-matching.md § Implications for an ATS match % estimate
+
+  greenhouse:
+    name: Greenhouse
+    feature: Talent Matching
+    scores: optional
+    how: tier
+    scoring: >-
+      Talent Matching is part of the Real Talent add-on and scores nothing until a Site Admin turns its AI on; it
+      groups candidates as Strong, Good, Partial, Limited or Needs manual review, never auto-rejects, and recruiters
+      can override a tier
+    native_labels:
+      - {readability: high, label: Needs manual review}
+      - {tiers: [A], label: Strong}
+      - {tiers: [B], label: Good}
+      - {tiers: [C], label: Partial}
+      - {tiers: [D], label: Limited}
+    inputs:
+      reads: your CV only, compared with the skills the recruiter calibrated (plus optional years, titles and
+        industry); related terms map to one skill
+      form_answers: false
+    file_limits:
+      formats: [doc, docx, pdf, rtf, txt]
+      max_mb: 2.5
+      verified: true
+    tips:
+      - Name each Must-have you meet in the CV itself; Talent Matching reads your CV, not your form answers.
+      - Repeating keywords doesn't raise the match; Greenhouse maps related terms to one skill.
+      - Keep the file under 2.5 MB; Greenhouse can't parse larger CVs.
+      - Keep contact details out of headers, footers and text boxes, avoid columns, tables and graphics, and spell
+        job titles out.
+      - Answer custom questions accurately; Application Rules can auto-reject on them.
+    verification:
+      status: verified
+      unverified: []
+    citation: docs/research/ats-candidate-matching.md § Greenhouse
+
+  lever:
+    name: Lever
+    feature: Talent Fit
+    scores: optional
+    how: percent
+    scoring: >-
+      Talent Fit gives a percentage-based score of how closely your skills match the posting and ranks candidates
+      with explanations; it is listed as built in, with a per-job toggle, and recruiters always have the final say
+    native_labels:
+      - {label: "a Talent Fit of about {percent}%"}
+    inputs:
+      reads: your CV, against the education, skills and experience the posting calls necessary; each candidate is
+        scored on their own
+      form_answers: null
+    file_limits:
+      formats: [docx, pdf, rtf, html, odt]
+      max_mb: 10
+      verified: false
+    tips:
+      - Cover the skills, experience and education the posting calls necessary, truthfully, in your CV.
+      - Upload a text-based PDF or DOCX; image files aren't parsed.
+      - Answer form questions accurately; a workflow can archive candidates on their answers.
+    verification:
+      status: partly_unverified
+      unverified:
+        - whether recruiters see a percentage or a label (help center, snippet only)
+        - the per-job toggle and the English-only limit (snippet only)
+        - the file formats and the 10 MB limit (snippet only)
+        - the knockout workflow that archives candidates on form answers (snippet only)
+    citation: docs/research/ats-candidate-matching.md § Lever
+
+  ashby:
+    name: Ashby
+    feature: AI-Assisted Application Review
+    scores: optional
+    how: percent
+    scoring: >-
+      when an admin opts in, its AI rates each of the recruiter's criteria Meets, Does not meet or Unknown, with an
+      optional "AI Job Criteria Met Percentage" column; the AI never rejects anyone and skips a CV it can't read
+    native_labels:
+      - {readability: high, label: skipped (left to the reviewer)}
+      - {label: "about {percent}% of criteria met, in its optional percentage column"}
+    inputs:
+      reads: your CV (or your profile's work history and education when there is none), against the recruiter's
+        criteria
+      form_answers: null
+    file_limits: null
+    tips:
+      - Make each Must-have you meet visible in your CV, so its criterion isn't left Unknown.
+      - Keep your CV parseable; an unreadable CV is skipped and left to the reviewer.
+      - Answer location and other questions accurately; Ashby can auto-reject on answers, including location.
+    verification:
+      status: partly_unverified
+      unverified:
+        - the accepted file formats and the parser (the general limits apply)
+        - whether the percentage column is on by default
+    citation: docs/research/ats-candidate-matching.md § Ashby
+
+  workable:
+    name: Workable
+    feature: Workable Agent
+    scores: optional
+    how: percent
+    scoring: >-
+      the Workable Agent scores candidates from 0 to 100 with a published formula (Must-haves 2 points,
+      Nice-to-haves 1, partly met half); it uses credits or an add-on, jobs not upgraded get no score, and its
+      auto-disqualify is off by default
+    native_labels:
+      - {label: "a score of about {percent} out of 100"}
+    inputs:
+      reads: your CV, your Workable profile, the application form's questions and custom fields, against the
+        job's must-haves, nice-to-haves and disqualifiers
+      form_answers: true
+    file_limits:
+      formats: [pdf, doc, docx, rtf, html, odt]
+      max_mb: 5
+      verified: true
+    tips:
+      - Answer every form question fully and accurately; form answers and custom fields count towards the score.
+      - Cover each Must-have you truthfully meet; Must-haves count double.
+      - Answer knockout questions accurately; they are Yes/No and trigger on No.
+    verification:
+      status: verified
+      unverified: []
+    citation: docs/research/ats-candidate-matching.md § Workable
+
+  workday:
+    name: Workday
+    feature: HiredScore grades
+    scores: optional
+    how: tier
+    scoring: >-
+      when the employer enables HiredScore, it grades candidates A to D on how well the parsed CV meets the
+      posting's basic and preferred qualifications; C and D candidates "might still be a fit", and a CV it can't
+      read gets no grade
+    native_labels:
+      - {readability: high, label: ungraded}
+      - {tiers: [A, B, C, D], label: "grade {tier}"}
+    inputs:
+      reads: your parsed CV, against the posting's basic and preferred qualifications
+      form_answers: null
+    file_limits:
+      formats: [pdf, doc, docx, htm, txt]
+      max_mb: null
+      verified: false
+    tips:
+      - Cover every basic qualification you truthfully meet; grades follow the basic and preferred qualifications.
+      - Review every field the parser fills in from your CV; results vary with format and word order.
+      - Avoid images and image-based styles; a CV in an unsupported format gets no grade.
+      - Answer eligibility questions accurately; condition rules can decline candidates automatically.
+    verification:
+      status: partly_unverified
+      unverified:
+        - the file types its autofill accepts (the formats listed are for profile uploads)
+        - the parser vendor, and whether HiredScore is sold separately
+    citation: docs/research/ats-candidate-matching.md § Workday Recruiting (HiredScore)
+
+  smartrecruiters:
+    name: SmartRecruiters
+    feature: Winston Match
+    scores: optional
+    how: stars
+    scoring: >-
+      Winston Match scores 1 to 4 stars (Very High, High, Medium, Low) from skills, experience and education;
+      SmartAssistant, a paid add-on, uses 5 stars; SmartRecruiters says AI-generated scores can't be used to
+      automate rejecting candidates
+    native_labels:
+      - {tiers: [A], label: 4 stars (Very High)}
+      - {tiers: [B], label: 3 stars (High)}
+      - {tiers: [C], label: 2 stars (Medium)}
+      - {tiers: [D], label: 1 star (Low)}
+    inputs:
+      reads: skills taken from your CV's work history, education and text, normalised to the ESCO taxonomy, against
+        the posting's title, description and qualifications
+      form_answers: null
+    file_limits: null
+    tips:
+      - Name your skills in your field's standard terms; SmartRecruiters normalises them to a standard taxonomy
+        (ESCO).
+      - Answer knock-out questions accurately; a knock-out answer rejects automatically.
+    verification:
+      status: partly_unverified
+      unverified:
+        - how Winston Match is packaged
+        - the automatic rejection rules of July 2025 (page blocked)
+        - the accepted file formats (the general limits apply)
+    citation: docs/research/ats-candidate-matching.md § SmartRecruiters (SAP)
+
+  icims:
+    name: iCIMS
+    feature: Candidate Ranking using Role Fit
+    scores: optional
+    how: ranking
+    scoring: >-
+      Candidate Ranking using Role Fit matches your skills and experience with the posting and shows an experience
+      match, a skills match and a tier
+    note: >-
+      iCIMS ranks you against the other applicants for the same job (its tiers are relative to each job's pool),
+      which no estimate can simulate, so the general rules apply.
+    estimate_with: general
+    native_labels: []
+    inputs:
+      reads: your skills and experience, against those listed in the posting
+      form_answers: null
+    file_limits: null
+    tips: []
+    verification:
+      status: partly_unverified
+      unverified:
+        - the tier mechanics and the add-on status (snippet only)
+        - its audit figures and knockout questions
+        - its CV parsing and file limits (docs behind a login)
+    citation: docs/research/ats-candidate-matching.md § iCIMS
+
+  gupy:
+    name: Gupy
+    feature: Ordenação com Agentes de IA
+    scores: default
+    how: ranking
+    scoring: >-
+      its AI agents order the CVs into a ranked list with an explanation of each position, unless the company picks
+      another sort; they never eliminate a CV, and recruiters make every decision
+    native_labels: []
+    inputs:
+      reads: only your profile's Experiência and Habilidades fields, your answers to elimination questions and your
+        tests, weighed by the company's criteria (such as seniority); the company never sees your CV file
+      form_answers: true
+    file_limits:
+      formats: [pdf, doc, docx]
+      max_mb: null
+      verified: true
+    tips:
+      - Fill in the Experiência and Habilidades fields yourself; they are what the AI ranks, not your CV file.
+      - Review every field the upload filled in; Gupy says its autofill isn't quite 100%.
+      - List up to 30 skills in your field's common terms, to describe yourself, not to game the ranking.
+      - Answer elimination criteria (critérios eliminatórios) accurately; they reject immediately.
+    verification:
+      status: partly_unverified
+      unverified:
+        - the ranking model or its vendor
+        - whether recruiters see a numeric fit value
+    citation: docs/research/ats-candidate-matching.md § Gupy (Brazil)

@@ -296,6 +296,13 @@ class FileLimits:
 
 
 GENERAL_LIMITS = FileLimits()  # the research note's general rule: .docx or .pdf under 2.5 MB
+
+
+def shown(limits: FileLimits) -> dict:
+    """File limits as stored with the readability check: formats, max_mb and source."""
+    return {"formats": list(limits.formats), "max_mb": limits.max_mb, "source": limits.source}
+
+
 READABILITY_LABELS = {
     "readable": "The file opens", "text_extractable": "Selectable text", "standard_headings": "Standard headings",
     "contact_details": "Contact details in the body", "dates_parseable": "Dates a parser can read",
@@ -309,10 +316,9 @@ RISK = {"fail": "high", "warn": "some"}
 def readability(cv_path: Path, parsing: list, limits: FileLimits = GENERAL_LIMITS) -> dict:
     """CV readability: the CV parsing checks (`cv.ats.parsing_checks`) plus the system's file limits. A failure is a
     risk of the CV not being scored, never of rejection: a system that can't read a CV leaves it unscored."""
-    shown = {"formats": list(limits.formats), "max_mb": limits.max_mb, "source": limits.source}
     if not cv_path.exists():
         return {"status": "unchecked", "summary": f"not checked: no CV file at {cv_path.name}", "file": cv_path.name,
-                "limits": shown, "items": []}
+                "limits": shown(limits), "items": []}
     fmt = cv_path.suffix.lower().lstrip(".")
     accepted = ", ".join(f.upper() for f in limits.formats)
     size = cv_path.stat().st_size / (1024 * 1024)
@@ -327,7 +333,7 @@ def readability(cv_path: Path, parsing: list, limits: FileLimits = GENERAL_LIMIT
     status = RISK.get(worst, "low")
     flagged = [i["label"] for i in items if i["status"] == worst]
     summary = f"{status} risk of not being scored" + (f": {', '.join(flagged)}" if flagged else "")
-    return {"status": status, "summary": summary, "file": cv_path.name, "limits": shown, "items": items}
+    return {"status": status, "summary": summary, "file": cv_path.name, "limits": shown(limits), "items": items}
 
 
 LEVEL_RANK = {"associate": 0, "mid": 1, "senior": 2, "lead": 3, "staff": 3, "head": 4}
@@ -417,8 +423,11 @@ def _knockout_line(item: dict) -> str:
 
 
 def limits_text(limits: dict) -> str:
-    """Stored file limits in plain words: "general rules: PDF or DOCX up to 2.5 MB"."""
-    return f"{limits['source']}: {' or '.join(f.upper() for f in limits['formats'])} up to {limits['max_mb']:g} MB"
+    """Stored file limits in plain words: "general rules: PDF or DOCX up to 2.5 MB", "Greenhouse: DOC, DOCX, PDF, RTF
+    or TXT up to 2.5 MB"."""
+    formats = [f.upper() for f in limits["formats"]]
+    named = f"{', '.join(formats[:-1])} or {formats[-1]}" if len(formats) > 1 else "".join(formats)
+    return f"{limits['source']}: {named} up to {limits['max_mb']:g} MB"
 
 
 def render_checks(checks: dict | None) -> list[str]:

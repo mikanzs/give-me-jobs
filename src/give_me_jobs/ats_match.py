@@ -22,9 +22,10 @@ An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   Tailored CV's percent, None until one is built and matched, and for a CV used as it is), tailored (the Tailored
   CV's percent, up_to, points, out_of, tier and rated requirements, worked out the same way), cv (the Tailored CV's
   file name) and note (why there is no "after" value, when there should be one).
+  system: the employer's applicant tracking system and the ATS model that applies to it: its native label, what it
+  reads, its file limits, tips, verification status and research citations (see ats_models.py). It never changes
+  the percent.
 Keys are stable for storage and the board; only labels, skills, quotes and caveats are shown to the Candidate.
-Later additions extend this shape without changing it: the employer's system (its ATS model, native label and
-tips).
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ import hashlib
 import json
 import math
 
+from .ats_models import render_system
 from .checks import render_checks
 from .profile import Profile, Taxonomy, jd_keywords
 from .textutil import contains_term, fold
@@ -307,5 +309,5 @@ def render_ats(ats: dict) -> list[str]:
         met = sum(r["rating"] == "met" for r in group)
         lines += [f"  {KIND_WORDS[kind]} ({met} of {len(group)} met):", *(_requirement(r) for r in group)]
     lines += [f"  How it's calculated: {HOW[ats['method']]}; {_points(ats['points'])} of {ats['out_of']} points.",
-              "  Keep in mind:", *(f"    · {c}" for c in ats["caveats"]), *render_checks(ats.get("checks"))]
+              *render_system(ats.get("system"), ats["method"]), "  Keep in mind:", *(f"    · {c}" for c in ats["caveats"]), *render_checks(ats.get("checks"))]
     return [line for line in lines if line is not None]

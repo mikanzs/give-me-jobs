@@ -355,11 +355,12 @@ def test_cv_check_shows_the_readability_check_the_decision_reads(workspace, samp
     master = gmj_in_process("cv", "check", uid[:8]).output.splitlines()
     big = gmj_in_process("cv", "check", uid[:8], "--cv", str(workspace / "profile" / "big_cv.pdf")).output.splitlines()
 
-    assert "1) CV readability: low risk of not being scored (master_cv.pdf; general rules: PDF or DOCX up to 2.5 MB)" \
-           in master
+    # Acme AI's posting is on Greenhouse, so its file limits apply (see test_ats_models.py)
+    assert "1) CV readability: low risk of not being scored (master_cv.pdf; Greenhouse: DOC, DOCX, PDF, RTF or TXT up " \
+           "to 2.5 MB)" in master
     assert "   PASS File size: 0.1 MB (limit: 2.5 MB)" in master
-    assert "1) CV readability: high risk of not being scored: File size (big_cv.pdf; general rules: PDF or DOCX up to " \
-           "2.5 MB)" in big
+    assert "1) CV readability: high risk of not being scored: File size (big_cv.pdf; Greenhouse: DOC, DOCX, PDF, RTF " \
+           "or TXT up to 2.5 MB)" in big
     assert "   FAIL File size: 3.1 MB (limit: 2.5 MB)" in big
     assert big[0] == "Decision: Custom CV"
 

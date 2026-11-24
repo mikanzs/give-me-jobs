@@ -9,6 +9,7 @@ paths:
   cover_letter_template: profile/cover_letter_template.md
   companies: config/companies.yaml
   keywords: config/keywords.yaml
+  ats_models: config/ats_models.yaml   # what each applicant tracking system is known to do (see the file)
 
 search:
   freshness_days: 7            # preferred window

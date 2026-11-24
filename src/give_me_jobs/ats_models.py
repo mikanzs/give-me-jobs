@@ -2,9 +2,10 @@
 filters and ranks candidates, kept as data (config/ats_models.yaml, citing the ATS candidate-matching research note).
 
 The Job's system picks its model; an unknown or unmodelled system gets the general model, and a model may hand its
-estimate to another one (`estimate_with`: iCIMS ranks against the applicant pool, so the general rules apply). The
-model that applies labels the ATS match in the system's own vocabulary ("on Greenhouse this would likely show as
-Good"), sets the CV file limits of the readability check, and brings its tips.
+estimate to another one (`estimate_with`: iCIMS and Gupy rank against the applicant pool, so the general rules apply).
+The model that applies labels the ATS match in the system's own vocabulary ("on Greenhouse this would likely show as
+Good") and gives its verification status; the system's own file limits (for the readability check) and tips apply
+where it has them, the applying model's otherwise.
 
 Stored as the `system` key of the ATS match explanation (`jobs.ats_explanation`): key (the Job's system as detected,
 or "unknown"), name (None when it isn't modelled), model (the model that applies), feature, scores, how, scoring,
@@ -16,7 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .checks import GENERAL_LIMITS, FileLimits, shown
+from .checks import GENERAL_LIMITS, FileLimits
 
 GENERAL = "general"
 
@@ -24,22 +25,25 @@ GENERAL = "general"
 @dataclass(frozen=True)
 class SystemModel:
     """The ATS model that applies to one Job's system: `own` is the system's own entry (None when it isn't
-    modelled), `applies` the entry (named `model`) whose labels, file limits (`limits`) and tips shape the estimate."""
+    modelled), `applies` the entry (named `model`) whose labels shape the estimate; `limits` are the CV file limits
+    of the readability check."""
     key: str
     own: dict | None
     model: str
     applies: dict
     limits: FileLimits
 
-    def explain(self, ats: dict) -> dict:
-        """The employer's-system block of an ATS match explanation."""
+    def explain(self, ats: dict, rough: bool) -> dict:
+        """The employer's-system block of an ATS match explanation (`rough`: a rough estimate, made without the AI)."""
         about = self.own or self.applies
         inputs = about.get("inputs") or {}
         return {"key": self.key, "name": (self.own or {}).get("name"), "model": self.model,
                 "feature": about.get("feature"), "scores": about.get("scores", "unknown"),
                 "how": about.get("how", "unknown"), "scoring": about.get("scoring"), "reads": inputs.get("reads"),
-                "form_answers": inputs.get("form_answers"), "native_label": native_label(self.applies, ats),
-                "file_limits": shown(self.limits), "tips": list(self.applies.get("tips") or []),
+                "form_answers": inputs.get("form_answers"),
+                "native_label": None if rough else native_label(self.applies, ats),
+                "file_limits": self.limits.to_dict(),
+                "tips": list((self.own or {}).get("tips") or self.applies.get("tips") or []),
                 "verification": (self.applies.get("verification") or {}).get("status", "general_rules"),
                 "unverified": list((about.get("verification") or {}).get("unverified") or []),
                 "citations": list(dict.fromkeys(m["citation"] for m in (self.own, self.applies)
@@ -59,7 +63,8 @@ class Models:
         own = self.models.get(key) if key != GENERAL else None
         model = (own or {}).get("estimate_with") or (key if own else GENERAL)
         applies = self.models.get(model) or {}
-        return SystemModel(key=key or "unknown", own=own, model=model, applies=applies, limits=self._limits(model))
+        limits = self._limits(key if own and own.get("file_limits") else model)  # the system's own, when it has any
+        return SystemModel(key=key or "unknown", own=own, model=model, applies=applies, limits=limits)
 
     def _limits(self, model: str) -> FileLimits:
         """The CV file limits of a model: its own where documented, the general model's otherwise (and its size,
@@ -80,10 +85,8 @@ class Models:
 
 
 def native_label(model: dict, ats: dict) -> str | None:
-    """The ATS match in the model's own words: its first native-label rule that matches. None for a rough estimate
-    (it doesn't read requirements the way these systems do) and when no rule matches."""
-    if ats.get("method") != "ai":
-        return None
+    """An AI estimate in the model's own words: its first native-label rule that matches, or None when none does. (A
+    rough estimate gets no native label: it doesn't read requirements the way these systems do.)"""
     for rule in model.get("native_labels") or []:
         if "tiers" in rule and ats.get("tier") not in rule["tiers"]:
             continue
@@ -104,9 +107,9 @@ FORM_ANSWERS = {True: "; your form answers count too", False: "; your form answe
                 None: "; whether your form answers count isn't documented"}
 
 
-def headline(system: dict, method: str) -> str:
-    """The employer's system in one line: which it is, and how this estimate (worked out by `method`: ai | rough)
-    would likely show there."""
+def headline(system: dict, rough: bool) -> str:
+    """The employer's system in one line: which it is, and how this estimate (`rough`: made without the AI) would
+    likely show there."""
     name = system["name"]
     known = f"{name} ({system['feature']})" if name and system.get("feature") else name or (
         "not known" if system["key"] == "unknown" else f"{system['key']}, not modelled")
@@ -114,17 +117,17 @@ def headline(system: dict, method: str) -> str:
         return f"{known} — general rules apply."
     if system["native_label"]:
         return f"{known} — on {name} this would likely show as {system['native_label']}."
-    if method != "ai":
+    if rough:
         return f"{known} — without the AI, this estimate isn't put in {name}'s own terms."
     if system["how"] == "ranking":
         return f"{known} — it ranks candidates rather than labelling them, so this estimate has no {name} label."
     return f"{known} — the model has no {name} label for this estimate."
 
 
-def summary(system: dict, method: str) -> str:
+def summary(system: dict, rough: bool) -> str:
     """The headline, and whether the system's model is only partly verified, for the daily report."""
     unverified = " Partly unverified." if system["verification"] == "partly_unverified" else ""
-    return headline(system, method) + unverified
+    return headline(system, rough) + unverified
 
 
 def _verification(system: dict) -> list[str]:
@@ -146,11 +149,11 @@ def _verification(system: dict) -> list[str]:
     return lines
 
 
-def render_system(system: dict | None, method: str) -> list[str]:
-    """The employer's system as plain-word lines, under the ATS match (worked out by `method`) in `gmj show`."""
+def render_system(system: dict | None, rough: bool) -> list[str]:
+    """The employer's system as plain-word lines, under the ATS match (`rough`: made without the AI) in `gmj show`."""
     if not system:
         return []
-    lines = [f"  Employer's system: {headline(system, method)}"]
+    lines = [f"  Employer's system: {headline(system, rough)}"]
     if system.get("note"):
         lines.append(f"    {system['note']}")
     if system.get("scoring"):

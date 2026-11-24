@@ -14,7 +14,7 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 
 `gmj run-daily` chains everything; `gmj schedule install` runs it on weekdays at 09:00 (Brazil time) plus a Monday weekly review.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
-not yet applied to (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
+with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
 
 ## Quick start
 ```bash

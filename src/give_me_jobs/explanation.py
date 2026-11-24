@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import json
 
+from .config import Thresholds
 from .evidence import verbatim
 from .scoring import LABELS, Fit
+from .textutil import points
 
 WEIGHTS_BEFORE_PREFERENCES = {  # the weights every Job was scored with before they became Preferences
     "pm_responsibilities": 25, "experience_seniority": 20, "technical_domain": 20, "ai_data_software": 15,
@@ -36,12 +38,12 @@ METHOD_CAVEATS = {
 }
 
 
-def band(total: int, apply_t: int, review_t: int) -> str:
+def band(total: int, thresholds: Thresholds) -> str:
     if total >= 85:
         return "excellent"
-    if total >= apply_t:
+    if total >= thresholds.apply:
         return "strong"
-    if total >= review_t:
+    if total >= thresholds.review:
         return "possible"
     return "low"
 
@@ -51,16 +53,12 @@ WEAK_SHARE = 0.5     # one earning less is lacking, even when nothing specific w
 TOP = 3              # strengths and lacking items kept at the top of the explanation
 
 
-def _points(n: float) -> str:
-    return f"{n:g}"
-
-
 def _strengths(components: list[dict]) -> list[dict]:
     """The components that earned the most points, among those earning most of their weight."""
     strong = [c for c in components if c["weight"] and c["points"] / c["weight"] >= STRONG_SHARE]
     out = []
     for c in sorted(strong, key=lambda c: -c["points"]):
-        why = "; ".join(c["found"]) or f"{_points(c['points'])} of {c['weight']} points"
+        why = "; ".join(c["found"]) or f"{points(c['points'])} of {c['weight']} points"
         out.append({"component": c["key"], "text": f"{c['label']}: {why}", "evidence": list(c["evidence"])})
     return out[:TOP]
 
@@ -70,13 +68,13 @@ def _lacking(components: list[dict], unmet_must_haves: list[str]) -> list[dict]:
     under half its weight."""
     out = [{"component": None, "text": f"A must-have you don't meet: {m}"} for m in unmet_must_haves]
     for c in sorted(components, key=lambda c: -(c["weight"] - c["points"])):
-        notes = c["lacking"] or ([f"only {_points(c['points'])} of {c['weight']} points"]
+        notes = c["lacking"] or ([f"only {points(c['points'])} of {c['weight']} points"]
                                  if c["points"] < WEAK_SHARE * c["weight"] else [])
         out += [{"component": c["key"], "text": f"{c['label']}: {note}"} for note in notes]
     return out[:TOP]
 
 
-def build_fit(fit: Fit, apply_t: int, review_t: int) -> dict:
+def build_fit(fit: Fit, thresholds: Thresholds) -> dict:
     """The Fit explanation for a freshly scored Job. Strengths and lacking items are derived from the components
     alone, so the rules-based and the AI-scored paths read the same."""
     method = METHODS.get(fit.method, fit.method)
@@ -84,7 +82,7 @@ def build_fit(fit: Fit, apply_t: int, review_t: int) -> dict:
                    "found": list(fit.found.get(k, [])), "lacking": list(fit.lacking.get(k, [])),
                    "evidence": list(fit.evidence.get(k, []))}
                   for k, w in fit.weights.items()]
-    return {"total": fit.total, "band": band(fit.total, apply_t, review_t), "method": method,
+    return {"total": fit.total, "band": band(fit.total, thresholds), "method": method,
             "components": components, "strengths": _strengths(components), "lacking": _lacking(components, fit.unmet_mandatory),
             "gaps": list(fit.gaps), "caveats": [METHOD_CAVEATS[method], *fit.caveats, CANNOT_KNOW]}
 
@@ -129,13 +127,13 @@ def render_fit(fit: dict, bullets: dict[str, str] | None = None) -> list[str]:
              *(f"    - {x['text']}" for x in fit["lacking"]),
              *(["  Gaps:", *_gaps(gaps)] if gaps else []),
              "  How the score adds up:",
-             *(f"    {c['label']:<{width}}  {_points(c['points'])} of {c['weight']} points" for c in fit["components"]),
+             *(f"    {c['label']:<{width}}  {points(c['points'])} of {c['weight']} points" for c in fit["components"]),
              "  Keep in mind:",
              *(f"    · {c}" for c in fit["caveats"])]
     return lines
 
 
-def fit_of(row, apply_t: int = 75, review_t: int = 65) -> dict | None:
+def fit_of(row, thresholds: Thresholds = Thresholds()) -> dict | None:
     """The Fit explanation stored with a tracker row, or None when the Job was never scored.
 
     A Job scored before explanations existed gets one derived from its stored score and breakdown (the thresholds
@@ -152,4 +150,4 @@ def fit_of(row, apply_t: int = 75, review_t: int = 65) -> dict | None:
     unmet = json.loads(row["fit_reasons"]).get("unmet_mandatory", []) if row["fit_reasons"] else []
     fit = Fit(total=row["fit_score"], parts=json.loads(row["fit_breakdown"]), method=row["fit_method"] or "heuristic",
               unmet_mandatory=unmet, weights=WEIGHTS_BEFORE_PREFERENCES)
-    return build_fit(fit, apply_t, review_t)
+    return build_fit(fit, thresholds)

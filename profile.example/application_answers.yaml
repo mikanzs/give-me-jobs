@@ -10,6 +10,7 @@ identity:
   timezone: America/Sao_Paulo (UTC-3)
   current_company: Arara Pagamentos
   current_title: Senior Product Manager
+  years_pm_experience: null   # years of product experience, as you would answer a form asking it
   english_level: Fluent
   portuguese_level: Native
   spanish_level: Intermediate

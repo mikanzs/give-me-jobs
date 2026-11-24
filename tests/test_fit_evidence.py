@@ -6,7 +6,7 @@ import yaml
 
 from give_me_jobs.explanation import fit_of
 from give_me_jobs.models import Job
-from helpers import gmj_in_process
+from helpers import FakeAI, gmj_in_process
 
 POSTING = """Ledgerly builds payout APIs for online merchants.
 
@@ -60,17 +60,6 @@ def test_a_gap_is_unproven_when_the_fact_bank_lists_it_without_proof_and_not_in_
     # Everything else the posting asks for (APIs, Platform, Kafka, B2B, the roadmap, PRDs...) a bullet proves.
     assert {g["term"]: g["kind"] for g in fit["gaps"]} == {
         "RAG": "unproven", "Evals": "unproven", "SaaS": "unproven", "Generative AI": "not_in_cv"}
-
-
-class FakeAI:
-    """An available AI answering every scoring request with the same payload."""
-    available, unavailable_reason = True, None
-
-    def __init__(self, payload):
-        self.payload = payload
-
-    def complete_json(self, system, user, **kw):
-        return self.payload
 
 
 AI_SCORES = {  # 81 in total, strong on ownership; it cites one real pair, one invented quote and one unknown bullet

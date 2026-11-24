@@ -6,9 +6,10 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from .ats_match import ats_of, headline as ats_headline
+from .ats_match import ats_of, headline as ats_headline, is_rough
+from . import wording
 from .ats_models import summary as system_summary
-from .checks import summary_line as checks_line
+from .checks import readability_label, summary_line as checks_line
 from .cv.ats import decision_words
 from .explanation import BANDS, fit_of
 from .textutil import today
@@ -21,10 +22,22 @@ def _link(r) -> str:
 REPORT_TOP = 2  # strengths and lacking items per best Job in the daily report
 
 
-def _best_job(r, fit: dict | None) -> list[str]:
+APPLICATION_WORDS = {"Submitted": "Submitted", "Pending": "Unconfirmed", "Failed": "Application failed"}
+
+
+def _where(tracker, r) -> str:
+    """Where a Job stands, in the glossary's words: its stage, or its Application's status once it has one."""
+    if r["stage"] == "applied":
+        application = next(iter(tracker.applications("a.job_uid=?", (r["uid"],))), None)
+        if application is not None and application["submission_status"] in APPLICATION_WORDS:
+            return APPLICATION_WORDS[application["submission_status"]]
+    return wording.stage(r["stage"])
+
+
+def _best_job(tracker, r, fit: dict | None) -> list[str]:
     """One best Job: its Fit score and band, then its top strengths and lacking items."""
     score = f"{fit['total']} {BANDS[fit['band']]}" if fit else str(r["fit_score"])
-    lines = [f"  - {score} · {_link(r)} · {r['eligibility']} · stage: {r['stage']}"]
+    lines = [f"  - {score} · {_link(r)} · {wording.eligibility(r['eligibility'])} · {_where(tracker, r)}"]
     if fit and fit["strengths"]:
         lines.append("    - Strengths: " + "; ".join(s["text"] for s in fit["strengths"][:REPORT_TOP]))
     if fit and fit["lacking"]:
@@ -40,7 +53,7 @@ def _ats_line(ats: dict | None) -> list[str]:
     t = ats.get("tailoring") or {}
     tailored = f" · before → after tailoring: {t['before']}% → {t['after']}%" if t.get("after") is not None else ""
     return [f"    - ATS match: {ats_headline(ats)}{tailored}",
-            *([f"    - Employer's system: {system_summary(ats['system'], ats['method'])}"] if ats.get("system") else []),
+            *([f"    - Employer's system: {system_summary(ats['system'], is_rough(ats))}"] if ats.get("system") else []),
             *([f"    - Checks: {checks_line(ats['checks'])}"] if ats.get("checks") else [])]
 
 
@@ -64,7 +77,7 @@ def daily(app, run: dict | None = None) -> Path:
     for r in t.jobs(where="cv_report IS NOT NULL AND discovered_at>=?", params=((date.today() - timedelta(days=7)).isoformat(),)):
         for c in json.loads(r["cv_report"]).get("parsing", []):
             if c["status"] != "pass":
-                issues[f"{c['name']}: {c['detail']}"] += 1
+                issues[f"{readability_label(c['name'])}: {c['detail']}"] += 1
     due = t.applications("a.follow_up_date<=? AND a.current_status IN ('Applied','Unconfirmed','In Review')", (d,))
     email = (run.get("monitor") or {}).get("email", {})
 
@@ -72,7 +85,8 @@ def daily(app, run: dict | None = None) -> Path:
     L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in run.get('sources', {}).items())})" if run.get("sources") else ""))
     rescored = run.get("rescore") or {}
     if rescored.get("rescored") or rescored.get("rechecked"):
-        L.append("- Scores worked out again, as your Fact bank, Application answers or Preferences changed: "
+        L.append("- Scores worked out again, as your Fact bank, master CV, Application answers or Preferences "
+                 "changed: "
                  f"**{len(rescored['rescored'])}**"
                  + (f" (checks only: **{len(rescored['rechecked'])}**)" if rescored["rechecked"] else ""))
     if app.s.onboarding_needed:
@@ -81,12 +95,13 @@ def daily(app, run: dict | None = None) -> Path:
     if app.llm.unavailable_reason:
         L.append(f"- AI unavailable for the rest of this Run ({app.llm.unavailable_reason}): "
                  "rules-based scoring used from then on")
-    L.append(f"- Qualified (eligible + score ≥ {app.s.get('scoring.apply_threshold', 75)}): **{len(qualified)}**")
-    L.append(f"- In review queue (65-74 or eligibility to verify): **{len(t.jobs(stage='review'))}**")
+    thresholds = app.s.thresholds
+    L.append(f"- Qualified (eligible + score ≥ {thresholds.apply}): **{len(qualified)}**")
+    L.append(f"- In review queue ({thresholds.review}-{thresholds.apply - 1} or eligibility to verify): "
+             f"**{len(t.jobs(stage='review'))}**")
     L.append("- Best opportunities:" if best else "- Best opportunities: none yet")
-    apply_t, review_t = int(app.s.get("scoring.apply_threshold", 75)), int(app.s.get("scoring.review_threshold", 65))
     for r in best:
-        L += _best_job(r, fit_of(r, apply_t, review_t))
+        L += _best_job(t, r, fit_of(r, thresholds))
         L += _ats_line(ats_of(r))
     L += ["", "## Application activity"]
     if run.get("apply_mode_note"):

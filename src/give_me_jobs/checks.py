@@ -4,10 +4,11 @@ hide behind a good average. All three are rules-based, so they run with or witho
 Stored as the `checks` key of the ATS match explanation (`jobs.ats_explanation`):
   knockout: status (pass | fail | unknown), summary, and items: kind (location | work_authorization | timezone |
     language | on_site_or_relocation | licence_or_certification | minimum_years), quote (the posting's words; for
-    location, the Eligibility evidence), status, answer_key (the Application answer that resolves it, dotted, or
-    None), answer (what that answer says, or None) and detail (plain words). Resolved only from the Application
-    answers and the Job's Eligibility; minimum years from the years in product the agent answers on forms. A failure
-    always reads "likely auto-rejected if this employer set that question"; an unknown names the answer to give.
+    location, the Eligibility evidence, or empty), status, answer_key (the Application answer that resolves it,
+    dotted, or None), answer (what that answer says, or None) and detail (plain words). Resolved only from the
+    Application answers and the Job's Eligibility; minimum years from the years of product experience answered there.
+    A failure always reads "likely auto-rejected if this employer set that question"; an unknown names the answer to
+    give, in plain words, and where to give it (see `answer_words`).
   title: status (aligned | stretch | mismatch), posting_title, posting_level, your_title (the Fact bank's most
     recent title, as written), your_level, years_required, years and detail.
   readability: status (low | some | high | unchecked: the risk of the CV not being scored), summary, file, limits
@@ -23,21 +24,10 @@ from pathlib import Path
 
 from .filters import role as role_filter
 from .profile import required_years
-from .textutil import fold
+from .textutil import fold, sentences
 
 AUTHORIZATION = re.compile(r"\b(?:authori[sz]ed|eligible|legally able|allowed|permitted) to work\b|"
                            r"\bwork (?:authori[sz]ation|permit)\b|\bright to work\b")
-
-
-def _sentences(posting: str) -> list[str]:
-    """The posting's sentences, each without its list marker."""
-    out = []
-    for line in (posting or "").splitlines():
-        for s in re.split(r"(?<=[.!?])\s+", line.strip()):
-            s = s.strip().lstrip("-•*·").strip()
-            if s:
-                out.append(s)
-    return out
 
 
 def _answer(answers: dict, key: str):
@@ -61,7 +51,36 @@ def _shown(value) -> str | None:
 
 
 IF_SET = "likely auto-rejected if this employer set that question"
-TO_GIVE = "give {key} in your Application answers to resolve it"
+ANSWERS_FILE = "profile/application_answers.yaml"
+YEARS_KEY = "identity.years_pm_experience"  # the years of product experience a form's question gets
+ANSWER_WORDS = {  # each Application answer a knockout reads, in plain words
+    "work_eligibility.authorized_to_work_in_brazil": "whether you are authorized to work in Brazil",
+    "work_eligibility.requires_sponsorship_for_brazil": "whether you need visa sponsorship to work in Brazil",
+    "work_eligibility.requires_sponsorship_us_uk_eu": "whether you need visa sponsorship to work in the US, the UK, "
+                                                      "the EU or Canada",
+    "work_eligibility.willing_to_relocate": "whether you are willing to relocate",
+    "identity.city": "your city", "identity.timezone": "your time zone, with its UTC offset",
+    "availability.hours_overlap": "whether you can work hours that overlap the employer's time zone",
+    YEARS_KEY: "your years of experience in product", "licences_and_certifications": "the licences you hold"}
+
+
+def answer_words(key: str) -> str:
+    """An Application answer (its dotted key) in plain words: "whether you are authorized to work in Brazil"."""
+    section, _, name = key.partition(".")
+    if key in ANSWER_WORDS:
+        return ANSWER_WORDS[key]
+    if section == "identity" and name.endswith("_level"):
+        return f"your {name.removesuffix('_level').capitalize()} level"
+    if section == "licences_and_certifications":
+        return f"whether you hold {name} (yes or no)"
+    return name.replace("_", " ")
+
+
+def _to_give(key: str) -> str:
+    """What to do about an unresolved knockout: the answer to give, in plain words, and where to give it."""
+    section, _, name = key.partition(".")
+    where = f'{ANSWERS_FILE}, under "{section}"' + (f', "{name}"' if name else "")
+    return f"answer {answer_words(key)} in your Application answers ({where}) to resolve it"
 
 
 def _item(kind: str, quote: str, status: str, detail: str, answer_key: str | None = None, answer=None) -> dict:
@@ -76,7 +95,7 @@ def _from_answer(kind: str, quote: str, answers: dict, key: str, meets: bool, ne
     said = _yes_no(value)
     if said is None:
         why = "you haven't answered it yet" if value is None else "your answer doesn't say yes or no"
-        return _item(kind, quote, "unknown", f"The posting {needs}; {why}: {TO_GIVE.format(key=key)}.", key, value)
+        return _item(kind, quote, "unknown", f"The posting {needs}; {why}: {_to_give(key)}.", key, value)
     if said == meets:
         return _item(kind, quote, "pass", f"The posting {needs}; your answer meets it.", key, value)
     return _item(kind, quote, "fail", f"The posting {needs}; your answer doesn't meet it: {IF_SET}.", key, value)
@@ -148,7 +167,7 @@ def _licence(sentence: str, answers: dict) -> dict:
     needs = f"requires {name or 'a licence or certification'}"
     if said is None:
         return _item("licence_or_certification", sentence, "unknown",
-                     f"The posting {needs}; {TO_GIVE.format(key=key)} (yes or no).", key, value)
+                     f"The posting {needs}; {_to_give(key)}.", key, value)
     if said:
         return _item("licence_or_certification", sentence, "pass", f"The posting {needs}; your answer meets it.",
                      key, value)
@@ -198,7 +217,7 @@ def _one_language(clause: str, lang: str, answers: dict) -> dict:
     needs = f"requires {lang.capitalize()}"
     if value is None:
         return _item("language", clause, "unknown", f"The posting {needs}; you haven't answered it yet: "
-                                                    f"{TO_GIVE.format(key=key)}.", key, value)
+                                                    f"{_to_give(key)}.", key, value)
     have = _rank(str(value))
     if have is None:
         return _item("language", clause, "unknown", f"The posting {needs}; your answer doesn't say a level "
@@ -243,14 +262,14 @@ def _timezone(sentence: str, offsets: list[int], answers: dict) -> dict:
     mine = _offsets(str(value), context=False) if value else []
     if not mine:
         return _item("timezone", sentence, "unknown", f"The posting asks for a time zone; "
-                                                      f"{TO_GIVE.format(key=key)} (with its UTC offset).", key, value)
+                                                      f"{_to_give(key)}.", key, value)
     if min(offsets) <= mine[0] <= max(offsets):
         return _item("timezone", sentence, "pass", "The posting's time zones include yours.", key, value)
     key = "availability.hours_overlap"
     value = _answer(answers, key)
     if value is None or (isinstance(value, str) and not value.strip()):
         return _item("timezone", sentence, "unknown", f"The posting asks for working hours outside your time zone; "
-                                                      f"{TO_GIVE.format(key=key)}.", key, None)
+                                                      f"{_to_give(key)}.", key, None)
     if _yes_no(value) is False:
         return _item("timezone", sentence, "fail", f"The posting asks for working hours your answer rules out: "
                                                    f"{IF_SET}.", key, value)
@@ -261,24 +280,36 @@ def _timezone(sentence: str, offsets: list[int], answers: dict) -> dict:
 YEARS = re.compile(r"\d{1,2}\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years?|yrs|anos)\b")
 
 
-def _minimum_years(posting: str, required: int, years: int | None) -> dict:
-    """The minimum years the posting asks for, against the years in product the agent answers on forms (from the
-    Fact bank's dates)."""
-    quote = next((s for s in _sentences(posting) if YEARS.search(fold(s)) and required_years(s) == required),
+def _years(value) -> int | None:
+    """A number of years as answered (8, "8", "8 years"), or None when the answer doesn't say one."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    found = re.search(r"\d{1,2}", str(value or ""))
+    return int(found.group(0)) if found else None
+
+
+def _minimum_years(posting: str, required: int, answers: dict) -> dict:
+    """The minimum years the posting asks for, resolved only from the years of product experience in the
+    Application answers (what a form asking it gets)."""
+    quote = next((s for s in sentences(posting) if YEARS.search(fold(s)) and required_years(s) == required),
                  f"{required}+ years")
-    if years is None:
-        return _item("minimum_years", quote, "unknown", "Your Fact bank has no start date for your product "
-                                                        "experience (pm_start), so your years can't be counted.")
-    if years >= required:
-        return _item("minimum_years", quote, "pass", f"You have {years} years in product, from your CV dates (what "
-                                                     f"the agent answers on forms).", answer=years)
-    return _item("minimum_years", quote, "fail", f"You have {years} years in product, from your CV dates (what the "
-                                                 f"agent answers on forms): {IF_SET}.", answer=years)
+    value = _answer(answers, YEARS_KEY)
+    needs = f"asks for {required}+ years"
+    if value is None or _years(value) is None:
+        why = "you haven't answered it yet" if value is None else "your answer doesn't say a number of years"
+        return _item("minimum_years", quote, "unknown", f"The posting {needs}; {why}: {_to_give(YEARS_KEY)}.",
+                     YEARS_KEY, value)
+    if _years(value) >= required:
+        return _item("minimum_years", quote, "pass", f"The posting {needs}; your answer meets it.", YEARS_KEY, value)
+    return _item("minimum_years", quote, "fail", f"The posting {needs}, more than your answer: {IF_SET}.", YEARS_KEY,
+                 value)
 
 
 def _location(el) -> dict:
     """Where the Candidate lives, resolved from the Job's Eligibility (a location question is a common knockout)."""
-    evidence = "; ".join(el.evidence) or el.status
+    evidence = "; ".join(el.evidence)  # the posting's or the location field's words, when there are any
     if el.status == "ELIGIBLE":
         return _item("location", evidence, "pass", "The posting hires where you live.")
     if el.status == "INELIGIBLE":
@@ -294,13 +325,12 @@ class FileLimits:
     max_mb: float = 2.5
     source: str = "general rules"  # where the limits come from, shown to the Candidate
 
+    def to_dict(self) -> dict:
+        """The limits as stored with the readability check: formats, max_mb and source."""
+        return {"formats": list(self.formats), "max_mb": self.max_mb, "source": self.source}
+
 
 GENERAL_LIMITS = FileLimits()  # the research note's general rule: .docx or .pdf under 2.5 MB
-
-
-def shown(limits: FileLimits) -> dict:
-    """File limits as stored with the readability check: formats, max_mb and source."""
-    return {"formats": list(limits.formats), "max_mb": limits.max_mb, "source": limits.source}
 
 
 READABILITY_LABELS = {
@@ -313,12 +343,17 @@ READABILITY_LABELS = {
 RISK = {"fail": "high", "warn": "some"}
 
 
+def readability_label(name: str) -> str:
+    """A CV parsing or file check in plain words."""
+    return READABILITY_LABELS.get(name, name.replace("_", " ").capitalize())
+
+
 def readability(cv_path: Path, parsing: list, limits: FileLimits = GENERAL_LIMITS) -> dict:
     """CV readability: the CV parsing checks (`cv.ats.parsing_checks`) plus the system's file limits. A failure is a
     risk of the CV not being scored, never of rejection: a system that can't read a CV leaves it unscored."""
     if not cv_path.exists():
         return {"status": "unchecked", "summary": f"not checked: no CV file at {cv_path.name}", "file": cv_path.name,
-                "limits": shown(limits), "items": []}
+                "limits": limits.to_dict(), "items": []}
     fmt = cv_path.suffix.lower().lstrip(".")
     accepted = ", ".join(f.upper() for f in limits.formats)
     size = cv_path.stat().st_size / (1024 * 1024)
@@ -328,12 +363,12 @@ def readability(cv_path: Path, parsing: list, limits: FileLimits = GENERAL_LIMIT
               {"name": "file_size", "status": "pass" if size <= limits.max_mb else "fail",
                "detail": f"{size:.1f} MB (limit: {limits.max_mb:g} MB)"}]
     for item in items:
-        item["label"] = READABILITY_LABELS.get(item["name"], item["name"].replace("_", " ").capitalize())
+        item["label"] = readability_label(item["name"])
     worst = next((s for s in ("fail", "warn") if any(i["status"] == s for i in items)), None)
     status = RISK.get(worst, "low")
     flagged = [i["label"] for i in items if i["status"] == worst]
     summary = f"{status} risk of not being scored" + (f": {', '.join(flagged)}" if flagged else "")
-    return {"status": status, "summary": summary, "file": cv_path.name, "limits": shown(limits), "items": items}
+    return {"status": status, "summary": summary, "file": cv_path.name, "limits": limits.to_dict(), "items": items}
 
 
 LEVEL_RANK = {"associate": 0, "mid": 1, "senior": 2, "lead": 3, "staff": 3, "head": 4}
@@ -366,7 +401,7 @@ def title_seniority(posting_title: str, required: int | None, roles: list[dict],
     if required:
         detail.append(f"It asks for {required}+ years; you have {years} in product." if years is not None
                       else f"It asks for {required}+ years; your Fact bank has no start date for your product "
-                           f"experience (pm_start).")
+                           f"experience.")
     role = _role(posting_title)
     held = {_role(str(r.get("title") or "")) for r in roles}
     if role and not any(h and (h in role or role in h) for h in held):
@@ -375,12 +410,11 @@ def title_seniority(posting_title: str, required: int | None, roles: list[dict],
             "your_level": your_level, "years_required": required, "years": years, "detail": " ".join(detail)}
 
 
-def knockout(posting: str, answers: dict, el, years: int | None) -> dict:
+def knockout(posting: str, answers: dict, el) -> dict:
     """The Knockout check: each knockout requirement the posting states, resolved only from the Application answers
-    and the Job's Eligibility `el` (minimum years: from the years in product the agent answers on forms); failed when
-    one fails, unknown when one can't be resolved."""
+    and the Job's Eligibility `el`; failed when one fails, unknown when one can't be resolved."""
     items = [_location(el)]
-    for s in _sentences(posting):
+    for s in sentences(posting):
         f = fold(s)
         if AUTHORIZATION.search(f) or (SPONSOR.search(f) and NEGATION.search(f)):
             items.append(_authorization(s, answers))
@@ -398,28 +432,33 @@ def knockout(posting: str, answers: dict, el, years: int | None) -> dict:
             items += [_language(clause, group, answers) for group in _languages(clause)]
     required = required_years(posting)
     if required:
-        items.append(_minimum_years(posting, required, years))
+        items.append(_minimum_years(posting, required, answers))
     failed = [i for i in items if i["status"] == "fail"]
     unknown = [i for i in items if i["status"] == "unknown"]
     if failed:
         status, summary = "fail", f"{len(failed)} knockout requirement(s) your answers don't meet: {IF_SET}"
     elif unknown:
-        status, summary = "unknown", f"{len(unknown)} knockout requirement(s) can't be resolved yet"
+        status, summary = "unknown", f"{len(unknown)} knockout requirement(s) to resolve"
     else:
         status, summary = "pass", "your Application answers and Eligibility meet every knockout requirement found"
     return {"status": status, "summary": summary, "items": items}
 
 
-KINDS = {"location": "Where you live", "work_authorization": "Work authorization", "timezone": "Time zone",
+KNOCKOUT_LABELS = {"location": "Where you live", "work_authorization": "Work authorization", "timezone": "Time zone",
          "language": "Language", "on_site_or_relocation": "On-site or relocation",
          "licence_or_certification": "Licence or certification", "minimum_years": "Minimum years"}
 MARKS = {"pass": "+", "fail": "-", "unknown": "?", "warn": "~"}
+KNOCKOUT_WORDS = {"pass": "passed", "fail": "failed", "unknown": "not resolved yet"}  # the Knockout check's status
+TITLE_WORDS = {"aligned": "in line with your level", "stretch": "a stretch", "mismatch": "a mismatch"}  # title & seniority
 
 
 def _knockout_line(item: dict) -> str:
-    quote = f"Eligibility: {item['quote']}." if item["kind"] == "location" else f'"{item["quote"]}"'
+    if item["kind"] == "location":
+        quote = f"Eligibility: {item['quote']}. " if item["quote"] else ""
+    else:
+        quote = f'"{item["quote"]}" '
     answer = f" Your answer: {item['answer']}." if item["answer_key"] and item["answer"] is not None else ""
-    return f"      {MARKS[item['status']]} {KINDS[item['kind']]}: {item['status']} — {quote} {item['detail']}{answer}"
+    return f"      {MARKS[item['status']]} {KNOCKOUT_LABELS[item['kind']]} — {quote}{item['detail']}{answer}"
 
 
 def limits_text(limits: dict) -> str:
@@ -436,9 +475,9 @@ def render_checks(checks: dict | None) -> list[str]:
         return []
     knockout, title, readability = checks["knockout"], checks["title"], checks["readability"]
     lines = ["  Separate checks (never averaged into the percent):",
-             f"    Knockout check: {knockout['status']} — {knockout['summary']}",
+             f"    Knockout check: {KNOCKOUT_WORDS[knockout['status']]} — {knockout['summary']}",
              *(_knockout_line(i) for i in knockout["items"]),
-             f"    Title & seniority: {title['status']} — {title['detail']}"]
+             f"    Title & seniority: {TITLE_WORDS[title['status']]} — {title['detail']}"]
     if readability["status"] == "unchecked":
         return lines + [f"    CV readability: {readability['summary']}"]
     lines.append(f"    CV readability: {readability['summary']} ({readability['file']}; "
@@ -456,13 +495,14 @@ def render_checks(checks: dict | None) -> list[str]:
 def summary_line(checks: dict) -> str:
     """The three checks on one line, for the daily report: each status, and what to do about a knockout."""
     knockout = checks["knockout"]
-    ko = f"knockout {knockout['status']}"
+    ko = f"knockout check {KNOCKOUT_WORDS[knockout['status']]}"
     if knockout["status"] == "fail":
-        failed = dict.fromkeys(KINDS[i["kind"]] for i in knockout["items"] if i["status"] == "fail")
+        failed = dict.fromkeys(KNOCKOUT_LABELS[i["kind"]] for i in knockout["items"] if i["status"] == "fail")
         ko += f": {IF_SET} ({', '.join(failed)})"
     elif knockout["status"] == "unknown":
         unknown = [i for i in knockout["items"] if i["status"] == "unknown"]
-        todo = [f"give {i['answer_key']}" for i in unknown if i["answer_key"]]
+        todo = [f"answer {answer_words(i['answer_key'])}" for i in unknown if i["answer_key"]]
         todo += ["verify where the employer hires"] * any(i["kind"] == "location" for i in unknown)
         ko += f" ({'; '.join(dict.fromkeys(todo)) or 'see gmj show'})"
-    return f"{ko} · title & seniority {checks['title']['status']} · CV readability: {checks['readability']['summary']}"
+    return (f"{ko} · title & seniority {TITLE_WORDS[checks['title']['status']]} · CV readability: "
+            f"{checks['readability']['summary']}")

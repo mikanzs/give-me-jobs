@@ -10,7 +10,7 @@ See spec: Foundation (Schedule).
 
 **Blocked by:** 04 (Output never crashes when redirected), 07 (uv-based setup), 08 (Claude Code as the default AI)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `gmj schedule show` on Windows produces wrappers that set UTF-8 mode and include the Claude Code path
 - [ ] Setup installs the schedule; re-running setup replaces it rather than duplicating it

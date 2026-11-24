@@ -11,9 +11,11 @@ UA = "give-me-jobs/0.1 (personal job search; contact: owner of this install)"
 
 
 class HTTP:
-    def __init__(self, timeout: float = 25.0, polite_delay: float = 0.6):
+    def __init__(self, timeout: float = 25.0, polite_delay: float = 0.6,
+                 transport: httpx.BaseTransport | None = None):
+        """`transport` replaces the network, e.g. with a fake responder (httpx.MockTransport) in tests."""
         self.client = httpx.Client(timeout=timeout, headers={"User-Agent": UA, "Accept": "application/json"},
-                                   follow_redirects=True)
+                                   follow_redirects=True, transport=transport)
         self.delay = polite_delay
 
     def get_json(self, url: str, params: dict | None = None):

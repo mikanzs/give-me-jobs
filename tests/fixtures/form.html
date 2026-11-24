@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><title>Senior Product Manager, AI Platform - Acme AI</title></head>
+<body>
+<h1>Senior Product Manager, AI Platform</h1>
+<p>Acme AI · Remote - LATAM</p>
+<form id="application_form" onsubmit="event.preventDefault(); document.body.innerHTML='<h2>Thank you for applying!</h2><p>Application ID: GH-48213</p>';">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="last_name">Last Name *</label><input id="last_name" name="last_name" required>
+  <label for="email">Email *</label><input id="email" type="email" name="email" required>
+  <label for="phone">Phone</label><input id="phone" name="phone">
+  <label for="resume">Resume/CV *</label><input id="resume" type="file" name="resume" required>
+  <label for="linkedin">LinkedIn Profile</label><input id="linkedin" name="linkedin">
+  <label for="source">How did you hear about this job?</label>
+  <select id="source" name="source"><option>Select...</option><option>LinkedIn</option><option>Company website</option><option>Other</option></select>
+  <label for="sponsor">Will you now or in the future require visa sponsorship? *</label>
+  <select id="sponsor" name="sponsor" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+  <fieldset><legend>Gender</legend>
+    <label><input type="radio" name="gender" value="m"> Male</label>
+    <label><input type="radio" name="gender" value="f"> Female</label>
+    <label><input type="radio" name="gender" value="d"> Decline to self-identify</label>
+  </fieldset>
+  <label><input type="checkbox" id="news" name="news"> Send me job alerts and marketing emails</label>
+  <label for="privacy">I agree to the privacy policy *</label><input id="privacy" type="checkbox" name="privacy" required>
+  <button type="submit">Submit application</button>
+</form>
+</body></html>

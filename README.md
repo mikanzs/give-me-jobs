@@ -1,0 +1,72 @@
+# give-me-jobs
+
+A local, guard-railed job-search agent for **remote Product Manager / Senior PM / Product Builder roles open to people living in Brazil**.
+Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out of git (see [Your data](#your-data-and-the-example-candidate)).
+
+| Need | What it does | Command |
+|---|---|---|
+| 1. Is my CV good enough? | Checks 3 things separately: parsing (layout), JD keyword coverage, qualifications. Decides **READY / LIGHT / CUSTOM / MANUAL** and builds a tailored DOCX only when it helps | `gmj cv check [job]` · `gmj cv tailor <job>` |
+| 2. Daily international jobs | Greenhouse/Lever/Ashby/Workable/SmartRecruiters boards + Remotive, RemoteOK, Himalayas, Jobicy (LATAM), Get on Board, WWR. Filters by title, freshness and **real Brazil/LATAM eligibility**, then scores 0-100 with your weights | `gmj discover` |
+| 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template | automatic · `gmj cover-letter <job>` |
+| 4. Apply | Fills the form in a real browser; stops on CAPTCHAs, logins and unknown/sensitive questions; "submitted" only with a confirmation | `gmj apply <job> --mode dry_run\|assisted\|auto` |
+| 5. Monitor | Read-only email (confirmations, rejections, interviews, assessments), closed postings, follow-up dates, XLSX tracker | `gmj monitor` · `gmj export` |
+| 6. Interviews | Prep pack (requirements, honest gaps, STAR story map, likely questions), interactive mock interviews with rubric feedback, take-home/presentation scaffolds | `gmj interview prep\|mock\|case <job>` |
+
+`gmj run-daily` chains everything; `gmj schedule install` runs it on weekdays at 09:00 (Brazil time) plus a Monday weekly review.
+
+## Quick start
+```bash
+./setup.sh                                  # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
+# put ANTHROPIC_API_KEY in .env (optional but recommended), then:
+gmj doctor                                  # what can run on this machine
+gmj sources check                           # verify the company board tokens in config/companies.yaml
+gmj run-daily                               # first cycle (apply.mode starts as dry_run)
+```
+Docker (always-on, headless): `docker compose up -d`.
+
+## Before you let it apply
+1. Answer `profile/OPEN_QUESTIONS.md` (work eligibility, salary range, location, notice period, consent). Until then, forms that need them are **queued**, not guessed: `gmj pending` → `gmj answer <id> "…" --remember`.
+2. Roll out in three steps in `config/settings.local.yaml → apply.mode` (your Preferences, see below):
+   **dry_run** (fills + screenshots in `data/screenshots/`, never submits) → **assisted** (visible browser, you confirm each submit) → **auto** (submits when every guard passes, max `apply.max_per_day`).
+
+## Your data and the example candidate
+Nothing personal or secret is ever committed ([ADR-0001](docs/adr/0001-personal-data-never-in-version-control.md)).
+These locations live only on your machine and are git-ignored:
+
+| Location | What it holds |
+|---|---|
+| `profile/` | your CV, Fact bank (`master_profile.yaml`), Application answers, stories, cover-letter template, open questions |
+| `config/settings.local.yaml` | your Preferences: any key from `config/settings.yaml`, deep-merged on top of the shared defaults (e.g. `apply: {mode: assisted}`) |
+| `CLAUDE.local.md` | your personal rules for Claude Code (e.g. how your job titles must be written) |
+| `.env` | secrets: AI keys, email password (template: `.env.example`) |
+| `data/` | tracker, generated CVs and letters, reports, screenshots |
+
+`profile.example/` is a fictional candidate (Marina Costa Ventura) with the same files, so you can see the expected
+shape; the tests run on it. It is never used as your Fact bank: without your own `profile/master_profile.yaml`,
+`gmj doctor` reports **onboarding needed** and preparing or applying refuses, so a made-up person's facts never reach
+an employer. Change shared defaults in `config/settings.yaml` only when the change is meant for every candidate.
+
+## Guardrails (built in, tested)
+- Fact bank = `profile/master_profile.yaml` (from your CV). Generated CVs/letters/answers are checked: any number, skill or tool not in the bank is reverted or rejected. Gaps are reported, never added.
+- "Remote" alone never qualifies a job. Location restricted to other countries, office/hybrid, relocation or foreign work-authorization requirements → filtered out, with the evidence quoted.
+- Sensitive fields (visa, authorization, nationality, salary, relocation, criminal history, attestations) block until *you* answer. Demographics are never auto-filled; marketing opt-ins never ticked.
+- Postings with hidden AI instructions are flagged and never auto-applied. No CAPTCHA/login bypass, no duplicate applications, no recruiter messages.
+
+## What can't be automated (by design)
+LinkedIn Easy Apply, Workday, iCIMS, Gupy and Wellfound need your account → they go to the manual queue (use `gmj add <url> --jd-file jd.txt` to score and tailor for them). LinkedIn job-alert emails are turned into leads in `data/linkedin_leads.csv`. Scheduled runs only happen while the computer is awake.
+
+## Layout
+```
+config/    settings.yaml (shared defaults) · settings.local.yaml (your Preferences) · companies.yaml (boards to watch) · keywords.yaml (ATS taxonomy)
+profile/   master_cv.pdf · master_profile.yaml (fact bank) · application_answers.yaml · stories.yaml (STAR) · OPEN_QUESTIONS.md
+profile.example/   the same files for the fictional example candidate (docs and tests)
+src/give_me_jobs/
+  sources/   job boards          filters/   eligibility · role · injection      scoring.py   0-100 fit
+  cv/        parse · ats · tailor · guard · render                            cover_letter.py
+  apply/     fields (what to answer or refuse) · engine (Playwright)          monitor/     email · liveness
+  interview/ prep · mock · case      pipeline.py · reports.py · export.py · scheduler.py · cli.py
+data/      tracker.db · applications_tracker.xlsx · applications/<Company>/ · reports/ · interviews/ · screenshots/
+```
+Using Claude Code instead of an API key: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
+
+Tests: `python -m pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).

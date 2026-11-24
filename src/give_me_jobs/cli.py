@@ -1,0 +1,429 @@
+"""gmj — command line interface."""
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+from pathlib import Path
+from typing import Optional
+
+import typer
+
+from . import __version__
+from .config import load_settings
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help="Autonomous, guard-railed job search for remote Product roles open to Brazil/LATAM.")
+sources_app = typer.Typer(help="Job sources.")
+cv_app = typer.Typer(help="CV checks and tailoring.")
+schedule_app = typer.Typer(help="Recurring runs (cron / Task Scheduler).")
+interview_app = typer.Typer(help="Interview preparation.")
+app.add_typer(sources_app, name="sources")
+app.add_typer(cv_app, name="cv")
+app.add_typer(schedule_app, name="schedule")
+app.add_typer(interview_app, name="interview")
+
+
+def _app():
+    from .pipeline import App
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    return App(load_settings())
+
+
+def _job(a, uid: str):
+    j = a.tracker.job(uid)
+    if not j:
+        typer.echo(f"job '{uid}' not found (use the id prefix shown by `gmj jobs`)")
+        raise typer.Exit(1)
+    return j
+
+
+def _require_fact_bank(a) -> None:
+    """Commands that build material from the Candidate's own record stop until onboarding is done."""
+    why = a.s.onboarding_needed
+    if why:
+        typer.echo(why)
+        raise typer.Exit(1)
+
+
+def _print_jobs(rows, limit: int = 30) -> None:
+    for r in rows[:limit]:
+        typer.echo(f"{r['uid'][:8]}  {str(r['fit_score'] or '—'):>3}  {r['stage']:<12} {(r['eligibility'] or '—'):<10} "
+                   f"{r['company'][:22]:<22} {r['title'][:52]}")
+    if len(rows) > limit:
+        typer.echo(f"... {len(rows) - limit} more")
+
+
+# ---------------------------------------------------------------- setup
+@app.command()
+def init():
+    """First run: create the tracker, check dependencies, run the baseline ATS check of the master CV."""
+    from .cv.ats import baseline_report
+    a = _app()
+    typer.echo(f"tracker: {a.s.data_dir / 'tracker.db'}")
+    if a.s.onboarding_needed:
+        typer.echo(f"baseline ATS check skipped: {a.s.onboarding_needed}")
+    else:
+        out = a.s.data_dir / "reports" / "baseline_ats_master_cv.md"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(baseline_report(a.s.path("master_cv"), a.profile), encoding="utf-8")
+        typer.echo(f"baseline ATS check: {out}")
+    doctor()
+
+
+@app.command()
+def doctor():
+    """Check what can be automated on this machine."""
+    s = load_settings()
+    from .llm import LLM
+    llm = LLM(s)
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pw.chromium.launch().close()
+        pw_ok = "ok"
+    except Exception as e:
+        pw_ok = f"missing ({type(e).__name__}) → pip install playwright && playwright install chromium"
+    nulls = []
+    def walk(node, path=""):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                walk(v, f"{path}.{k}" if path else k)
+        elif node is None:
+            nulls.append(path)
+    walk(s.answers)
+    typer.echo(f"gmj {__version__}  root={s.root}")
+    typer.echo(f"  Fact bank: {s.onboarding_needed or 'ok (' + str(s.get('paths.master_profile')) + ')'}")
+    typer.echo(f"  LLM ({s.get('llm.provider')}/{s.get('llm.model')}): {'ok' if llm.available else 'not configured → heuristic scoring only; no custom CVs/cover letters'}")
+    typer.echo(f"  Browser automation: {pw_ok}")
+    typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
+    typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
+    typer.echo(f"  Apply mode: {s.get('apply.mode')}")
+    if not s.path("answers").exists():
+        typer.echo(f"  Application answers: missing ({s.get('paths.answers')}): forms needing them will be queued")
+        return
+    typer.echo(f"  Unanswered fields in application_answers.yaml ({len(nulls)}): forms needing them will be queued")
+    for n in nulls:
+        typer.echo(f"     - {n}")
+
+
+@sources_app.command("check")
+def sources_check():
+    """Ping every company board in config/companies.yaml and every enabled job board."""
+    from .sources import discover
+    s = load_settings()
+    _, report = discover(s)
+    for k, v in report.items():
+        typer.echo(f"  {k:<30} {v}")
+
+
+# ---------------------------------------------------------------- discovery & evaluation
+@app.command()
+def discover(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON list of jobs"), evaluate: bool = True):
+    """Fetch new jobs from all sources, de-duplicate, and score them."""
+    from .sources import discover as disc, load_fixture
+    a = _app()
+    jobs, report = (load_fixture(from_file), {"file": str(from_file)}) if from_file else disc(a.s)
+    st = a.ingest(jobs)
+    typer.echo(f"fetched {len(jobs)} · new {st['new']} · known {st['known']} · duplicates {st['duplicate']}")
+    for k, v in report.items():
+        if not v.startswith("ok"):
+            typer.echo(f"  source {k}: {v}")
+    if evaluate:
+        ev = a.evaluate()
+        typer.echo(f"evaluated {ev['evaluated']} · qualified {len(ev['qualified'])} · review {len(ev['review'])} · low fit {ev['low_fit']} · filtered {ev['filtered']}")
+
+
+@app.command()
+def add(url: str, company: str = typer.Option("", help="Company name"), jd_file: Optional[Path] = typer.Option(None, help="Job description text file"),
+        title: str = typer.Option("", help="Job title (if the page can't be read)"), location: str = typer.Option("", help="Location/eligibility text")):
+    """Add a job manually (LinkedIn, Wellfound, Workday, referrals...)."""
+    from .sources import job_from_url
+    a = _app()
+    job = job_from_url(url, company=company, jd_text=jd_file.read_text(encoding="utf-8") if jd_file else "")
+    if title:
+        job.title = title
+    if location:
+        job.location = location
+    uid, outcome = a.tracker.upsert_job(job)
+    a.evaluate([uid], force=True)
+    typer.echo(f"{outcome}: {uid[:8]}")
+    show(uid)
+
+
+@app.command()
+def evaluate(uid: Optional[str] = typer.Argument(None), all_new: bool = True):
+    """(Re)score one job, or all new jobs."""
+    a = _app()
+    ev = a.evaluate([_job(a, uid)["uid"]], force=True) if uid else a.evaluate()
+    typer.echo(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in ev.items()}))
+
+
+@app.command()
+def jobs(stage: Optional[str] = typer.Option(None, help="new|qualified|review|prepared|blocked|manual|applied|low_fit|filtered_out|closed"),
+         limit: int = 30):
+    """List tracked jobs (best first)."""
+    a = _app()
+    _print_jobs(a.tracker.jobs(stage=stage.split(",") if stage else ["qualified", "review", "prepared", "blocked", "manual", "applied"]), limit)
+
+
+@app.command()
+def show(uid: str):
+    """Full detail: eligibility evidence, score breakdown, CV assessment."""
+    a = _app()
+    j = _job(a, uid)
+    typer.echo(f"\n{j['company']} — {j['title']}  [{j['uid'][:8]}]\n{j['url']}\napply: {j['apply_url']}  (ATS: {j['ats'] or 'unknown'})")
+    typer.echo(f"stage: {j['stage']} · published: {j['published_at']} · location: {j['location']}")
+    typer.echo(f"eligibility: {j['eligibility_evidence']}")
+    if j["fit_score"] is not None:
+        typer.echo(f"fit: {j['fit_score']}/100 ({j['fit_method']})")
+        for k, v in json.loads(j["fit_breakdown"] or "{}").items():
+            typer.echo(f"   {k:<24} {v}")
+        fr = json.loads(j["fit_reasons"] or "{}")
+        for r in fr.get("reasons", []):
+            typer.echo(f"   + {r}")
+        for r in fr.get("risks", []):
+            typer.echo(f"   - {r}")
+    if j["cv_assessment"]:
+        rep = json.loads(j["cv_report"])
+        typer.echo(f"CV: {j['cv_assessment']} — " + " ".join(rep["reasons"]))
+        typer.echo(f"   coverage {rep['coverage']:.0%} · addable {rep['addable']} · gaps {rep['gaps']}")
+    if j["notes"]:
+        typer.echo(f"notes: {j['notes']}")
+
+
+# ---------------------------------------------------------------- CV
+@cv_app.command("check")
+def cv_check(uid: Optional[str] = typer.Argument(None, help="Job id; omit for the baseline parsing check"),
+             cv: Optional[Path] = typer.Option(None, help="CV file to check (default: master CV)")):
+    """ATS parsing check (baseline) or full 3-dimension assessment against a job."""
+    from .cv import ats
+    a = _app()
+    _require_fact_bank(a)
+    if not uid:
+        typer.echo(ats.baseline_report(cv or a.s.path("master_cv"), a.profile))
+        return
+    j = _job(a, uid)
+    r = ats.assess(cv or a.s.path("master_cv"), j["description"], j["title"], j["ats"], a.profile, a.tax)
+    if not cv:
+        a.tracker.update_job(j["uid"], cv_assessment=r.decision, cv_report=r.to_dict())
+    typer.echo(f"DECISION: {r.decision}\n  " + "\n  ".join(r.reasons))
+    typer.echo(f"\n1) Parsing ({r.ats}: {r.ats_note})")
+    for c in r.parsing:
+        typer.echo(f"   {c.status.upper():<4} {c.name}: {c.detail}")
+    typer.echo(f"2) JD alignment: coverage {r.coverage:.0%}, summary alignment {r.summary_alignment:.0%}")
+    typer.echo(f"   covered: {', '.join(r.covered)}\n   addable (true, missing from CV): {', '.join(r.addable) or '—'}\n   gaps (won't be added): {', '.join(r.gaps) or '—'}")
+    typer.echo("3) Qualifications:")
+    for c in r.qualification or []:
+        typer.echo(f"   {c.status.upper():<4} {c.name}: {c.detail}")
+
+
+@cv_app.command("tailor")
+def cv_tailor(uid: str):
+    """Prepare the CV (and cover letter when it adds value) for a job."""
+    a = _app()
+    r = a.prepare(_job(a, uid)["uid"], check_live=False)
+    typer.echo(json.dumps(r, indent=2, ensure_ascii=False))
+
+
+@app.command("cover-letter")
+def cover_letter(uid: str):
+    """Force a cover letter for a job."""
+    from .cover_letter import generate
+    a = _app()
+    _require_fact_bank(a)
+    j = _job(a, uid)
+    path, _ = generate(a.s, a.llm, a.profile, a.tax, j)
+    a.tracker.update_job(j["uid"], cover_letter=str(path))
+    typer.echo(path)
+
+
+# ---------------------------------------------------------------- apply
+@app.command()
+def apply(uid: str, mode: Optional[str] = typer.Option(None, help="dry_run | assisted | auto"),
+          headed: bool = typer.Option(False, help="Show the browser")):
+    """Apply to one job (guards: eligibility, score, duplicates, sensitive fields, CAPTCHA, confirmation)."""
+    a = _app()
+    r = a.apply(_job(a, uid)["uid"], mode=mode, headless=not headed)
+    typer.echo(json.dumps(r, indent=2, ensure_ascii=False))
+
+
+@app.command()
+def pending():
+    """Questions that blocked an application."""
+    a = _app()
+    qs = a.tracker.open_questions()
+    if not qs:
+        typer.echo("no open questions")
+    for q in qs:
+        j = a.tracker.job(q["job_uid"])
+        typer.echo(f"[{q['id']}] {j['company'] if j else q['job_uid'][:8]}: {q['question'][:110]}\n      why: {q['reason']}"
+                   + (f"\n      options: {q['options']}" if q["options"] not in (None, "[]") else ""))
+    typer.echo("\nAnswer with: gmj answer <id> \"text\" [--remember]   (sensitive defaults belong in profile/application_answers.yaml)")
+
+
+@app.command()
+def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Reuse for the same question on other applications")):
+    """Answer a blocked question (then re-run `gmj apply <job>`)."""
+    a = _app()
+    row = a.tracker.conn.execute("SELECT * FROM pending_questions WHERE id=?", (qid,)).fetchone()
+    if not row:
+        typer.echo("question not found")
+        raise typer.Exit(1)
+    a.tracker.answer_question(qid, text)
+    if remember:
+        data = json.loads(a.approved_path.read_text(encoding="utf-8")) if a.approved_path.exists() else {}
+        data[row["question"]] = text
+        a.approved_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    if not a.tracker.open_questions(row["job_uid"]):
+        a.tracker.update_job(row["job_uid"], stage="qualified")
+    typer.echo("saved")
+
+
+@app.command()
+def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Interview|Assessment|Rejected|Offer|Withdrawn"),
+           note: str = "", submitted: bool = typer.Option(False, help="Mark a pending/manual application as confirmed submitted")):
+    """Record a status change you learned about (calls, portal updates, manual applications)."""
+    from .textutil import today
+    a = _app()
+    j = _job(a, uid)
+    if submitted:
+        a.tracker.record_application(j["uid"], submission_status="Submitted", application_date=today(), confirmation_evidence=f"confirmed by you: {note}",
+                                     application_url=j["apply_url"], current_status=new_status, cv_version=Path(j["cv_version"]).name if j["cv_version"] else "master")
+        a.tracker.update_job(j["uid"], stage="applied")
+    a.tracker.set_status(j["uid"], new_status, note)
+    typer.echo("updated")
+
+
+# ---------------------------------------------------------------- monitoring, reports
+@app.command()
+def monitor():
+    """Read recruiting emails (read-only) and check whether tracked postings are still open."""
+    a = _app()
+    typer.echo(json.dumps(a.monitor(), indent=2, ensure_ascii=False))
+
+
+@app.command()
+def report(weekly: bool = False):
+    """Write the cycle (or weekly) report."""
+    from . import reports
+    a = _app()
+    typer.echo((reports.weekly if weekly else reports.daily)(a))
+
+
+@app.command("export")
+def export_cmd():
+    """Export the tracker to XLSX + CSV."""
+    from .export import export
+    for p in export(_app()):
+        typer.echo(p)
+
+
+@app.command("run-daily")
+def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON list of jobs"),
+              mode: Optional[str] = typer.Option(None, help="Override apply.mode")):
+    """The whole cycle: discover → evaluate → prepare → apply → monitor → export → report."""
+    from . import reports
+    from .export import export
+    from .sources import discover as disc, load_fixture
+    a = _app()
+    cycle = {}
+    jobs_, cycle["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
+    cycle["ingest"] = a.ingest(jobs_)
+    cycle["evaluate"] = a.evaluate()
+    mode = mode or a.s.get("apply.mode", "dry_run")
+    results = []
+    for j in a.apply_queue(mode):
+        if mode == "auto" and a.tracker.applications_today() >= int(a.s.get("apply.max_per_day", 5)):
+            break
+        try:
+            prep = a.prepare(j["uid"], check_live=not bool(from_file)) if not j["cv_version"] else {"status": "prepared"}
+            if prep["status"] != "prepared":
+                results.append((j, prep))
+                continue
+            if from_file:
+                a.tracker.update_job(j["uid"], stage="prepared", notes="materials ready (offline run: not applied)")
+                results.append((j, {"status": "prepared", "detail": "offline run: materials ready, not applied"}))
+            else:
+                results.append((j, a.apply(j["uid"], mode=mode)))
+        except Exception as e:
+            results.append((j, {"status": "failed", "detail": f"{type(e).__name__}: {e}"}))
+    cycle["monitor"] = a.monitor() if not from_file else {}
+    export(a)
+    path = reports.daily(a, cycle)
+    for j, r in results:
+        typer.echo(f"  {j['company'][:22]:<22} {j['title'][:45]:<45} → {r['status']}: {str(r.get('detail', ''))[:80]}")
+    typer.echo(f"report: {path}")
+
+
+@app.command("run-weekly")
+def run_weekly():
+    """Weekly review: audit, responses, follow-ups, CV keyword gaps."""
+    from . import reports
+    a = _app()
+    a.monitor()
+    typer.echo(reports.weekly(a))
+
+
+# ---------------------------------------------------------------- scheduling
+@schedule_app.command("install")
+def schedule_install():
+    from . import scheduler
+    typer.echo(scheduler.install(load_settings()))
+
+
+@schedule_app.command("uninstall")
+def schedule_uninstall():
+    from . import scheduler
+    typer.echo(scheduler.uninstall(load_settings()))
+
+
+@schedule_app.command("show")
+def schedule_show():
+    from . import scheduler
+    typer.echo(json.dumps(scheduler.commands(load_settings()), indent=2))
+
+
+@app.command()
+def daemon():
+    """Run the schedule in the foreground (Docker / always-on machine)."""
+    from . import scheduler
+    s = load_settings()
+    scheduler.daemon(s, lambda: run_daily(None, None), run_weekly)
+
+
+# ---------------------------------------------------------------- interviews
+@interview_app.command("prep")
+def interview_prep(uid: str):
+    """Prep pack: requirements, angles, honest gaps, STAR story map, likely questions."""
+    from . import interview
+    a = _app()
+    _require_fact_bank(a)
+    typer.echo(interview.prep(a, _job(a, uid)))
+
+
+@interview_app.command("mock")
+def interview_mock(uid: str, kind: str = typer.Option("behavioral", help="behavioral|product_sense|execution|technical|ai_product"),
+                   rounds: int = 5):
+    """Interactive mock interview with rubric feedback (offline drill without an LLM)."""
+    from . import interview
+    a = _app()
+    _require_fact_bank(a)
+    typer.echo(interview.mock(a, _job(a, uid), kind, rounds))
+
+
+@interview_app.command("case")
+def interview_case(uid: str, kind: str = typer.Option("product", help="product|technical|presentation"),
+                   prompt_file: Optional[Path] = typer.Option(None, help="Exercise prompt text")):
+    """Scaffold a take-home / technical exercise / presentation."""
+    from . import interview
+    a = _app()
+    _require_fact_bank(a)
+    typer.echo(interview.case(a, _job(a, uid), kind, prompt_file.read_text(encoding="utf-8") if prompt_file else ""))
+
+
+def main():
+    app()
+
+
+if __name__ == "__main__":
+    main()

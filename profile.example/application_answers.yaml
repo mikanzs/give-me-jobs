@@ -1,0 +1,40 @@
+# Application answers of the FICTIONAL example candidate (see master_profile.yaml).
+# Every sensitive answer is null = unknown: a form that asks it is blocked and the question queued for the Candidate
+# (`gmj pending`), never guessed. Only the Candidate fills these in, in their own profile/application_answers.yaml.
+
+identity:
+  preferred_name: null
+  country: Brazil
+  state: Paraná
+  city: Curitiba
+  timezone: America/Sao_Paulo (UTC-3)
+  current_company: Arara Pagamentos
+  current_title: Senior Product Manager
+  english_level: Fluent
+  portuguese_level: Native
+  spanish_level: Intermediate
+  github_url: null
+  portfolio_url: null
+
+work_eligibility:
+  authorized_to_work_in_brazil: null
+  requires_sponsorship_for_brazil: null
+  requires_sponsorship_us_uk_eu: null
+  nationality: null
+  willing_to_relocate: null
+  open_to_contractor_pj: null
+
+compensation:
+  expected_text: null
+  brl_expected_text: null
+
+availability:
+  notice_period: null
+  earliest_start: null
+  hours_overlap: null
+
+consents:
+  accept_privacy_policy_to_apply: null
+
+# Exact question text -> answer the Candidate approved (`gmj answer <id> "..." --remember` also records them).
+approved_answers: {}

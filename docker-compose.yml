@@ -1,0 +1,9 @@
+services:
+  gmj:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data          # tracker, CVs, reports persist on your disk
+      - ./profile:/app/profile    # edit answers/profile without rebuilding
+      - ./config:/app/config

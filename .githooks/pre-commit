@@ -1,0 +1,14 @@
+#!/bin/sh
+# Commit guard (ADR-0001): runs .githooks/commit_guard.py with the first Python 3 it finds.
+# Activated per clone with `git config core.hooksPath .githooks`. Never bypass it with --no-verify.
+guard="$(dirname "$0")/commit_guard.py"
+root="$(git rev-parse --show-toplevel)" || exit 1
+for py in "$root/.venv/Scripts/python.exe" "$root/.venv/bin/python" \
+          "${VIRTUAL_ENV:+$VIRTUAL_ENV/Scripts/python.exe}" "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}"; do
+  if [ -n "$py" ] && [ -x "$py" ]; then exec "$py" "$guard"; fi
+done
+for py in python3 python; do
+  if command -v "$py" >/dev/null 2>&1; then exec "$py" "$guard"; fi
+done
+echo "commit blocked: the commit guard needs Python 3; run setup first." >&2
+exit 1

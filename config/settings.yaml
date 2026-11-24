@@ -1,0 +1,73 @@
+# give-me-jobs — main settings. Paths are relative to the project root.
+
+paths:
+  data_dir: data
+  master_cv: profile/master_cv.pdf
+  master_profile: profile/master_profile.yaml
+  answers: profile/application_answers.yaml
+  stories: profile/stories.yaml
+  cover_letter_template: profile/cover_letter_template.md
+  companies: config/companies.yaml
+  keywords: config/keywords.yaml
+
+search:
+  freshness_days: 7            # preferred window
+  max_age_days: 14             # older jobs are dropped unless the posting has no date
+  sources:                     # turn sources on/off
+    company_boards: true       # Greenhouse / Lever / Ashby / Workable / SmartRecruiters from config/companies.yaml
+    remotive: true             # https://remotive.com (API: please keep to a few calls per day; attribution required)
+    remoteok: true             # https://remoteok.com (attribution required)
+    himalayas: true
+    jobicy: true               # supports geo=latam
+    getonbrd: true             # LATAM-focused tech board
+    weworkremotely: true       # RSS
+    linkedin_alert_emails: true  # parses YOUR LinkedIn job-alert emails (no LinkedIn scraping)
+  queries:                     # used by boards that accept a search term
+    - product manager
+    - senior product manager
+    - product builder
+    - technical product manager
+    - ai product manager
+    - product lead
+
+scoring:
+  apply_threshold: 75          # autonomous application only at or above this
+  review_threshold: 65         # 65-74 -> review queue
+  llm_rescore: true            # use the LLM rubric when an LLM is configured
+  heuristic_prefilter: 45      # only jobs with heuristic score >= this are sent to the LLM (saves tokens)
+
+cv:
+  output_dir: data/applications
+  language: en
+  render_pdf: false            # needs LibreOffice (soffice) on PATH; DOCX is always produced
+
+cover_letter:
+  auto_when_fit_at_least: 85   # also generated whenever a form requires one
+
+apply:
+  mode: dry_run                # dry_run | assisted | auto   (start with dry_run, then assisted, then auto)
+  headless: true               # assisted mode always opens a visible browser
+  max_per_day: 5
+  allow_llm_free_text: true    # LLM may draft answers to open questions, fact-checked against the fact bank
+  confirmation_timeout_s: 25
+  screenshot_dir: data/screenshots
+
+monitor:
+  email_enabled: false         # set true after filling IMAP_* in .env
+  imap_host: imap.gmail.com
+  lookback_days: 14
+  follow_up_business_days: 10
+  liveness_check: true
+
+llm:
+  provider: anthropic          # anthropic | openai_compatible | none
+  model: claude-sonnet-5-5     # scoring, tailoring, cover letters, interviews
+  fast_model: claude-haiku-5-5 # email classification
+  base_url: null               # for openai_compatible (Ollama: http://localhost:11434/v1, LM Studio, OpenRouter...)
+  max_tokens: 3000
+
+schedule:
+  timezone: America/Sao_Paulo
+  daily_time: "09:00"          # weekdays
+  weekly_day: MON
+  weekly_time: "08:30"

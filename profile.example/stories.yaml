@@ -1,0 +1,68 @@
+# STAR stories of the FICTIONAL example candidate, used by `gmj interview prep|mock`. Every result and number
+# comes from master_profile.yaml; a story adds context, never new achievements.
+
+stories:
+  - id: risk_agents
+    title: AI agents that shortened merchant risk reviews
+    tags: [ai, agents, automation, prompt-engineering, regulated]
+    situation: Every new merchant at Arara Pagamentos waited for a manual risk review, and the queue kept onboarding slow.
+    task: Cut the review time without weakening the risk controls the regulator expects.
+    action: >-
+      I mapped the review checklist with the risk team, built Claude-based AI agents that pre-screen each case and
+      draft a recommendation, and kept the final decision with a human analyst. We wrote evals from past cases before
+      switching it on.
+    result: Risk review time fell from 3 days to 4 hours.
+
+  - id: payouts_platform
+    title: Payouts API platform from pilot to general availability
+    tags: [platform, api, leadership, 0-to-1, cross-functional]
+    situation: Merchants wanted to pay their own sellers through us, but payouts only existed as a pilot for a few customers.
+    task: Turn the pilot into a platform product any merchant could integrate.
+    action: >-
+      I set the roadmap, ran discovery with pilot merchants, and grew a cross-functional team across engineering,
+      design and data while we hardened the API.
+    result: The payouts API reached general availability and the team grew from 4 to 11 people.
+
+  - id: pix_payouts
+    title: Launching instant payouts over Pix
+    tags: [payments, launch, gtm, fintech]
+    situation: Merchants received payouts the next business day and asked for instant transfers.
+    task: Launch instant payouts over Pix with operations, finance and sales ready on day one.
+    action: I wrote the PRD, planned the go-to-market with sales and set the KPIs we would watch after launch.
+    result: 2,500 merchants used instant payouts, processing R$ 4.2 billion in the first year.
+
+  - id: settlement_contracts
+    title: Event-driven settlement contracts with core banking
+    tags: [event-driven, data-contracts, technical, fintech]
+    situation: Settlement data reached finance late and often broken, so reconciliation was manual.
+    task: Give every team one reliable settlement event they could build on.
+    action: I defined the event contracts on Kafka with the core banking team and agreed on ownership for each field.
+    result: Reconciliation breaks dropped by 60%.
+
+  - id: integration_time
+    title: A payment-status API that merchants could integrate quickly
+    tags: [api, integrations, developer-tools, technical]
+    situation: Merchants polled our support team to learn whether a payment had cleared.
+    task: Let merchants integrate payment status themselves.
+    action: I specified a REST API with webhooks for payment status and tested the docs with merchants' developers.
+    result: Merchant integration time went from 6 weeks to 9 days.
+
+  - id: pix_refunds_compliance
+    title: Central Bank compliance changes for Pix refunds
+    tags: [regulated, compliance, payments]
+    situation: New Central Bank rules for Pix refunds had a fixed deadline.
+    task: Ship the changes on time without disrupting merchants.
+    action: I broke the rules into user stories with legal, prioritised them against the roadmap and tracked each one to release.
+    result: The changes went live on schedule with no regulatory findings in the yearly audit.
+
+known_gaps:
+  - gap: SaaS
+    framing: >-
+      My products are payment platforms sold to businesses through APIs, not subscription software; I can speak to
+      B2B platform work and how I'd learn a subscription model quickly.
+  - gap: Marketplace
+    framing: I have worked with merchants who run marketplaces, but I haven't owned a two-sided marketplace product myself.
+
+motivation_for_change: >-
+  I want to apply what I've learned about AI agents in regulated payments to a product team that is building AI
+  into its core.

@@ -1,0 +1,109 @@
+"""Cycle reports (project section 12) and the weekly review. Only real tracker data is reported."""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from datetime import date, timedelta
+from pathlib import Path
+
+from .textutil import today
+
+
+def _link(r) -> str:
+    return f"[{r['company']} — {r['title']}]({r['url']})"
+
+
+def daily(app, cycle: dict | None = None) -> Path:
+    t = app.tracker
+    d = today()
+    cycle = cycle or {}
+    new = t.jobs(where="discovered_at=?", params=(d,))
+    qualified = [r for r in new if r["stage"] in ("qualified", "prepared", "applied", "blocked")]
+    best = [r for r in t.jobs(stage=["qualified", "prepared", "blocked", "manual", "review", "applied"]) if (r["fit_score"] or 0) >= 65][:8]
+    apps_today = t.applications("a.application_date=?", (d,))
+    submitted = [a for a in apps_today if a["submission_status"] == "Submitted"]
+    unconfirmed = [a for a in apps_today if a["submission_status"] == "Pending"]
+    failed = t.applications("a.submission_status='Failed' AND a.updated_at LIKE ?", (d + "%",))
+    prepared = t.jobs(stage="prepared")
+    blocked = t.jobs(stage="blocked")
+    manual = t.jobs(stage="manual")
+    questions = t.open_questions()
+    custom = [r for r in t.jobs(where="cv_version LIKE ?", params=("%_CV_" + d + "%",))]
+    issues = Counter()
+    for r in t.jobs(where="cv_report IS NOT NULL AND discovered_at>=?", params=((date.today() - timedelta(days=7)).isoformat(),)):
+        for c in json.loads(r["cv_report"]).get("parsing", []):
+            if c["status"] != "pass":
+                issues[f"{c['name']}: {c['detail']}"] += 1
+    due = t.applications("a.follow_up_date<=? AND a.current_status IN ('Applied','Unconfirmed','In Review')", (d,))
+    email = (cycle.get("monitor") or {}).get("email", {})
+
+    L = [f"# Job search cycle — {d}", "", "## Job discovery"]
+    L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in cycle.get('sources', {}).items())})" if cycle.get("sources") else ""))
+    L.append(f"- Qualified (eligible + score ≥ {app.s.get('scoring.apply_threshold', 75)}): **{len(qualified)}**")
+    L.append(f"- In review queue (65-74 or eligibility to verify): **{len(t.jobs(stage='review'))}**")
+    L.append("- Best opportunities:" if best else "- Best opportunities: none yet")
+    for r in best:
+        L.append(f"  - {r['fit_score']} · {_link(r)} · {r['eligibility']} · stage: {r['stage']}")
+    L += ["", "## Application activity",
+          f"- Submitted (confirmed): **{len(submitted)}**" + "".join(f"\n  - {a['company']} — {a['title']} ({a['confirmation_evidence'] or ''})" for a in submitted),
+          f"- Submitted but unconfirmed: **{len(unconfirmed)}**",
+          f"- Prepared, awaiting your review/submit: **{len(prepared)}**" + "".join(f"\n  - {_link(r)} → `gmj apply {r['uid'][:8]} --mode assisted`" for r in prepared[:8]),
+          f"- Blocked by missing information: **{len(blocked)}** ({len(questions)} open question(s) → `gmj pending`)",
+          f"- Apply manually (account-based portals): **{len(manual)}**" + "".join(f"\n  - {_link(r)} — {r['notes']}" for r in manual[:8]),
+          f"- Failed submissions: **{len(failed)}**" + "".join(f"\n  - {a['company']}: {a['notes']}" for a in failed)]
+    L += ["", "## CV and ATS",
+          f"- Job-specific CVs generated today: **{len(custom)}**"]
+    for r in t.jobs(where="cv_version IS NOT NULL AND cv_version<>'' AND discovered_at=?", params=(d,))[:10]:
+        L.append(f"  - {r['company']}: {Path(r['cv_version']).name} ({r['cv_assessment']})")
+    L.append("- Recurring ATS/parsing warnings: " + ("; ".join(f"{k} ×{v}" for k, v in issues.most_common(4)) or "none"))
+    L += ["", "## Follow-up",
+          f"- Follow-ups due (no reply sent automatically): **{len(due)}**" + "".join(f"\n  - {a['company']} — {a['title']} (applied {a['application_date']})" for a in due),
+          "- Recruiter responses: " + ("email monitor not run this cycle" if not email else
+                                       f"email monitor off ({email['skipped']})" if "skipped" in email else
+                                       ("; ".join(email.get("updates", [])) or "none")),
+          f"- Next scheduled run: {schedule_note(app.s)}"]
+    out = app.s.data_dir / "reports" / f"{d}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L) + "\n", encoding="utf-8")
+    return out
+
+
+def weekly(app) -> Path:
+    t = app.tracker
+    since = (date.today() - timedelta(days=7)).isoformat()
+    apps = t.applications("a.application_date>=?", (since,))
+    by_status = Counter(a["current_status"] for a in t.applications())
+    responded = [a for a in apps if a["current_status"] in ("Interview", "Assessment", "Rejected", "Offer", "Info Requested")]
+    by_cv = Counter((a["cv_assessment"], a["current_status"]) for a in t.applications())
+    gaps, addable = Counter(), Counter()
+    for r in t.jobs(where="cv_report IS NOT NULL AND discovered_at>=?", params=((date.today() - timedelta(days=30)).isoformat(),)):
+        rep = json.loads(r["cv_report"])
+        gaps.update(rep.get("gaps", []))
+        addable.update(rep.get("addable", []))
+    L = [f"# Weekly review — week ending {today()}", "",
+         f"- Applications submitted in the last 7 days: **{len([a for a in apps if a['submission_status'] == 'Submitted'])}** "
+         f"(+{len([a for a in apps if a['submission_status'] == 'Pending'])} unconfirmed)",
+         f"- Responses this week: **{len(responded)}**" + "".join(f"\n  - {a['company']}: {a['current_status']}" for a in responded),
+         "- All-time status mix: " + ", ".join(f"{k or 'n/a'} {v}" for k, v in by_status.most_common()),
+         "- Outcome by CV type: " + (", ".join(f"{cv}/{st}: {n}" for (cv, st), n in by_cv.most_common(8)) or "no data yet"),
+         "", "## Master CV recommendations (from job descriptions of the last 30 days)"]
+    for k, n in addable.most_common(5):
+        L.append(f"- Surface **{k}** in the master CV (you have it; {n} JDs asked for it)")
+    for k, n in gaps.most_common(5):
+        L.append(f"- Recurring gap **{k}** ({n} JDs) — only add if you gain/verify the experience; prepare honest interview framing")
+    if not (addable or gaps):
+        L.append("- Not enough assessed jobs yet.")
+    pend = t.applications("a.submission_status='Pending'")
+    L += ["", "## Pending verification", *(f"- {a['company']} — {a['title']} (since {a['application_date']})" for a in pend)] if pend else []
+    out = app.s.data_dir / "reports" / f"weekly_{today()}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L) + "\n", encoding="utf-8")
+    return out
+
+
+def schedule_note(settings) -> str:
+    f = settings.data_dir / "schedule.json"
+    if not f.exists():
+        return "no recurring schedule installed (`gmj schedule install`)"
+    info = json.loads(f.read_text(encoding="utf-8"))
+    return f"{info.get('method')} — weekdays {info.get('daily')} and {info.get('weekly')} ({info.get('timezone')})"

@@ -1,0 +1,203 @@
+"""SQLite application tracker. History is append-only: nothing is ever deleted."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+from .models import ATS_SOURCES, Job
+from .textutil import now_iso, today
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+  uid TEXT PRIMARY KEY, source TEXT, external_id TEXT, company TEXT, title TEXT,
+  url TEXT, apply_url TEXT, location TEXT, workplace TEXT, published_at TEXT,
+  discovered_at TEXT, ats TEXT, description TEXT, tags TEXT, salary TEXT,
+  dedupe_key TEXT,
+  stage TEXT DEFAULT 'new',          -- new | filtered_out | low_fit | review | qualified | prepared | blocked | applied | closed
+  eligibility TEXT, eligibility_evidence TEXT,
+  role_tier TEXT,
+  fit_score INTEGER, fit_breakdown TEXT, fit_reasons TEXT, fit_method TEXT,
+  cv_assessment TEXT, cv_report TEXT, cv_version TEXT,
+  cover_letter TEXT,
+  flags TEXT,                        -- json list (e.g. prompt-injection, duplicate-of)
+  is_active INTEGER DEFAULT 1, active_checked_at TEXT,
+  notes TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs(dedupe_key);
+CREATE TABLE IF NOT EXISTS applications (
+  app_id TEXT PRIMARY KEY,           -- internal id APP-YYYYMMDD-NNN
+  job_uid TEXT UNIQUE REFERENCES jobs(uid),
+  dedupe_key TEXT,
+  application_url TEXT,
+  cv_version TEXT, cover_letter TEXT,
+  application_date TEXT,
+  submission_status TEXT,            -- Submitted | Pending | Failed
+  employer_app_id TEXT,
+  current_status TEXT,               -- Applied | In Review | Interview | Assessment | Rejected | Offer | Withdrawn
+  follow_up_date TEXT,
+  confirmation_evidence TEXT,
+  mode TEXT, notes TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_uid TEXT, at TEXT, kind TEXT, detail TEXT
+);
+CREATE TABLE IF NOT EXISTS pending_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_uid TEXT, question TEXT, field_type TEXT,
+  options TEXT, reason TEXT, answer TEXT, created_at TEXT, answered_at TEXT,
+  UNIQUE(job_uid, question)
+);
+CREATE TABLE IF NOT EXISTS emails (
+  msg_id TEXT PRIMARY KEY, received_at TEXT, sender TEXT, subject TEXT,
+  classification TEXT, job_uid TEXT, processed_at TEXT
+);
+"""
+
+SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
+
+
+class Tracker:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+
+    # ---------- jobs ----------
+    def upsert_job(self, job: Job) -> tuple[str, str]:
+        """Insert a job. Returns (uid, outcome) where outcome is new | known | duplicate."""
+        c = self.conn
+        if c.execute("SELECT 1 FROM jobs WHERE uid=?", (job.uid,)).fetchone():
+            return job.uid, "known"
+        dup = c.execute("SELECT uid, source FROM jobs WHERE dedupe_key=? LIMIT 1", (job.dedupe_key,)).fetchone()
+        if dup:
+            # Same company + title from another source: keep one record, upgrade URLs if the new one is the ATS original.
+            if job.source in ATS_SOURCES and dup["source"] not in ATS_SOURCES:
+                c.execute("UPDATE jobs SET url=?, apply_url=?, ats=?, description=CASE WHEN length(?)>length(description) THEN ? ELSE description END WHERE uid=?",
+                          (job.url, job.apply_url, job.ats, job.description, job.description, dup["uid"]))
+            self.event(dup["uid"], "duplicate_seen", f"{job.source}: {job.url}")
+            c.commit()
+            return dup["uid"], "duplicate"
+        d = job.to_dict()
+        c.execute(
+            """INSERT INTO jobs (uid, source, external_id, company, title, url, apply_url, location, workplace,
+               published_at, discovered_at, ats, description, tags, salary, dedupe_key, flags)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (d["uid"], d["source"], d["external_id"], d["company"], d["title"], d["url"], d["apply_url"] or d["url"],
+             d["location"], d["workplace"], d["published_at"], today(), d["ats"], d["description"],
+             json.dumps(d["tags"]), d["salary"], d["dedupe_key"], "[]"),
+        )
+        self.event(job.uid, "discovered", f"{job.source}: {job.url}")
+        c.commit()
+        return job.uid, "new"
+
+    def update_job(self, uid: str, **fields) -> None:
+        if not fields:
+            return
+        for k, v in list(fields.items()):
+            if isinstance(v, (dict, list)):
+                fields[k] = json.dumps(v, ensure_ascii=False)
+        cols = ", ".join(f"{k}=?" for k in fields)
+        self.conn.execute(f"UPDATE jobs SET {cols} WHERE uid=?", (*fields.values(), uid))
+        self.conn.commit()
+
+    def add_flag(self, uid: str, flag: str) -> None:
+        row = self.job(uid)
+        flags = json.loads(row["flags"] or "[]") if row else []
+        if flag not in flags:
+            flags.append(flag)
+            self.update_job(uid, flags=flags)
+
+    def job(self, uid: str) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM jobs WHERE uid=? OR uid LIKE ?", (uid, f"{uid}%")).fetchone()
+
+    def jobs(self, stage: str | list[str] | None = None, where: str = "", params: tuple = ()) -> list[sqlite3.Row]:
+        q, p = "SELECT * FROM jobs WHERE 1=1", list(params)
+        if stage:
+            stages = [stage] if isinstance(stage, str) else stage
+            q += f" AND stage IN ({','.join('?' * len(stages))})"
+            p = stages + p
+        if where:
+            q += f" AND ({where})"
+        return self.conn.execute(q + " ORDER BY COALESCE(fit_score,-1) DESC, discovered_at DESC", p).fetchall()
+
+    # ---------- applications ----------
+    def already_applied(self, job_uid: str) -> bool:
+        row = self.job(job_uid)
+        key = row["dedupe_key"] if row else None
+        r = self.conn.execute(
+            "SELECT 1 FROM applications WHERE (job_uid=? OR dedupe_key=?) AND submission_status IN ('Submitted','Pending')",
+            (job_uid, key)).fetchone()
+        return bool(r)
+
+    def applications_today(self) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM applications WHERE application_date=? AND submission_status IN ('Submitted','Pending')",
+                                 (today(),)).fetchone()[0]
+
+    def new_app_id(self) -> str:
+        prefix = f"APP-{date.today():%Y%m%d}-"
+        n = self.conn.execute("SELECT COUNT(*) FROM applications WHERE app_id LIKE ?", (prefix + "%",)).fetchone()[0]
+        return f"{prefix}{n + 1:03d}"
+
+    def record_application(self, job_uid: str, **fields) -> str:
+        row = self.conn.execute("SELECT app_id FROM applications WHERE job_uid=?", (job_uid,)).fetchone()
+        fields["updated_at"] = now_iso()
+        if row:
+            cols = ", ".join(f"{k}=?" for k in fields)
+            self.conn.execute(f"UPDATE applications SET {cols} WHERE job_uid=?", (*fields.values(), job_uid))
+            app_id = row["app_id"]
+        else:
+            app_id = self.new_app_id()
+            job = self.job(job_uid)
+            fields.update(app_id=app_id, job_uid=job_uid, dedupe_key=job["dedupe_key"] if job else None)
+            cols = ", ".join(fields)
+            self.conn.execute(f"INSERT INTO applications ({cols}) VALUES ({','.join('?' * len(fields))})", tuple(fields.values()))
+        self.conn.commit()
+        return app_id
+
+    def set_status(self, job_uid: str, status: str, detail: str = "") -> None:
+        self.conn.execute("UPDATE applications SET current_status=?, updated_at=? WHERE job_uid=?", (status, now_iso(), job_uid))
+        self.event(job_uid, "status", f"{status} {detail}".strip())
+        self.conn.commit()
+
+    def applications(self, where: str = "", params: tuple = ()) -> list[sqlite3.Row]:
+        q = """SELECT a.*, j.company, j.title, j.url AS job_url, j.location, j.eligibility, j.published_at,
+                      j.discovered_at, j.ats, j.fit_score, j.cv_assessment, j.notes AS job_notes
+               FROM applications a JOIN jobs j ON j.uid=a.job_uid"""
+        if where:
+            q += f" WHERE {where}"
+        return self.conn.execute(q + " ORDER BY a.application_date DESC", params).fetchall()
+
+    # ---------- events / questions / emails ----------
+    def event(self, job_uid: str, kind: str, detail: str = "") -> None:
+        self.conn.execute("INSERT INTO events (job_uid, at, kind, detail) VALUES (?,?,?,?)", (job_uid, now_iso(), kind, detail))
+
+    def add_question(self, job_uid: str, question: str, field_type: str, options: list | None, reason: str) -> None:
+        self.conn.execute(
+            "INSERT OR IGNORE INTO pending_questions (job_uid, question, field_type, options, reason, created_at) VALUES (?,?,?,?,?,?)",
+            (job_uid, question, field_type, json.dumps(options or []), reason, now_iso()))
+        self.conn.commit()
+
+    def open_questions(self, job_uid: str | None = None) -> list[sqlite3.Row]:
+        q = "SELECT * FROM pending_questions WHERE answer IS NULL"
+        return self.conn.execute(q + (" AND job_uid=?" if job_uid else ""), (job_uid,) if job_uid else ()).fetchall()
+
+    def answer_question(self, qid: int, answer: str) -> None:
+        self.conn.execute("UPDATE pending_questions SET answer=?, answered_at=? WHERE id=?", (answer, now_iso(), qid))
+        self.conn.commit()
+
+    def answered(self, job_uid: str) -> dict[str, str]:
+        rows = self.conn.execute("SELECT question, answer FROM pending_questions WHERE job_uid=? AND answer IS NOT NULL", (job_uid,))
+        return {r["question"]: r["answer"] for r in rows}
+
+    def email_seen(self, msg_id: str) -> bool:
+        return bool(self.conn.execute("SELECT 1 FROM emails WHERE msg_id=?", (msg_id,)).fetchone())
+
+    def save_email(self, msg_id, received_at, sender, subject, classification, job_uid) -> None:
+        self.conn.execute("INSERT OR IGNORE INTO emails VALUES (?,?,?,?,?,?,?)",
+                          (msg_id, received_at, sender, subject, classification, job_uid, now_iso()))
+        self.conn.commit()
+
+    def commit(self) -> None:
+        self.conn.commit()

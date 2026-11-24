@@ -1,0 +1,16 @@
+# Personal data and secrets never enter version control (docs/adr/0001-personal-data-never-in-version-control.md)
+/profile/
+/CLAUDE.local.md
+/config/settings.local.yaml
+.env
+/data/
+
+# Claude Code's per-machine runtime files
+/.claude/settings.local.json
+/.claude/*.lock
+
+# Build and tool output
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/

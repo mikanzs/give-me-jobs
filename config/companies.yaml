@@ -1,0 +1,24 @@
+# Company watchlist — polled directly through each ATS's public job-board API (no scraping, no login).
+# Find a board token from the careers URL:
+#   greenhouse:      boards.greenhouse.io/<token>  or job-boards.greenhouse.io/<token>
+#   lever:           jobs.lever.co/<token>
+#   ashby:           jobs.ashbyhq.com/<token>
+#   workable:        apply.workable.com/<token>
+#   smartrecruiters: jobs.smartrecruiters.com/<token>
+#
+# SEED LIST — tokens were not verified from this environment. Run `gmj sources check` and remove any that fail.
+# Add companies you want to watch; LATAM-hiring remote companies are the best use of this list.
+
+companies:
+  - {name: GitLab,      ats: greenhouse, token: gitlab}
+  - {name: Canonical,   ats: greenhouse, token: canonical}
+  - {name: Nubank,      ats: greenhouse, token: nubank}
+  - {name: Vercel,      ats: greenhouse, token: vercel}
+  - {name: Wellhub,     ats: greenhouse, token: gympass}
+  - {name: Teachable,   ats: greenhouse, token: teachable}
+  - {name: Remote,      ats: greenhouse, token: remotecom}
+  - {name: dLocal,      ats: lever,      token: dlocal}
+  - {name: PostHog,     ats: ashby,      token: posthog}
+  - {name: Supabase,    ats: ashby,      token: supabase}
+  - {name: Deel,        ats: ashby,      token: deel}
+  - {name: n8n,         ats: ashby,      token: n8n}

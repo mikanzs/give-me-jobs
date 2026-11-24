@@ -1,0 +1,85 @@
+# Keyword taxonomy used for JD keyword extraction, CV coverage and heuristic scoring.
+# canonical term: [synonyms / variants]  (matching is case- and accent-insensitive, word-bounded)
+
+pm:
+  Product Strategy: [product strategy, strategic roadmap]
+  Product Vision: [product vision]
+  Roadmapping: [roadmap, roadmaps, roadmapping]
+  Product Discovery: [discovery, product discovery, user research, customer research, customer interviews]
+  Prioritization: [prioritization, prioritisation, prioritize, prioritise, trade-offs, tradeoffs]
+  Go-to-Market: [go-to-market, go to market, gtm, launch, launches]
+  PRD: [prd, prds, product requirements, requirements documents, specs]
+  MVP: [mvp, minimum viable product]
+  User Stories: [user stories, user story]
+  Backlog Management: [backlog]
+  OKRs: [okr, okrs]
+  KPIs: [kpi, kpis, success metrics, product metrics, metrics]
+  Stakeholder Management: [stakeholder, stakeholders]
+  Cross-functional Leadership: [cross-functional, cross functional, engineering and design, eng and design]
+  Experimentation: [a/b test, a/b testing, experimentation, experiments]
+  Product Analytics: [product analytics, analytics, amplitude, mixpanel, looker]
+  Product-Market Fit: [product-market fit, product market fit, pmf]
+  0-to-1: [0-to-1, 0 to 1, zero to one, from scratch, greenfield, new product]
+  Product Design: [product design, ux, user experience, prototyping, prototype, wireframes]
+  Agile: [agile, scrum, kanban, sprint]
+  Data-driven: [data-driven, data driven, data-informed]
+  Customer Empathy: [customer empathy, customer-centric, customer obsession]
+
+ai:
+  AI Product Management: [ai product, ai products, ai-powered, ai features]
+  Generative AI: [generative ai, genai, gen ai]
+  LLMs: [llm, llms, large language model, large language models, foundation models]
+  AI Agents: [ai agent, ai agents, agentic, agents]
+  Agent Orchestration: [orchestration, multi-agent]
+  RAG: [rag, retrieval augmented generation, retrieval-augmented, vector database, embeddings]
+  Evals: [evals, model evaluation, model evaluations, llm evaluation, ai evaluation, eval]
+  Prompt Engineering: [prompt engineering, prompting, prompts]
+  Machine Learning: [machine learning, ml, ml models, data science]
+  Workflow Automation: [automation, workflow automation, automate]
+
+technical:
+  APIs: [api, apis, rest, graphql, api-first, developer platform]
+  Platform: [platform, platforms, platform product]
+  Integrations: [integration, integrations, ecosystem, partners api, webhooks]
+  Event-driven Architecture: [event-driven, event driven, kafka, event streaming, streaming]
+  Microservices: [microservices, micro-services, distributed systems]
+  Cloud: [aws, gcp, azure, cloud]
+  SQL: [sql]
+  Data Contracts: [data contracts, data model, data modeling, schemas]
+  Technical Product Management: [technical product, technical background, engineering background, technical depth]
+  Developer Tools: [developer tools, devtools, developer experience, dx, sdk, sdks]
+  MCP: [mcp, model context protocol]
+  WebSocket: [websocket, websockets, real-time, realtime]
+  Security & Compliance: [compliance, regulatory, regulation, regulated, kyc, aml, pci, soc 2, soc2, lgpd, gdpr]
+
+domain:
+  Fintech: [fintech, financial services, financial technology]
+  Payments: [payments, payment, acquiring, checkout, pix]
+  Capital Markets: [capital markets, securities, trading, broker, brokerage, exchange, settlement, custody]
+  Financial Infrastructure: [financial infrastructure, market infrastructure, core banking, banking infrastructure]
+  B2B: [b2b, enterprise, business customers]
+  SaaS: [saas, software as a service]
+  Marketplace: [marketplace, two-sided]
+  Growth: [growth, activation, retention, monetization, conversion, funnel, plg, product-led]
+  E-commerce: [e-commerce, ecommerce, retail]
+  Crypto: [crypto, blockchain, web3, stablecoin, stablecoins]
+
+tools:
+  Jira: [jira]
+  Figma: [figma]
+  GitLab/GitHub: [gitlab, github]
+  Postman: [postman]
+  Claude: [claude, anthropic]
+  ChatGPT: [chatgpt, openai]
+  Lovable/Replit: [lovable, replit, v0, bolt, cursor]
+
+languages:
+  English: [english]
+  Portuguese: [portuguese, português]
+  Spanish: [spanish, español, espanhol]
+  Other language: [german, french, japanese, mandarin, chinese, korean, italian, dutch, hebrew, arabic, russian, polish, turkish, hindi]
+
+company_signals:
+  AI-native: [ai-native, ai native, ai-first, ai first]
+  Startup: [startup, start-up, series a, series b, series c, seed, early-stage, early stage, high-growth, scale-up, scaleup]
+  Remote-first: [remote-first, remote first, distributed team, fully remote, async, asynchronous]

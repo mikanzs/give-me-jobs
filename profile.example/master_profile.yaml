@@ -1,0 +1,147 @@
+# Fact bank of a FICTIONAL example candidate. Marina Costa Ventura, her employers, numbers and achievements are
+# invented: she is not a real person. The tests and anyone trying the agent use this folder; a real Candidate's own
+# Fact bank lives in profile/, which is never committed (ADR-0001). Never send these facts to an employer.
+#
+# Every claim in generated material must trace back to this file. verified_equivalents lists terms the CV doesn't
+# spell out but the bullets prove (the list holds the proving bullet ids); an empty list means NOT verified.
+
+contact:
+  full_name: Marina Costa Ventura
+  first_name: Marina
+  last_name: Ventura
+  headline: Senior Product Manager | Payments, APIs & AI
+  location: Curitiba, Brazil
+  phone: "+55 41 95555-0100"
+  email: marina.ventura@example.com
+  linkedin: https://www.linkedin.com/in/marina-ventura-example
+
+pm_start: "2018-03"
+
+summaries:
+  default: >-
+    Senior Product Manager with 8+ years in fintech, building payments infrastructure, payout APIs and AI agents
+    for Brazilian merchants. I turn regulated, technical problems into B2B products: Pix payouts, event-driven
+    settlement and LLM-powered risk reviews. A former BI analyst, I am comfortable with SQL and data-driven
+    decisions, and I lead cross-functional teams of engineering, design and data.
+
+experience:
+  - id: arp
+    company: Arara Pagamentos
+    location: Brazil
+    blurb: Brazilian payments infrastructure company offering Pix, card acquiring and payout APIs to online merchants.
+    roles:
+      - id: arp_spm
+        title: Senior Product Manager
+        start: "2023-02"
+        end: present
+        bullets:
+          - id: arp_spm_1
+            tags: [ai, agents, automation, prompt-engineering, regulated]
+            text: Built Claude-based AI agents that pre-screen merchant onboarding cases, cutting risk review time from 3 days to 4 hours.
+          - id: arp_spm_2
+            tags: [ai, agents, automation, workflow]
+            text: Automated chargeback dispute triage with AI agents connected to Jira, removing 40% of manual analyst work.
+          - id: arp_spm_3
+            tags: [platform, api, leadership, 0-to-1, cross-functional]
+            text: Led the payouts API platform from pilot to general availability, growing the team from 4 to 11 people across engineering, design and data.
+          - id: arp_spm_4
+            tags: [payments, launch, gtm, fintech]
+            text: Launched instant payouts over Pix for 2,500 merchants, processing R$ 4.2 billion in the first year.
+          - id: arp_spm_5
+            tags: [event-driven, data-contracts, technical, fintech]
+            text: Defined event-driven settlement contracts on Kafka with the core banking team, reducing reconciliation breaks by 60%.
+          - id: arp_spm_6
+            tags: [discovery, research, prioritization]
+            text: Ran discovery interviews with 30 merchants per quarter and turned the findings into PRDs, OKRs and the quarterly roadmap.
+      - id: arp_pm
+        title: Product Manager
+        start: "2020-06"
+        end: "2023-01"
+        bullets:
+          - id: arp_pm_1
+            tags: [api, integrations, developer-tools, technical]
+            text: Shipped a REST API and webhooks for payment status, cutting merchant integration time from 6 weeks to 9 days.
+          - id: arp_pm_2
+            tags: [regulated, compliance, payments]
+            text: Delivered the Central Bank compliance changes for Pix refunds on schedule, with no regulatory findings in the yearly audit.
+          - id: arp_pm_3
+            tags: [experimentation, data, growth]
+            text: Ran A/B tests on the checkout flow with the growth team, lifting card approval rates by 7%.
+          - id: arp_pm_4
+            tags: [data, sql, analytics]
+            text: Wrote SQL dashboards in Metabase to track payout KPIs, used weekly by operations and finance.
+      - id: arp_apm
+        title: Associate Product Manager
+        start: "2018-03"
+        end: "2020-05"
+        bullets:
+          - id: arp_apm_1
+            tags: [prototyping, design, mvp, discovery]
+            text: Prototyped a merchant self-service portal in Figma and validated it with 15 customers before building the MVP.
+          - id: arp_apm_2
+            tags: [agile, backlog]
+            text: Managed the backlog and user stories for the onboarding squad in two-week Scrum sprints.
+          - id: arp_apm_3
+            tags: [regulated, compliance, kyc]
+            text: Mapped KYC and anti-fraud requirements with legal and risk, turning them into acceptance criteria for engineering.
+  - id: cvr
+    company: Cerrado Varejo
+    location: Brazil
+    blurb: Regional retail chain with 60 stores in central Brazil.
+    roles:
+      - id: cvr_bi
+        title: Business Intelligence Analyst
+        start: "2015-08"
+        end: "2018-02"
+        bullets:
+          - id: cvr_bi_1
+            tags: [sql, data, analytics]
+            text: Built SQL models and Power BI dashboards for 60 stores, replacing 20 manual spreadsheet reports.
+          - id: cvr_bi_2
+            tags: [sql, performance, database, data]
+            text: Reduced the nightly sales data load from 5 hours to 50 minutes by tuning PostgreSQL queries and indexes.
+          - id: cvr_bi_3
+            tags: [data, stakeholders]
+            text: Trained 25 store managers to read the weekly margin dashboard and act on it.
+
+education:
+  - institution: Universidade Estadual do Planalto
+    degree: Bachelor's Degree in Economics
+    start: "2011-02"
+    end: "2015-07"
+
+skills:
+  AI & Automation: [AI Agents, Claude, LLMs, Prompt Engineering, Evals, RAG, Workflow Automation, n8n]
+  Product Management: [Product Strategy, Roadmapping, Product Discovery, Prioritization, PRDs, User Stories, OKRs,
+                       KPIs, Go-to-Market, A/B Testing, Stakeholder Management, Agile/Scrum, 0-to-1]
+  Domain & Technical: [Payments, Pix, Card Acquiring, Payouts, Fintech, APIs, Webhooks, Event-driven Architecture,
+                       Kafka, SQL, PostgreSQL, "Google Cloud (BigQuery, Pub/Sub, Cloud Run)", KYC/AML]
+  Tools & Methods: [Jira, Figma, Metabase, Power BI, Postman, Lovable, GitHub]
+
+certifications:
+  - name: Certified Scrum Product Owner (CSPO)
+    issuer: Scrum Alliance
+    date: "2019-09"
+  - name: Google Cloud Digital Leader
+    issuer: Google Cloud
+    date: "2022-04"
+
+languages:
+  English: Fluent
+  Portuguese: Native
+  Spanish: Intermediate
+
+verified_equivalents:
+  B2B: [arp_spm_4, arp_pm_1]
+  SaaS: []
+  Marketplace: []
+  Platform: [arp_spm_3, arp_pm_1]
+  Data Contracts: [arp_spm_5]
+  0-to-1: [arp_spm_3, arp_apm_1]
+  Security & Compliance: [arp_pm_2, arp_apm_3]
+  Cross-functional Leadership: [arp_spm_3, arp_spm_6]
+  People management: [arp_spm_3]
+  Prototyping: [arp_apm_1]
+  AI Agents: [arp_spm_1, arp_spm_2]
+  Financial Infrastructure: [arp_spm_5]
+  Technical Product Management: [arp_pm_1, arp_spm_5, arp_spm_3]

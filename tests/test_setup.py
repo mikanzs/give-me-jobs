@@ -1,5 +1,12 @@
-"""Setup creates the missing local files from the shared templates and never overwrites the Candidate's own."""
+"""Setup creates the missing local files from the shared templates and never overwrites the Candidate's own.
+
+The setup scripts themselves run as real programs against fake `uv` and `git`, which only record their calls.
+"""
+import json
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +15,74 @@ import yaml
 from give_me_jobs.local_files import create_missing
 
 ROOT = Path(__file__).resolve().parents[1]
+
+FAKE_TOOL = r'''
+import json, sys
+with open(sys.argv[1], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(sys.argv[2:]) + "\n")
+'''
+
+
+def _posix_shell() -> str | None:
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = shutil.which("git")  # Git for Windows ships the bash that runs setup.sh there; this one keeps our PATH order
+    bash = Path(git).resolve().parents[1] / "usr" / "bin" / "bash.exe" if git else None
+    return str(bash) if bash and bash.exists() else None
+
+
+SETUP_SCRIPTS = [
+    pytest.param("setup.ps1", marks=pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell setup")),
+    pytest.param("setup.sh", marks=pytest.mark.skipif(not _posix_shell(), reason="no POSIX shell")),
+]
+
+
+def run_setup(script: str, folder: Path, **env_vars: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Run a copy of the setup script with fake `uv` and `git` first on PATH; return its output and the calls."""
+    shutil.copy(ROOT / script, folder / script)
+    fakes, log = folder / "fake-bin", folder / "calls.jsonl"
+    fakes.mkdir()
+    (fakes / "fake_tool.py").write_text(FAKE_TOOL, encoding="utf-8")
+    for tool in ("uv", "git"):
+        if script.endswith(".ps1"):
+            (fakes / f"{tool}.cmd").write_text(
+                f'@echo off\r\n"{sys.executable}" "{fakes / "fake_tool.py"}" "{log}" {tool} %*\r\n', encoding="utf-8")
+        else:
+            py, tool_py, log_file = (Path(p).as_posix() for p in (sys.executable, fakes / "fake_tool.py", log))
+            (fakes / tool).write_text(f'#!/bin/sh\nexec "{py}" "{tool_py}" "{log_file}" {tool} "$@"\n')
+            (fakes / tool).chmod(0o755)
+    path = [str(fakes), os.environ["PATH"]]
+    if script.endswith(".ps1"):
+        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(folder / script)]
+    else:
+        command = [_posix_shell(), str(folder / script)]
+        path.insert(1, str(Path(command[0]).parent))  # the shell's own tools (dirname), after the fakes
+    env = {k: v for k, v in os.environ.items() if k != "GMJ_SKIP_SCHEDULE"}
+    env.update(env_vars, PATH=os.pathsep.join(path))
+    done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
+    calls = [" ".join(json.loads(line)) for line in log.read_text(encoding="utf-8").splitlines()]
+    return done, calls
+
+
+@pytest.mark.parametrize("script", SETUP_SCRIPTS)
+def test_setup_installs_the_schedule_after_the_commit_guard_and_before_doctor(script, tmp_path):
+    done, calls = run_setup(script, tmp_path)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    guard = calls.index("git config --local core.hooksPath .githooks")
+    schedule = calls.index("uv run --no-sync gmj schedule install")
+    assert guard < schedule < calls.index("uv run --no-sync gmj doctor")
+    assert calls.count("uv run --no-sync gmj schedule install") == 1
+
+
+@pytest.mark.parametrize("script", SETUP_SCRIPTS)
+def test_setup_leaves_the_schedule_alone_when_told_to_skip_it(script, tmp_path):
+    done, calls = run_setup(script, tmp_path, GMJ_SKIP_SCHEDULE="1")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not any("schedule" in call for call in calls)
+    assert "uv run --no-sync gmj doctor" in calls
+    assert "GMJ_SKIP_SCHEDULE" in done.stdout
 
 
 @pytest.fixture()

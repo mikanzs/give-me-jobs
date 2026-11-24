@@ -29,7 +29,15 @@ Setup is the same on Windows, macOS and Linux, and safe to re-run at any time (t
 3. Installs the Chromium browser that Playwright drives (on Linux you may also need `uv run playwright install-deps`).
 4. Creates the local files that are missing, and never overwrites one that exists: `.env` from `.env.example`, and,
    in `profile/`, empty Application answers and the cover-letter template. It never creates a Fact bank (see below).
-5. Turns on the commit guard (`git config core.hooksPath .githooks`), then runs `gmj doctor`.
+5. Turns on the commit guard (`git config core.hooksPath .githooks`).
+6. Installs the schedule (`gmj schedule install`): weekday Runs at 09:00 and the Monday 08:30 weekly review,
+   Brasília time (`schedule.*` in Preferences), converted to this machine's clock. Windows Task Scheduler gets two
+   tasks, macOS/Linux two cron lines; re-running replaces them. Scheduled Runs use your apply mode, which starts as
+   **dry_run**. On Windows the tasks start `data/run-daily.cmd` and `data/run-weekly.cmd`, which run Python in UTF-8
+   mode, put the Claude Code found at install time on PATH (installed it later? run setup again) and log to
+   `data/logs/`. The schedule always runs the folder it was installed from: in a second checkout or a git worktree,
+   skip this step with `GMJ_SKIP_SCHEDULE=1`.
+7. Runs `gmj doctor`, which also shows whether the schedule is installed for this folder and when the next Run is.
 
 Prefix commands with `uv run`, or activate the environment once per terminal (`source .venv/bin/activate`; Windows:
 `.\.venv\Scripts\Activate.ps1`) and type `gmj …` directly. After changing dependencies in `pyproject.toml`, run

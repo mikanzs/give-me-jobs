@@ -50,8 +50,10 @@ def daily(app, cycle: dict | None = None) -> Path:
     L.append("- Best opportunities:" if best else "- Best opportunities: none yet")
     for r in best:
         L.append(f"  - {r['fit_score']} · {_link(r)} · {r['eligibility']} · stage: {r['stage']}")
-    L += ["", "## Application activity",
-          f"- Submitted (confirmed): **{len(submitted)}**" + "".join(f"\n  - {a['company']} — {a['title']} ({a['confirmation_evidence'] or ''})" for a in submitted),
+    L += ["", "## Application activity"]
+    if cycle.get("apply_mode_note"):
+        L.append(f"- Apply mode: {cycle['apply_mode_note']}. To submit, run `gmj apply <id> --mode assisted`.")
+    L += [f"- Submitted (confirmed): **{len(submitted)}**" + "".join(f"\n  - {a['company']} — {a['title']} ({a['confirmation_evidence'] or ''})" for a in submitted),
           f"- Submitted but unconfirmed: **{len(unconfirmed)}**",
           f"- Prepared, awaiting your review/submit: **{len(prepared)}**" + "".join(f"\n  - {_link(r)} → `gmj apply {r['uid'][:8]} --mode assisted`" for r in prepared[:8]),
           f"- Blocked by missing information: **{len(blocked)}** ({len(questions)} open question(s) → `gmj pending`)",

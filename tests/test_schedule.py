@@ -53,6 +53,21 @@ def test_windows_wrappers_put_the_claude_code_found_now_on_their_path(workspace,
         assert str(claude_dir) in path_line and "%PATH%" in path_line  # Claude Code's folder, then the usual PATH
 
 
+def test_cron_lines_run_python_in_utf8_mode_with_the_claude_code_found_now_on_their_path(workspace, tmp_path,
+                                                                                          monkeypatch):
+    claude_dir = fake_claude_on_path(tmp_path / "Claude Code bin", monkeypatch)
+
+    done = gmj(workspace, "schedule", "show", system="Linux")
+
+    assert done.returncode == 0, done.stderr
+    lines = json.loads(done.stdout)["lines"]
+    assert len(lines) == 2
+    for line in lines:
+        command = line.split(" -m give_me_jobs.cli ")[0]  # what the shell sets up before Python starts
+        assert "PYTHONUTF8=1" in command
+        assert f"PATH='{claude_dir}':\"$PATH\"" in command  # Claude Code's folder, then cron's own PATH
+
+
 def in_the_machine_zone(root) -> None:
     """Preferences whose schedule zone has this machine's UTC offset, so 09:00 there is 09:00 here."""
     hours, rest = divmod(int(datetime.now().astimezone().utcoffset().total_seconds()), 3600)
@@ -107,6 +122,18 @@ def test_install_says_scheduled_runs_apply_in_dry_run(workspace, system):
     assert done.returncode == 0, done.stderr
     assert "Apply mode for scheduled Runs: dry_run" in done.stdout
     assert "--mode" not in gmj(workspace, "schedule", "show", system=system).stdout  # Preferences decide, not the task
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_with_assisted_preferences_scheduled_runs_still_apply_in_dry_run(workspace, system):
+    (workspace / "config" / "settings.local.yaml").write_text("apply:\n  mode: assisted\n", encoding="utf-8")
+
+    done = gmj(workspace, "schedule", "install", system=system)
+
+    assert done.returncode == 0, done.stderr
+    assert "Apply mode for scheduled Runs: dry_run" in done.stdout and "assisted" in done.stdout
+    shown = gmj(workspace, "schedule", "show", system=system).stdout
+    assert "run-daily --scheduled" in shown  # the weekday Run knows nobody is at the screen
 
 
 def doctor_schedule_line(root, system: str | None = None) -> str:

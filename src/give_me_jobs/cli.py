@@ -345,10 +345,14 @@ def export_cmd():
 
 @app.command("run-daily")
 def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON list of jobs"),
-              mode: Optional[str] = typer.Option(None, help="Override apply.mode")):
-    """The whole cycle: discover → evaluate → prepare → apply → monitor → export → report."""
+              mode: Optional[str] = typer.Option(None, help="Override apply.mode"),
+              scheduled: bool = typer.Option(False, "--scheduled",
+                                             help="Started by the schedule: nobody is at the screen, so assisted "
+                                                  "mode works as dry run")):
+    """One Run: discover → evaluate → prepare → apply → monitor → export → report."""
     from . import reports
     from .export import export
+    from .scheduler import scheduled_apply_mode
     from .sources import discover as disc, load_fixture
     a = _app()
     cycle = {}
@@ -360,6 +364,8 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
         typer.echo(f"report: {reports.daily(a, cycle)}")
         return
     mode = mode or a.s.get("apply.mode", "dry_run")
+    if scheduled:
+        mode, cycle["apply_mode_note"] = scheduled_apply_mode(mode)
     results = []
     for j in a.apply_queue(mode):
         if mode == "auto" and a.tracker.applications_today() >= int(a.s.get("apply.max_per_day", 5)):
@@ -425,7 +431,7 @@ def daemon():
     """Run the schedule in the foreground (Docker / always-on machine)."""
     from . import scheduler
     s = load_settings()
-    scheduler.daemon(s, lambda: run_daily(None, None), run_weekly)
+    scheduler.daemon(s, lambda: run_daily(None, None, scheduled=True), run_weekly)
 
 
 # ---------------------------------------------------------------- interviews

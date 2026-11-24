@@ -40,8 +40,10 @@ class SystemModel:
         return {"key": self.key, "name": (self.own or {}).get("name"), "model": self.model,
                 "feature": about.get("feature"), "scores": about.get("scores", "unknown"),
                 "how": about.get("how", "unknown"), "scoring": about.get("scoring"), "reads": inputs.get("reads"),
-                "form_answers": inputs.get("form_answers"), "native_label": None if rough else native_label(self.applies, ats),
-                "file_limits": self.limits.to_dict(), "tips": list((self.own or {}).get("tips") or self.applies.get("tips") or []),
+                "form_answers": inputs.get("form_answers"),
+                "native_label": None if rough else native_label(self.applies, ats),
+                "file_limits": self.limits.to_dict(),
+                "tips": list((self.own or {}).get("tips") or self.applies.get("tips") or []),
                 "verification": (self.applies.get("verification") or {}).get("status", "general_rules"),
                 "unverified": list((about.get("verification") or {}).get("unverified") or []),
                 "citations": list(dict.fromkeys(m["citation"] for m in (self.own, self.applies)

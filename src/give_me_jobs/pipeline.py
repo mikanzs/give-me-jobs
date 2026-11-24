@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match, freshness
+from . import ats_match, freshness, wording
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -115,7 +115,7 @@ class App:
             else:
                 stage = "review"
                 if el.status != "ELIGIBLE":
-                    notes.append(f"eligibility {el.status}: verify Brazil hiring before applying")
+                    notes.append(f"{wording.eligibility(el.status)}: verify Brazil hiring before applying")
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
             if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got

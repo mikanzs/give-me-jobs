@@ -28,7 +28,7 @@ class Assessment:
         self.s, self.tracker, self.profile, self.tax = settings, tracker, profile, tax
         self.models = ats_models.Models(settings.ats_models)
         self.inputs = inputs  # the inputs' fingerprints now (see freshness.py)
-        self._parsed: dict = {}  # each CV file as parsed, per (file, version)
+        self._parsed: dict = {}  # each CV file as parsed, and the master CV's content, per (file, version)
 
     # ------------------------------------------------------------ the ATS match of the master CV
     def match(self, llm, j) -> dict | None:
@@ -59,7 +59,10 @@ class Assessment:
         path = self.s.path("master_cv")
         if not path.exists():
             return tailor.master(self.profile, None), [NO_MASTER_CV.format(name=path.name)]
-        return tailor.master(self.profile, self._parsed_doc(path).text), []
+        key = ("master", *self._version(path))
+        if key not in self._parsed:
+            self._parsed[key] = tailor.master(self.profile, self._parsed_doc(path).text)
+        return self._parsed[key], []
 
     def with_checks(self, j, ats: dict, el: eligibility.Eligibility | None = None) -> dict:
         """What the employer's system adds to a Job's ATS match, through its ATS model: the separate checks (the CV
@@ -91,9 +94,13 @@ class Assessment:
                                                 years),
                 "readability": checks.readability(cv, self.parsing(cv), limits)}
 
+    @staticmethod
+    def _version(cv: Path) -> tuple:
+        return str(cv), cv.stat().st_mtime_ns, cv.stat().st_size
+
     def _parsed_doc(self, cv: Path):
         """A CV file as parsed, read once per version of the file."""
-        key = (str(cv), cv.stat().st_mtime_ns, cv.stat().st_size)
+        key = self._version(cv)
         if key not in self._parsed:
             self._parsed[key] = parse_cv(cv)
         return self._parsed[key]

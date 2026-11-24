@@ -21,7 +21,8 @@ An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   proof (the Fact bank references proving the skill) and surface (true when the Fact bank proves what the CV doesn't
   show: a Tailored CV could surface it truthfully).
   checks: the Knockout, title & seniority and CV readability checks, kept apart from the percent (see checks.py).
-  inputs: fingerprints of the Fact bank and the Application answers it was worked out from (see freshness.py).
+  inputs: fingerprints of the Fact bank, the master CV file and the Application answers it was worked out from (see
+  freshness.py).
   tailoring (once the CV has been assessed for the Job): decision (READY | LIGHT_OPTIMIZATION | CUSTOM_CV |
   MANUAL_REVIEW, stored codes the Candidate reads only in plain words), reasons (plain words), surface (the
   Must-haves the Fact bank proves but the master CV doesn't name), before (the master CV's percent), after (the
@@ -70,11 +71,12 @@ def is_rough(ats: dict) -> bool:
 def real_gaps(ats: dict | None) -> list[dict]:
     """The Must-haves an AI estimate rates not met on the CV that the Fact bank can't prove either: real gaps, not
     something tailoring could surface. A rough estimate's Must-haves are only keywords of the posting's requirements
-    section, so it has no real gaps."""
+    section, so it has no real gaps. (A match stored before the Fact bank's proof was recorded has none either, until
+    it is worked out again.)"""
     if not ats or is_rough(ats):
         return []
     return [r for r in ats["requirements"] if r["kind"] == "must_have" and r["rating"] == "not_met"
-            and not r.get("proof")]
+            and "proof" in r and not r["proof"]]
 
 
 def posting_hash(text: str) -> str:

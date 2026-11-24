@@ -70,6 +70,20 @@ def test_a_must_have_the_fact_bank_cant_prove_needs_your_review_even_with_a_high
                                        'B)."). Decide whether to apply anyway.')
 
 
+def test_a_match_stored_before_the_fact_banks_proof_was_kept_names_no_must_have_as_unprovable(app, sample_jobs):
+    app.ingest(sample_jobs)
+    uid = evaluated(app, "Acme AI", STARTUP_REQUIRED, met(4, 1) + ratings(("Startup", "not_met")))
+    stored = ats_of(app.tracker.job(uid))
+    for r in stored["requirements"]:  # as a tracker from before this change holds it, until it is rescored
+        del r["proof"], r["surface"]
+    app.tracker.update_job(uid, ats_explanation=stored)
+    app.tracker.commit()
+
+    app.assess_cv(uid)
+
+    assert ats_of(app.tracker.job(uid))["tailoring"]["decision"] == "READY"
+
+
 def test_a_failed_knockout_needs_your_review(app, sample_jobs):
     acme = next(j for j in sample_jobs if j.company == "Acme AI")
     acme.description += "\n- Fluent Spanish is required."  # the example candidate answered Intermediate

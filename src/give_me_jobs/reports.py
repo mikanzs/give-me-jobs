@@ -28,9 +28,9 @@ APPLICATION_WORDS = {"Submitted": "Submitted", "Pending": "Unconfirmed", "Failed
 def _where(tracker, r) -> str:
     """Where a Job stands, in the glossary's words: its stage, or its Application's status once it has one."""
     if r["stage"] == "applied":
-        app = next(iter(tracker.applications("a.job_uid=?", (r["uid"],))), None)
-        if app is not None and app["submission_status"] in APPLICATION_WORDS:
-            return APPLICATION_WORDS[app["submission_status"]]
+        application = next(iter(tracker.applications("a.job_uid=?", (r["uid"],))), None)
+        if application is not None and application["submission_status"] in APPLICATION_WORDS:
+            return APPLICATION_WORDS[application["submission_status"]]
     return wording.stage(r["stage"])
 
 

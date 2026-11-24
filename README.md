@@ -89,7 +89,7 @@ LinkedIn Easy Apply, Workday, iCIMS, Gupy and Wellfound need your account → th
 
 ## Layout
 ```
-config/    settings.yaml (shared defaults) · settings.local.yaml (your Preferences) · companies.yaml (boards to watch) · keywords.yaml (ATS taxonomy)
+config/    settings.yaml (shared defaults) · settings.local.yaml (your Preferences) · companies.yaml (boards to watch) · keywords.yaml (ATS taxonomy) · ats_models.yaml (what each hiring system is known to do, from docs/research)
 profile/   master_cv.pdf · master_profile.yaml (fact bank) · application_answers.yaml · stories.yaml (STAR) · OPEN_QUESTIONS.md
 profile.example/   the same files for the fictional example candidate (docs and tests)
 src/give_me_jobs/

@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match, checks as ats_checks, freshness
+from . import ats_match, ats_models, checks as ats_checks, freshness
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -39,6 +39,7 @@ class App:
         self.tax = Taxonomy(settings.keywords)
         self.profile = Profile(settings.profile, self.tax)
         self.fit_prefs = fit_preferences(settings)
+        self.ats_models = ats_models.Models(settings.ats_models)
         self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
         self.approved_path = settings.data_dir / "approved_answers.json"
         self._parsed: dict = {}  # CV parsing checks per (file, version), for the readability check
@@ -124,8 +125,7 @@ class App:
                 stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
             ats = self.ats_match(j) if past_prefilter and el.status != "INELIGIBLE" else None
             if ats:
-                ats["checks"] = self.checks(j, el)
-                ats["inputs"] = freshness.recorded(self.inputs, freshness.ATS_INPUTS)
+                self._shape(j, ats, el)
             self.tracker.update_job(uid, stage=stage, role_tier=tier, eligibility=el.status, eligibility_evidence=el.summary,
                                     fit_score=fit.total, fit_breakdown=fit.parts, fit_method=fit.method,
                                     fit_explanation={**build_fit(fit, apply_t, review_t),
@@ -183,8 +183,7 @@ class App:
                 self.evaluate([j["uid"]], force=True, age_filter=False)
                 out["rescored"].append(j["uid"])
             elif changed:
-                match = ats_match.ats_of(j)
-                match.update(checks=self.checks(j), inputs=freshness.recorded(self.inputs, freshness.ATS_INPUTS))
+                match = self._shape(j, ats_match.ats_of(j))  # the checks, and the system's label that reads them
                 self.tracker.update_job(j["uid"], ats_explanation=match)
                 out["rechecked"].append(j["uid"])
         self.tracker.commit()
@@ -211,10 +210,22 @@ class App:
             return ats_match.rough(j["description"], self.profile, self.tax,
                                    [f"The AI couldn't read the posting's requirements ({type(e).__name__})."])
 
+    def _shape(self, j, ats: dict, el: eligibility.Eligibility | None = None) -> dict:
+        """What the employer's system adds to a Job's ATS match, through its ATS model: the separate checks (the CV
+        read against the system's file limits), then the system's own label, tips and verification status; and the
+        inputs the match is now worked out from. Every path that works the checks out (again) goes through here."""
+        model = self.ats_models.for_system(j["ats"])
+        ats["checks"] = self.checks(j, el, model.limits)
+        ats["system"] = model.explain(ats)
+        ats["inputs"] = freshness.recorded(self.inputs, freshness.ATS_INPUTS)
+        return ats
+
     def checks(self, j, el: eligibility.Eligibility | None = None,
-               limits: ats_checks.FileLimits = ats_checks.GENERAL_LIMITS) -> dict:
+               limits: ats_checks.FileLimits | None = None) -> dict:
         """The separate checks shown next to a Job's ATS match (see checks.py); they never change its percent.
-        `el` is the Job's Eligibility (default: as stored with it); `limits` the employer system's CV file limits."""
+        `el` is the Job's Eligibility (default: as stored with it); `limits` the CV file limits (default: those of
+        the ATS model for the Job's system)."""
+        limits = limits or self.ats_models.for_system(j["ats"]).limits
         if el is None:
             status = j["eligibility"] or "UNCLEAR"
             evidence = (j["eligibility_evidence"] or "").removeprefix(f"{status}: ")
@@ -248,12 +259,12 @@ class App:
         if match is None:
             match = self.ats_match(j)
             if match:
-                match["checks"] = self.checks(j)  # with the Eligibility stored with the Job
-                match["inputs"] = freshness.recorded(self.inputs, freshness.ATS_INPUTS)
+                self._shape(j, match)  # with the Eligibility stored with the Job
             self.tracker.update_job(j["uid"], ats_explanation=match)
         unmet = json.loads(j["fit_reasons"] or "{}").get("unmet_mandatory", []) if j["fit_reasons"] else []
         a = cv_ats.assess(cv_path or self.s.path("master_cv"), j["description"], j["title"], j["ats"], self.profile,
-                          self.tax, unmet_mandatory=unmet, cv_language=self.s.get("cv.language", "en"), match=match)
+                          self.tax, unmet_mandatory=unmet, cv_language=self.s.get("cv.language", "en"), match=match,
+                          limits=self.ats_models.for_system(j["ats"]).limits)
         if cv_path is None:
             if match is not None:
                 match["tailoring"] = {"decision": a.decision, "reasons": a.reasons, "surface": a.surface,

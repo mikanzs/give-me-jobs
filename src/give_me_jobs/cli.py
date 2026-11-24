@@ -263,10 +263,13 @@ def cv_check(uid: Optional[str] = typer.Argument(None, help="Job id; omit for th
     r = a.assess_cv(j["uid"], cv_path=cv)  # the master CV's decision is stored with the Job
     match = ats_of(a.tracker.job(j["uid"]))
     typer.echo(f"Decision: {ats.decision_words(r.decision)}\n  " + "\n  ".join(r.reasons))
+    from .ats_models import headline as system_headline
     from .checks import limits_text, readability
-    read = readability(cv or a.s.path("master_cv"), r.parsing)  # the check the decision reads
+    model = a.ats_models.for_system(j["ats"])
+    read = readability(cv or a.s.path("master_cv"), r.parsing, model.limits)  # the check the decision reads
     typer.echo(f"\n1) CV readability: {read['summary']} ({read['file']}; {limits_text(read['limits'])})")
-    typer.echo(f"   {r.ats}: {r.ats_note}")
+    if match and match.get("system"):
+        typer.echo(f"   Employer's system: {system_headline(match['system'], match['method'])}")
     for c in read["items"]:
         typer.echo(f"   {c['status'].upper():<4} {c['label']}: {c['detail']}")
     typer.echo(f"2) ATS match: {headline(match)}" if match else

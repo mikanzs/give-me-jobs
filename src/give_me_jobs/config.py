@@ -103,6 +103,11 @@ class Settings:
         return _load_yaml(self.path("keywords"))
 
     @cached_property
+    def ats_models(self) -> dict:
+        """The ATS models (shared defaults): how each applicant tracking system reads and ranks candidates."""
+        return _load_yaml(self.root / (self.get("paths.ats_models") or "config/ats_models.yaml"))
+
+    @cached_property
     def companies(self) -> list[dict]:
         return (_load_yaml(self.path("companies")) or {}).get("companies", []) or []
 

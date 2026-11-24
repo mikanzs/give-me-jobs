@@ -33,15 +33,6 @@ HEADINGS = {
     "education": ["education", "formacao", "educacao", "academic background"],
     "skills": ["skills", "core skills", "competencies", "habilidades", "competencias"],
 }
-ATS_NOTES = {
-    "greenhouse": "PDF/DOCX accepted; resume text is parsed into the candidate profile, keep standard headings.",
-    "lever": "PDF/DOCX accepted; Lever parses contact + experience; links in the form beat links in the PDF.",
-    "ashby": "PDF/DOCX accepted; AI-assisted parsing, single column recommended.",
-    "workday": "PDF/DOCX accepted; parser auto-fills experience — review every parsed field; avoid headers/footers.",
-    "smartrecruiters": "PDF/DOCX accepted; parsed into profile fields.",
-    "icims": "DOCX parses most reliably; PDF accepted.",
-    "gupy": "PDF accepted; Brazilian roles often expect a Portuguese CV.",
-}
 MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)[a-z]*\.?"
 
 
@@ -64,7 +55,7 @@ class CVAssessment:
     summary_alignment: float
     qualification: list[Check]
     ats: str
-    ats_note: str
+    ats_note: str                # the CV file limits it was read against: the employer system's, or general rules
     jd_language: str
     keyword_weights: dict = field(default_factory=dict)
     ats_match: int | None = None  # the ATS match percent the decision followed (None: no requirement to match)
@@ -197,7 +188,7 @@ def assess(cv_path: Path, jd: str, title: str, ats: str, profile: Profile, tax: 
         reasons.append(f"Not in your Fact bank, so never added: {', '.join(gaps[:8])}.")
     return CVAssessment(decision=decision, reasons=reasons, parsing=checks, coverage=coverage, covered=covered,
                         addable=addable, gaps=gaps, summary_alignment=summary_alignment, qualification=qual,
-                        ats=ats or "unknown", ats_note=ATS_NOTES.get(ats, "PDF and DOCX are the safest formats."),
+                        ats=ats or "unknown", ats_note=readability.limits_text(readability.shown(limits)),
                         jd_language=jd_lang, keyword_weights={k: v["weight"] for k, v in kw.items()},
                         ats_match=percent, surface=surface)
 

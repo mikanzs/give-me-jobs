@@ -34,3 +34,4 @@ It also activates the commit guard and ends with `gmj doctor`. Re-running it is 
 - `setup.sh` is now committed as executable (100755).
 - The uv-install branch (uv missing, official standalone installer) was reviewed but not run, since uv is already on
   this machine.
+- 2026-11-24 (code review): setup step 4 ("Configure git: identity and hook path") is read as "set the hook path; check for a repo-local identity and, if missing, print how to set a GitHub no-reply one" — setup never hard-codes an identity because it is personal. Implemented in ticket/foundation-review.

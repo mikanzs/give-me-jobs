@@ -70,3 +70,7 @@ orchestrator's decisions. One implementer applies every fix marked **fix** in a 
 
 - **Standards:** 9 findings. The worst is the provider-name checks spread through the AI wrapper.
 - **Spec:** 12 findings. The worst is jobs being scored with no Fact bank, made worse by the unattended schedule.
+
+## Resolution
+
+All items marked **Fix** were applied on `ticket/foundation-review` (8 commits) and merged into `spec/foundation` as ebc161d. Suite: 182 passed, 0 failed, 0 skipped. Note: schedules installed before this merge use the old wrapper commands until setup (or `gmj schedule install`) is re-run.

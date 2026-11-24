@@ -1,36 +1,10 @@
 """The three separate checks next to the ATS match: the Knockout check, title & seniority, and CV readability. Each is
 shown on its own and never averaged into the percent. The AI, when one is used, is faked."""
-import hashlib
-from datetime import date
-
-import yaml
-
 from give_me_jobs.ats_match import ats_of
 from give_me_jobs.config import load_settings
-from give_me_jobs.models import Job
 from give_me_jobs.pipeline import App
-
-PAYMENTS_PM = """We are building the payments infrastructure for Latin America.
-Responsibilities
-- Own the roadmap for our settlement and payouts platform (APIs, webhooks).
-- Lead discovery with B2B customers and prioritize the backlog with engineering.
-- Define KPIs and drive go-to-market with sales.
-Requirements
-- 4+ years as a Product Manager in fintech, payments or financial infrastructure.
-- Experience with regulated products and compliance (Central Bank).
-- Comfortable with SQL and data-driven decisions.
-- Fluent English and Portuguese."""
-
-
-def _posting(app, description, title="Product Manager, Payments", location="Curitiba, Brazil", workplace="remote"):
-    """Track and evaluate one remote Job hiring in Brazil; return its stored ATS match."""
-    job = Job(source="greenhouse", external_id=hashlib.sha1(f"{title}\n{description}".encode()).hexdigest()[:12],
-              company="Ipê Pagamentos",
-              title=title, url="https://boards.example.com/ipe/1", description=description, location=location,
-              workplace=workplace, published_at=date.today().isoformat())
-    app.ingest([job])
-    app.evaluate([job.uid])
-    return ats_of(app.tracker.job(job.uid))
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, PAYMENTS_PM, answering, ats_ai, cv_at, gmj_in_process,
+                     met, oversized_cv, posted, report_entry)
 
 
 def _item(knockout, kind):
@@ -38,7 +12,7 @@ def _item(knockout, kind):
 
 
 def test_a_knockout_whose_application_answer_is_unknown_is_unknown_and_points_to_that_answer(app):
-    ats = _posting(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
+    ats = posted(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
 
     knockout = ats["checks"]["knockout"]
     assert knockout["status"] == "unknown"
@@ -48,23 +22,14 @@ def test_a_knockout_whose_application_answer_is_unknown_is_unknown_and_points_to
     assert item["quote"] == "You must be authorized to work in Brazil."
 
 
-def _answering(workspace, **work_eligibility) -> App:
-    """The agent, with these work-eligibility answers given in the example candidate's Application answers."""
-    path = workspace / "profile" / "application_answers.yaml"
-    answers = yaml.safe_load(path.read_text(encoding="utf-8"))
-    answers["work_eligibility"].update(work_eligibility)
-    path.write_text(yaml.safe_dump(answers, allow_unicode=True), encoding="utf-8")
-    return App(load_settings(workspace))
-
-
 CONDITIONAL_FAILURE = "likely auto-rejected if this employer set that question"
 
 
 def test_an_answer_contradicting_a_knockout_fails_it_as_a_likely_auto_rejection_if_the_employer_set_the_question(
         workspace):
-    app = _answering(workspace, authorized_to_work_in_brazil=False)
+    app = answering(workspace, authorized_to_work_in_brazil=False)
 
-    ats = _posting(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
+    ats = posted(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
 
     knockout = ats["checks"]["knockout"]
     item = _item(knockout, "work_authorization")
@@ -74,9 +39,9 @@ def test_an_answer_contradicting_a_knockout_fails_it_as_a_likely_auto_rejection_
 
 
 def test_an_answer_meeting_a_knockout_passes_it(workspace):
-    app = _answering(workspace, authorized_to_work_in_brazil=True)
+    app = answering(workspace, authorized_to_work_in_brazil=True)
 
-    ats = _posting(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
+    ats = posted(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
 
     item = _item(ats["checks"]["knockout"], "work_authorization")
     assert (item["status"], item["answer"]) == ("pass", "Yes")
@@ -117,7 +82,7 @@ def test_a_required_language_is_resolved_from_the_language_level_answers_and_a_p
 
 
 def test_a_language_answered_below_the_level_the_posting_requires_fails_and_one_of_two_alternatives_is_enough(app):
-    ats = _posting(app, PAYMENTS_PM + "\n- Fluent Spanish is required.\n- Portuguese or Spanish is mandatory.")
+    ats = posted(app, PAYMENTS_PM + "\n- Fluent Spanish is required.\n- Portuguese or Spanish is mandatory.")
 
     assert _languages(ats["checks"]["knockout"]) == [
         ("Fluent English and Portuguese.", "pass", "identity.english_level", "Fluent"),
@@ -128,7 +93,7 @@ def test_a_language_answered_below_the_level_the_posting_requires_fails_and_one_
 
 
 def test_words_that_only_look_like_knockouts_are_not_knockouts(app):
-    ats = _posting(app, PAYMENTS_PM + "\n- Experience with hybrid cloud infrastructure is required."
+    ats = posted(app, PAYMENTS_PM + "\n- Experience with hybrid cloud infrastructure is required."
                                       "\n- Experience with license management is required."
                                       "\n- Strong SQL skills and a valid PMP certification are required."
                                       "\n- Built native apps with alternative payment methods; Spanish required.")
@@ -144,7 +109,7 @@ def test_words_that_only_look_like_knockouts_are_not_knockouts(app):
 def test_minimum_years_are_compared_with_the_years_the_agent_answers_on_forms(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    asks_twelve = _posting(app, PAYMENTS_PM.replace("4+ years as a Product Manager", "12+ years as a Product Manager"))
+    asks_twelve = posted(app, PAYMENTS_PM.replace("4+ years as a Product Manager", "12+ years as a Product Manager"))
 
     five = _item(_sample(app, "Acme AI")["checks"]["knockout"], "minimum_years")
     twelve = _item(asks_twelve["checks"]["knockout"], "minimum_years")
@@ -160,7 +125,7 @@ def test_minimum_years_are_compared_with_the_years_the_agent_answers_on_forms(ap
 def test_a_time_zone_overlap_passes_from_your_time_zone_or_else_needs_your_hours_overlap_answer(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    pacific = _posting(app, PAYMENTS_PM + "\n- You will work Pacific time hours, with at least 4 hours of overlap.")
+    pacific = posted(app, PAYMENTS_PM + "\n- You will work Pacific time hours, with at least 4 hours of overlap.")
 
     utc_range = _item(_sample(app, "TimeZoneCo")["checks"]["knockout"], "timezone")  # "Team overlaps UTC-3 to UTC-5."
     pt = _item(pacific["checks"]["knockout"], "timezone")
@@ -172,22 +137,19 @@ def test_a_time_zone_overlap_passes_from_your_time_zone_or_else_needs_your_hours
 
 
 def test_a_time_zone_answer_may_name_the_zone_instead_of_its_utc_offset(workspace):
-    path = workspace / "profile" / "application_answers.yaml"
-    answers = yaml.safe_load(path.read_text(encoding="utf-8"))
-    answers["identity"]["timezone"] = "BRT"
-    path.write_text(yaml.safe_dump(answers, allow_unicode=True), encoding="utf-8")
+    app = answering(workspace, "identity", timezone="BRT")
 
-    ats = _posting(App(load_settings(workspace)), PAYMENTS_PM + "\n- Our team works between UTC-5 and UTC-3.")
+    ats = posted(app, PAYMENTS_PM + "\n- Our team works between UTC-5 and UTC-3.")
 
     assert _item(ats["checks"]["knockout"], "timezone")["status"] == "pass"
 
 
 def test_on_site_work_or_relocation_is_resolved_from_your_relocation_answer(workspace):
     on_site = PAYMENTS_PM + "\n- Quarterly on-site visits to our Lisbon office are required."
-    unanswered = _item(_posting(App(load_settings(workspace)), on_site)["checks"]["knockout"], "on_site_or_relocation")
-    app = _answering(workspace, willing_to_relocate=False)
+    unanswered = _item(posted(App(load_settings(workspace)), on_site)["checks"]["knockout"], "on_site_or_relocation")
+    app = answering(workspace, willing_to_relocate=False)
 
-    declined = _item(_posting(app, on_site, title="Senior Product Manager")["checks"]["knockout"],
+    declined = _item(posted(app, on_site, title="Senior Product Manager")["checks"]["knockout"],
                      "on_site_or_relocation")
 
     assert (unanswered["status"], unanswered["answer_key"]) == ("unknown", "work_eligibility.willing_to_relocate")
@@ -196,13 +158,9 @@ def test_on_site_work_or_relocation_is_resolved_from_your_relocation_answer(work
 
 
 def test_a_required_licence_or_certification_counts_only_from_the_application_answers(workspace):
-    path = workspace / "profile" / "application_answers.yaml"
-    answers = yaml.safe_load(path.read_text(encoding="utf-8"))
-    answers["licences_and_certifications"] = {"PMP": False}
-    path.write_text(yaml.safe_dump(answers, allow_unicode=True), encoding="utf-8")
-    app = App(load_settings(workspace))
+    app = answering(workspace, "licences_and_certifications", PMP=False)
 
-    ats = _posting(app, PAYMENTS_PM + "\n- A valid PMP certification is required.\n"
+    ats = posted(app, PAYMENTS_PM + "\n- A valid PMP certification is required.\n"
                                       "- Certified Scrum Product Owner (CSPO) certification is mandatory.")
 
     pmp, cspo = [i for i in ats["checks"]["knockout"]["items"] if i["kind"] == "licence_or_certification"]
@@ -213,11 +171,11 @@ def test_a_required_licence_or_certification_counts_only_from_the_application_an
 
 def test_a_posting_that_wont_sponsor_a_visa_is_resolved_from_your_sponsorship_answer(workspace):
     no_sponsorship = PAYMENTS_PM + "\n- We are unable to sponsor visas for this role."
-    unanswered = _item(_posting(App(load_settings(workspace)), no_sponsorship)["checks"]["knockout"],
+    unanswered = _item(posted(App(load_settings(workspace)), no_sponsorship)["checks"]["knockout"],
                        "work_authorization")
-    app = _answering(workspace, requires_sponsorship_for_brazil=True)
+    app = answering(workspace, requires_sponsorship_for_brazil=True)
 
-    needs_one = _item(_posting(app, no_sponsorship, title="Senior Product Manager")["checks"]["knockout"],
+    needs_one = _item(posted(app, no_sponsorship, title="Senior Product Manager")["checks"]["knockout"],
                       "work_authorization")
 
     assert (unanswered["status"], unanswered["answer_key"]) == (
@@ -244,7 +202,7 @@ def test_title_and_seniority_compare_the_postings_level_with_your_cv_title_as_wr
 
 def test_a_title_a_level_up_or_a_few_years_short_is_a_stretch_and_further_is_a_mismatch(app):
     years = app.profile.years_pm
-    shown = {title: _posting(app, PAYMENTS_PM.replace("4+ years", f"{need}+ years"), title=title)["checks"]["title"]
+    shown = {title: posted(app, PAYMENTS_PM.replace("4+ years", f"{need}+ years"), title=title)["checks"]["title"]
              for title, need in [("Staff Product Manager", 4), ("Head of Product", 4),
                                  ("Associate Product Manager", 2), ("Senior Product Manager, Payouts", years + 2),
                                  ("Senior Product Manager, Settlement", years + 4)]}
@@ -263,7 +221,7 @@ def _statuses(readability):
 
 
 def test_a_clean_pdf_cv_under_the_size_limit_has_a_low_risk_of_not_being_scored(app):
-    readability = _posting(app, PAYMENTS_PM)["checks"]["readability"]
+    readability = posted(app, PAYMENTS_PM)["checks"]["readability"]
 
     assert (readability["status"], readability["file"]) == ("low", "master_cv.pdf")
     assert readability["summary"] == "low risk of not being scored"
@@ -274,21 +232,14 @@ def test_a_clean_pdf_cv_under_the_size_limit_has_a_low_risk_of_not_being_scored(
     assert set(statuses.values()) == {"pass"}
 
 
-def _cv_at(workspace, name: str) -> App:
-    """The agent, with its master CV at profile/<name>."""
-    (workspace / "config" / "settings.local.yaml").write_text(f"paths:\n  master_cv: profile/{name}\n",
-                                                              encoding="utf-8")
-    return App(load_settings(workspace))
-
-
 def test_a_cv_in_a_format_the_system_may_not_read_or_over_the_size_limit_has_a_high_risk_of_not_being_scored(
         workspace):
     pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
     (workspace / "profile" / "cv.txt").write_text("Senior Product Manager\n", encoding="utf-8")
     (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
 
-    as_text = _posting(_cv_at(workspace, "cv.txt"), PAYMENTS_PM)["checks"]["readability"]
-    too_big = _posting(_cv_at(workspace, "big_cv.pdf"), PAYMENTS_PM, title="Senior Product Manager")["checks"][
+    as_text = posted(cv_at(workspace, "cv.txt"), PAYMENTS_PM)["checks"]["readability"]
+    too_big = posted(cv_at(workspace, "big_cv.pdf"), PAYMENTS_PM, title="Senior Product Manager")["checks"][
         "readability"]
 
     assert (as_text["status"], _statuses(as_text)["file_format"]) == ("high", "fail")
@@ -307,7 +258,7 @@ def test_layout_warnings_give_some_risk_of_not_being_scored(workspace):
     cv.add_table(rows=2, cols=2).cell(0, 0).text = "Skills"
     cv.save(str(workspace / "profile" / "cv.docx"))
 
-    readability = _posting(_cv_at(workspace, "cv.docx"), PAYMENTS_PM)["checks"]["readability"]
+    readability = posted(cv_at(workspace, "cv.docx"), PAYMENTS_PM)["checks"]["readability"]
 
     assert readability["status"] == "some"
     assert readability["summary"].startswith("some risk of not being scored")
@@ -316,7 +267,7 @@ def test_layout_warnings_give_some_risk_of_not_being_scored(workspace):
 
 def test_a_systems_own_file_limits_can_be_applied_from_outside(app):
     from give_me_jobs.checks import FileLimits
-    _posting(app, PAYMENTS_PM)
+    posted(app, PAYMENTS_PM)
     job = next(iter(app.tracker.jobs(where="company=?", params=("Ipê Pagamentos",))))
 
     readability = app.checks(job, limits=FileLimits(formats=("docx",), max_mb=0.05, source="DOCX-only system"))[
@@ -327,13 +278,11 @@ def test_a_systems_own_file_limits_can_be_applied_from_outside(app):
 
 
 def test_the_tailoring_decision_reads_readability_from_this_check_file_size_included(workspace, sample_jobs):
-    from test_ats_match import ACME_REQUIREMENTS, FakeAI, _met
-    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
-    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
-    app = _cv_at(workspace, "big_cv.pdf")  # parses as cleanly as the master CV, but is over 2.5 MB
+    oversized_cv(workspace)
+    app = cv_at(workspace, "big_cv.pdf")  # parses as cleanly as the master CV, but is over 2.5 MB
     app.ingest(sample_jobs)
     acme = next(iter(app.tracker.jobs(where="company=?", params=("Acme AI",))))
-    app.llm = FakeAI(ACME_REQUIREMENTS, _met(4, 2))  # 91%: high enough to use the CV as it is, if it reads cleanly
+    app.llm = ats_ai(ACME_REQUIREMENTS, met(4, 2))  # 91%: high enough to use the CV as it is, if it reads cleanly
     app.evaluate([acme["uid"]], force=True)
 
     app.assess_cv(acme["uid"])
@@ -344,9 +293,7 @@ def test_the_tailoring_decision_reads_readability_from_this_check_file_size_incl
 
 
 def test_cv_check_shows_the_readability_check_the_decision_reads(workspace, sample_jobs):
-    from helpers import gmj_in_process
-    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
-    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
+    oversized_cv(workspace)
     app = App(load_settings(workspace))
     app.ingest(sample_jobs)
     app.evaluate()
@@ -382,13 +329,12 @@ def test_an_ats_match_first_worked_out_when_the_cv_is_assessed_also_gets_its_che
 
 
 def test_no_check_changes_the_ats_match_percent(workspace, sample_jobs):
-    from test_ats_match import ACME_RATINGS, ACME_REQUIREMENTS, FakeAI
     (workspace / "profile" / "cv.txt").write_text("Senior Product Manager\n", encoding="utf-8")
-    app = _cv_at(workspace, "cv.txt")  # a CV no system may read
+    app = cv_at(workspace, "cv.txt")  # a CV no system may read
     acme = next(j for j in sample_jobs if j.company == "Acme AI")
     acme.description += "\n- Fluent Spanish is required."  # a knockout the example candidate's answer fails
     app.ingest([acme])
-    app.llm = FakeAI(ACME_REQUIREMENTS, ACME_RATINGS)
+    app.llm = ats_ai(ACME_REQUIREMENTS, ACME_RATINGS)
     app.evaluate([acme.uid])
 
     ats = ats_of(app.tracker.job(acme.uid))
@@ -410,8 +356,7 @@ def _checks_section(shown: str) -> list[str]:
 
 
 def test_show_presents_the_three_checks_apart_from_the_percent_in_plain_words(app):
-    from helpers import gmj_in_process
-    _posting(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
+    posted(app, PAYMENTS_PM + "\n- You must be authorized to work in Brazil.")
     job = next(iter(app.tracker.jobs(where="company=?", params=("Ipê Pagamentos",))))
 
     shown = gmj_in_process("show", job["uid"][:8])
@@ -440,10 +385,9 @@ def test_show_presents_the_three_checks_apart_from_the_percent_in_plain_words(ap
 
 
 def test_show_lists_each_readability_problem_with_what_passed_counted(workspace):
-    from helpers import gmj_in_process
     (workspace / "profile" / "cv.txt").write_text("Senior Product Manager\n", encoding="utf-8")
-    app = _cv_at(workspace, "cv.txt")
-    _posting(app, PAYMENTS_PM)
+    app = cv_at(workspace, "cv.txt")
+    posted(app, PAYMENTS_PM)
     job = next(iter(app.tracker.jobs(where="company=?", params=("Ipê Pagamentos",))))
 
     readability = _checks_section(gmj_in_process("show", job["uid"][:8]).output)[-4:]
@@ -458,13 +402,12 @@ def test_show_lists_each_readability_problem_with_what_passed_counted(workspace)
 
 def test_the_daily_report_gives_each_best_job_its_three_checks_on_one_line(app, sample_jobs):
     from give_me_jobs import reports
-    from test_ats_match import _report_entry
     app.ingest(sample_jobs)
     app.evaluate()
 
     report = reports.daily(app).read_text(encoding="utf-8")
 
     assert "    - Checks: knockout pass · title & seniority aligned · CV readability: low risk of not being scored" \
-           in _report_entry(report, "Acme AI")
+           in report_entry(report, "Acme AI")
     assert "    - Checks: knockout unknown (verify where the employer hires) · title & seniority aligned · " \
-           "CV readability: low risk of not being scored" in _report_entry(report, "TimeZoneCo")
+           "CV readability: low risk of not being scored" in report_entry(report, "TimeZoneCo")

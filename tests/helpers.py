@@ -115,3 +115,177 @@ def gmj_in_process(*args: str):
 
     from give_me_jobs.cli import app
     return CliRunner().invoke(app, list(args))
+
+
+# ------------------------------------------------- scoring tests: tracked Jobs, the fake AI and its payloads
+def job_of(app, company: str):
+    """The tracked Job of this company (its tracker row)."""
+    return next(r for r in app.tracker.jobs(where="company=?", params=(company,)))
+
+
+class FakeAI:
+    """An AI that is available (or not) and answers every request with the same payload, or with the next of a list
+    of payloads. It keeps what it was sent, and counts what it was asked."""
+    unavailable_reason = None
+
+    def __init__(self, payload=None, available: bool = True):
+        self.payload, self.available, self.sent = {} if payload is None else payload, available, []
+
+    def complete_json(self, system, user, **kw):
+        self.sent.append(f"{system}\n{user}")
+        return self.payload.pop(0) if isinstance(self.payload, list) else self.payload
+
+    def complete(self, system, user, **kw):
+        self.sent.append(f"{system}\n{user}")
+        return "ok"
+
+    @property
+    def asked(self) -> dict[str, int]:
+        """How many requirement extractions and requirement ratings it was asked for, and how many other requests."""
+        from give_me_jobs import ats_match
+        kinds = ["extract" if s.startswith(ats_match.EXTRACT_SYSTEM) else "rate" if s.startswith(ats_match.RATE_SYSTEM)
+                 else "other" for s in self.sent]
+        return {kind: kinds.count(kind) for kind in ("extract", "rate", "other")}
+
+
+FIT_PAYLOAD = {  # the AI's Fit score payload, for tests that look at the ATS match
+    "scores": {"pm_responsibilities": 22, "experience_seniority": 18, "technical_domain": 16, "ai_data_software": 12,
+               "company_strategy": 8, "language_collaboration": 9},
+    "top_reasons": [], "risks": [], "unmet_mandatory": [], "remote_eligibility": "unclear", "eligibility_quote": "",
+}
+
+
+def ats_ai(requirements: list[dict], rated: list[dict]) -> FakeAI:
+    """The fake AI answering with the Fit scores, the posting's requirements and how a CV meets them."""
+    return FakeAI({**FIT_PAYLOAD, "requirements": requirements, "ratings": rated})
+
+
+ACME_REQUIREMENTS = [  # Acme AI's posting: four Must-haves and three Nice-to-haves, quoted verbatim
+    {"kind": "must_have", "skill": "B2B", "quote": "5+ years of product management experience in B2B SaaS or fintech"},
+    {"kind": "must_have", "skill": "AI Agents",
+     "quote": "Hands-on experience shipping LLM, AI agents or generative AI features"},
+    {"kind": "must_have", "skill": "Event-driven Architecture", "quote": "event-driven architecture"},
+    {"kind": "must_have", "skill": "Cloud", "quote": "cloud (AWS)"},
+    {"kind": "nice_to_have", "skill": "Payments", "quote": "Experience with capital markets or payments."},
+    {"kind": "nice_to_have", "skill": "Startup", "quote": "Startup experience (Series B)."},
+    {"kind": "nice_to_have", "skill": "Portuguese", "quote": "Portuguese or Spanish is a plus"},
+]
+
+
+def ratings(*rows) -> list[dict]:
+    """Ratings as the AI gives them: (skill, rating, cited reference, ...) per requirement."""
+    return [{"skill": skill, "rating": rating, "bullet_ids": list(ids)} for skill, rating, *ids in rows]
+
+
+ACME_RATINGS = ratings(  # 3 Must-haves met and 1 partly met; 1 Nice-to-have met, 1 not met, 1 unknown
+    ("B2B", "met", "arp_spm_4", "arp_pm_1"), ("AI Agents", "met", "arp_spm_1"),
+    ("Event-driven Architecture", "met", "arp_spm_5"), ("Cloud", "partly_met", "arp_pm_1"),
+    ("Payments", "met", "arp_spm_4"), ("Startup", "not_met"), ("Portuguese", "unknown"))
+ACME_MUSTS = ["B2B", "AI Agents", "Event-driven Architecture", "Cloud"]
+ACME_NICES = ["Payments", "Startup", "Portuguese"]
+
+
+def met(musts: int, nices: int, partly: str = "not_met") -> list[dict]:
+    """Ratings of Acme AI's requirements meeting the first `musts` Must-haves and `nices` Nice-to-haves; the rest
+    rated `partly`."""
+    rows = [(s, "met" if i < musts else partly, "arp_spm_3") for i, s in enumerate(ACME_MUSTS)]
+    rows += [(s, "met" if i < nices else partly, "arp_spm_3") for i, s in enumerate(ACME_NICES)]
+    return ratings(*rows)
+
+
+def evaluated(app, company: str, requirements: list[dict], rated: list[dict]) -> str:
+    """One tracked Job evaluated again with the fake AI answering these requirements and ratings; its uid."""
+    uid = job_of(app, company)["uid"]
+    app.llm = ats_ai(requirements, rated)
+    app.evaluate([uid], force=True)
+    return uid
+
+
+def estimate(app, company: str, requirements: list[dict], rated: list[dict]) -> dict:
+    """One tracked Job evaluated again with the fake AI; its stored ATS match."""
+    from give_me_jobs.ats_match import ats_of
+    return ats_of(app.tracker.job(evaluated(app, company, requirements, rated)))
+
+
+def report_entry(report: str, company: str) -> list[str]:
+    """A best Job's lines in the daily report: its headline line and the indented lines under it."""
+    best = report.split("- Best opportunities:")[1].split("\n\n")[0].splitlines()
+    start = next(i for i, line in enumerate(best) if f"[{company} — " in line)
+    end = next((i for i in range(start + 1, len(best)) if best[i].startswith("  - ")), len(best))
+    return best[start:end]
+
+
+# ------------------------------------------------- scoring tests: the example candidate's files, changed
+def reloaded(workspace: Path):
+    """The agent as the next Run starts it, reading the workspace's files again."""
+    from give_me_jobs.config import load_settings
+    from give_me_jobs.pipeline import App
+    return App(load_settings(workspace))
+
+
+def edit_fact_bank(workspace: Path, old: str, new: str):
+    """The example candidate's Fact bank with one wording changed; the agent as the next Run starts it."""
+    path = workspace / "profile" / "master_profile.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    return reloaded(workspace)
+
+
+GENERATIVE = ("Built Claude-based AI agents that pre-screen", "Built Claude-based generative AI agents that pre-screen")
+
+
+def answering(workspace: Path, section: str = "work_eligibility", **answers):
+    """The example candidate's Application answers with these answers given in one section; the agent as the next
+    Run starts it."""
+    path = workspace / "profile" / "application_answers.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data[section] = {**(data.get(section) or {}), **answers}
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return reloaded(workspace)
+
+
+def cv_at(workspace: Path, name: str):
+    """The agent, with its master CV at profile/<name>."""
+    (workspace / "config" / "settings.local.yaml").write_text(f"paths:\n  master_cv: profile/{name}\n",
+                                                              encoding="utf-8")
+    return reloaded(workspace)
+
+
+def oversized_cv(workspace: Path) -> Path:
+    """profile/big_cv.pdf: the example candidate's master CV, padded to 3.1 MB (over most systems' size limit)."""
+    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
+    big = workspace / "profile" / "big_cv.pdf"
+    big.write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
+    return big
+
+
+PAYMENTS_PM = """We are building the payments infrastructure for Latin America.
+Responsibilities
+- Own the roadmap for our settlement and payouts platform (APIs, webhooks).
+- Lead discovery with B2B customers and prioritize the backlog with engineering.
+- Define KPIs and drive go-to-market with sales.
+Requirements
+- 4+ years as a Product Manager in fintech, payments or financial infrastructure.
+- Experience with regulated products and compliance (Central Bank).
+- Comfortable with SQL and data-driven decisions.
+- Fluent English and Portuguese."""
+
+
+def ipe_job(description: str, title: str = "Product Manager, Payments", location: str = "Curitiba, Brazil",
+            workplace: str = "remote"):
+    """A remote Job at Ipê Pagamentos, hiring in Brazil, with this posting."""
+    import hashlib
+    from give_me_jobs.models import Job
+    return Job(source="greenhouse", external_id=hashlib.sha1(f"{title}\n{description}".encode()).hexdigest()[:12],
+               company="Ipê Pagamentos", title=title, url="https://boards.example.com/ipe/1", description=description,
+               location=location, workplace=workplace, published_at=date.today().isoformat())
+
+
+def posted(app, description: str, **job) -> dict:
+    """Track and evaluate one Ipê Pagamentos Job with this posting (see `ipe_job`); its stored ATS match."""
+    from give_me_jobs.ats_match import ats_of
+    j = ipe_job(description, **job)
+    app.ingest([j])
+    app.evaluate([j.uid])
+    return ats_of(app.tracker.job(j.uid))

@@ -9,28 +9,13 @@ import pytest
 
 from give_me_jobs import reports
 from give_me_jobs.ats_match import ats_of
-from give_me_jobs.config import load_settings
 from give_me_jobs.cv.parse import parse
-from give_me_jobs.pipeline import App
-from helpers import gmj_in_process
-from test_ats_match import ACME_RATINGS, ACME_REQUIREMENTS, FakeAI, _met, _ratings
-
-
-def _job(app, company):
-    return next(r for r in app.tracker.jobs(where="company=?", params=(company,)))
-
-
-def _evaluated(app, company, requirements, ratings) -> str:
-    """Evaluate one Job with the fake AI; its uid."""
-    uid = _job(app, company)["uid"]
-    app.llm = FakeAI(requirements, ratings)
-    app.evaluate([uid], force=True)
-    return uid
+from helpers import ACME_RATINGS, ACME_REQUIREMENTS, cv_at, evaluated, gmj_in_process, job_of, met, ratings
 
 
 def test_a_job_with_a_high_ats_match_and_a_clean_read_is_used_as_is(app, sample_jobs):
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 2))  # 10 of 11 points; the CV names every Must-have
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, met(4, 2))  # 10 of 11 points; the CV names every Must-have
 
     prepared = app.prepare(uid, check_live=False)
 
@@ -42,24 +27,24 @@ def test_a_job_with_a_high_ats_match_and_a_clean_read_is_used_as_is(app, sample_
 FIVE_POINTS = [ACME_REQUIREMENTS[0], ACME_REQUIREMENTS[1], ACME_REQUIREMENTS[4]]  # B2B, AI Agents; Payments
 
 
-@pytest.mark.parametrize("requirements, ratings, percent, decision", [
-    (ACME_REQUIREMENTS, _met(4, 1), 82, "READY"),
-    (FIVE_POINTS, _ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"), ("Payments", "not_met")),
+@pytest.mark.parametrize("requirements, rated, percent, decision", [
+    (ACME_REQUIREMENTS, met(4, 1), 82, "READY"),
+    (FIVE_POINTS, ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"), ("Payments", "not_met")),
      80, "READY"),
-    (ACME_REQUIREMENTS, _ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),  # 8.5 of 11
+    (ACME_REQUIREMENTS, ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),  # 8.5 of 11
                                  ("Event-driven Architecture", "met", "arp_spm_5"), ("Cloud", "partly_met", "arp_pm_1"),
                                  ("Payments", "met", "arp_spm_4"), ("Startup", "partly_met", "arp_spm_3")),
      77, "LIGHT_OPTIMIZATION"),
-    (FIVE_POINTS, _ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "partly_met", "arp_spm_1"),
+    (FIVE_POINTS, ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "partly_met", "arp_spm_1"),
                            ("Payments", "not_met")), 60, "LIGHT_OPTIMIZATION"),
-    (ACME_REQUIREMENTS, _ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),  # 6.5 of 11
+    (ACME_REQUIREMENTS, ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),  # 6.5 of 11
                                  ("Event-driven Architecture", "met", "arp_spm_5"),
                                  ("Payments", "partly_met", "arp_spm_4")), 59, "CUSTOM_CV"),
-    (FIVE_POINTS, _ratings(("B2B", "met", "arp_spm_4"), ("Payments", "partly_met", "arp_spm_4")), 50, "CUSTOM_CV"),
+    (FIVE_POINTS, ratings(("B2B", "met", "arp_spm_4"), ("Payments", "partly_met", "arp_spm_4")), 50, "CUSTOM_CV"),
 ])
-def test_the_decision_follows_the_ats_match_percent(app, sample_jobs, requirements, ratings, percent, decision):
+def test_the_decision_follows_the_ats_match_percent(app, sample_jobs, requirements, rated, percent, decision):
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", requirements, ratings)
+    uid = evaluated(app, "Acme AI", requirements, rated)
 
     app.assess_cv(uid)
 
@@ -83,8 +68,8 @@ def _asking_for_data_contracts(sample_jobs):
 def test_a_must_have_the_fact_bank_proves_but_the_cv_doesnt_name_gets_a_light_optimisation_that_names_it(
         app, sample_jobs):
     app.ingest(_asking_for_data_contracts(sample_jobs))
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS + [DATA_CONTRACTS],
-                     _met(4, 3) + _ratings(("Data Contracts", "met", "arp_spm_5")))
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS + [DATA_CONTRACTS],
+                     met(4, 3) + ratings(("Data Contracts", "met", "arp_spm_5")))
 
     prepared = app.prepare(uid, check_live=False)
 
@@ -98,11 +83,9 @@ def test_a_cv_the_employers_system_may_not_read_gets_a_custom_cv_even_with_a_hig
     short = docx.Document()  # a CV with too little selectable text to be parsed
     short.add_paragraph("Marina Costa Ventura — Senior Product Manager")
     short.save(workspace / "profile" / "short_cv.docx")
-    (workspace / "config" / "settings.local.yaml").write_text("paths:\n  master_cv: profile/short_cv.docx\n",
-                                                              encoding="utf-8")
-    app = App(load_settings(workspace))
+    app = cv_at(workspace, "short_cv.docx")
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 2))
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, met(4, 2))
 
     app.assess_cv(uid)
 
@@ -113,8 +96,8 @@ def test_a_cv_the_employers_system_may_not_read_gets_a_custom_cv_even_with_a_hig
 
 def test_after_tailoring_the_ats_match_is_worked_out_again_on_the_tailored_cv(app, sample_jobs):
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)  # 73%, Tier C: a light optimisation
-    app.llm.payload["ratings"] = _ratings(  # how the AI reads the Tailored CV: Cloud is now plainly met
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)  # 73%, Tier C: a light optimisation
+    app.llm.payload["ratings"] = ratings(  # how the AI reads the Tailored CV: Cloud is now plainly met
         ("B2B", "met", "arp_spm_4", "arp_pm_1"), ("AI Agents", "met", "arp_spm_1"),
         ("Event-driven Architecture", "met", "arp_spm_5"), ("Cloud", "met", "arp_pm_1"),
         ("Payments", "met", "arp_spm_4"), ("Startup", "not_met"), ("Portuguese", "unknown"))
@@ -133,9 +116,9 @@ def test_after_tailoring_the_ats_match_is_worked_out_again_on_the_tailored_cv(ap
 
 def test_the_tailored_cvs_match_credits_only_the_bullets_that_cv_still_holds(app, sample_jobs):
     app.ingest(sample_jobs)
-    three_musts = _ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),
+    three_musts = ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),
                            ("Event-driven Architecture", "met", "arp_spm_5"))  # 6 of 11 points: a custom CV
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, three_musts)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, three_musts)
     bullet = {b.id: b.text for b in app.profile.bullets}
     app.llm.payload["roles"] = {"arp_spm": [  # the custom CV keeps two of the senior role's bullets, not arp_spm_5
         {"source_id": "arp_spm_1", "text": bullet["arp_spm_1"]}, {"source_id": "arp_spm_4", "text": bullet["arp_spm_4"]}]}
@@ -151,7 +134,7 @@ def test_the_tailored_cvs_match_credits_only_the_bullets_that_cv_still_holds(app
 def test_without_an_ai_the_rough_estimate_decides_and_the_tailored_cv_gets_a_rough_estimate_too(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()  # no AI: 85%, and the master CV never says "technical product management"
-    uid = _job(app, "Acme AI")["uid"]
+    uid = job_of(app, "Acme AI")["uid"]
 
     prepared = app.prepare(uid, check_live=False)
 
@@ -170,8 +153,8 @@ DECISION_CODES = ["READY", "LIGHT_OPTIMIZATION", "CUSTOM_CV", "MANUAL_REVIEW"]
 def _tailored_acme(app, sample_jobs) -> str:
     """Acme AI evaluated at 73% (Tier C), then lightly optimised into a Tailored CV the AI reads at 82% (Tier B)."""
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
-    app.llm.payload["ratings"] = _ratings(
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    app.llm.payload["ratings"] = ratings(
         ("B2B", "met", "arp_spm_4", "arp_pm_1"), ("AI Agents", "met", "arp_spm_1"),
         ("Event-driven Architecture", "met", "arp_spm_5"), ("Cloud", "met", "arp_pm_1"),
         ("Payments", "met", "arp_spm_4"), ("Startup", "not_met"), ("Portuguese", "unknown"))
@@ -196,7 +179,7 @@ def test_show_names_the_decision_in_plain_words_and_the_match_before_and_after_t
 
 def test_cv_check_names_the_decision_in_plain_words_and_the_ats_match_it_follows(app, sample_jobs):
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     checked = gmj_in_process("cv", "check", uid[:8])
 
@@ -229,7 +212,7 @@ def test_cv_tailor_says_what_it_decided_in_plain_words(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()  # no AI: Acme AI's rough estimate leads to a light optimisation
 
-    tailored = gmj_in_process("cv", "tailor", _job(app, "Acme AI")["uid"][:8])
+    tailored = gmj_in_process("cv", "tailor", job_of(app, "Acme AI")["uid"][:8])
 
     assert tailored.exit_code == 0, tailored.output
     assert json.loads(tailored.output)["decision"] == "Light optimisation"

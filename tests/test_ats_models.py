@@ -11,19 +11,19 @@ from give_me_jobs import reports
 from give_me_jobs.ats_match import ats_of
 from give_me_jobs.config import load_settings
 from give_me_jobs.pipeline import App
-from helpers import gmj_in_process
-from test_ats_match import ACME_REQUIREMENTS, FakeAI, _estimate, _job, _met, _report_entry
+from helpers import (ACME_REQUIREMENTS, GENERATIVE, answering, ats_ai, cv_at, edit_fact_bank, estimate,
+                     gmj_in_process, job_of, met, oversized_cv, report_entry)
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("ratings, tier, label", [
-    (_met(4, 2), "A", "Strong"), (_met(4, 1), "B", "Good"), (_met(3, 3), "C", "Partial"), (_met(2, 3), "D", "Limited"),
+@pytest.mark.parametrize("rated, tier, label", [
+    (met(4, 2), "A", "Strong"), (met(4, 1), "B", "Good"), (met(3, 3), "C", "Partial"), (met(2, 3), "D", "Limited"),
 ])
-def test_a_greenhouse_job_carries_the_label_greenhouse_would_likely_show(app, sample_jobs, ratings, tier, label):
+def test_a_greenhouse_job_carries_the_label_greenhouse_would_likely_show(app, sample_jobs, rated, tier, label):
     app.ingest(sample_jobs)  # Acme AI's posting is on Greenhouse
 
-    ats = _estimate(app, "Acme AI", ACME_REQUIREMENTS, ratings)
+    ats = estimate(app, "Acme AI", ACME_REQUIREMENTS, rated)
 
     system = ats["system"]
     assert (ats["tier"], system["name"], system["model"], system["native_label"]) == (tier, "Greenhouse", "greenhouse",
@@ -34,8 +34,8 @@ def test_a_rough_estimate_is_not_put_in_the_systems_own_words_but_still_gets_its
     app.ingest(sample_jobs)
     app.evaluate()  # no AI
 
-    ats = ats_of(_job(app, "Acme AI"))
-    shown = gmj_in_process("show", _job(app, "Acme AI")["uid"][:8]).output
+    ats = ats_of(job_of(app, "Acme AI"))
+    shown = gmj_in_process("show", job_of(app, "Acme AI")["uid"][:8]).output
 
     assert (ats["method"], ats["system"]["name"], ats["system"]["native_label"]) == ("rough", "Greenhouse", None)
     assert ats["system"]["tips"] and ats["checks"]["readability"]["limits"]["source"] == "Greenhouse"
@@ -49,7 +49,7 @@ GREENHOUSE_LIMITS = {"formats": ["doc", "docx", "pdf", "rtf", "txt"], "max_mb": 
 def test_a_greenhouse_job_reads_the_cv_against_greenhouses_file_limits_and_carries_its_tips(app, sample_jobs):
     app.ingest(sample_jobs)
 
-    ats = _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))
+    ats = estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))
 
     readability = ats["checks"]["readability"]
     assert readability["limits"] == ats["system"]["file_limits"] == GREENHOUSE_LIMITS
@@ -61,12 +61,12 @@ def test_a_greenhouse_job_reads_the_cv_against_greenhouses_file_limits_and_carri
     assert ats["system"]["form_answers"] is False
 
 
-def _on(app, sample_jobs, system: str, ratings=_met(4, 1)) -> dict:
+def _on(app, sample_jobs, system: str, rated=met(4, 1)) -> dict:
     """Acme AI's posting, tracked as another employer's on `system` and evaluated with the fake AI: its ATS match."""
     acme = next(j for j in sample_jobs if j.company == "Acme AI")
     company = f"Acme on {system or 'an unknown system'}"
     app.ingest([replace(acme, external_id=f"acme-{system}", company=company, ats=system)])
-    return _estimate(app, company, ACME_REQUIREMENTS, ratings)
+    return estimate(app, company, ACME_REQUIREMENTS, rated)
 
 
 GENERAL_LIMITS = {"formats": ["pdf", "docx"], "max_mb": 2.5, "source": "general rules"}
@@ -77,13 +77,10 @@ GENERAL_TIP = "Cover each Must-have you truthfully meet, in your field's standar
                                              ("ashby", "skipped (left to the reviewer)")])
 def test_a_cv_the_system_may_not_read_would_likely_go_unscored_in_its_own_words(workspace, sample_jobs, detected,
                                                                                 label):
-    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()
-    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
-    (workspace / "config" / "settings.local.yaml").write_text("paths:\n  master_cv: profile/big_cv.pdf\n",
-                                                              encoding="utf-8")
-    app = App(load_settings(workspace))
+    oversized_cv(workspace)
+    app = cv_at(workspace, "big_cv.pdf")
 
-    ats = _on(app, sample_jobs, detected, _met(4, 2))  # Tier A, but over the size limit that applies on each
+    ats = _on(app, sample_jobs, detected, met(4, 2))  # Tier A, but over the size limit that applies on each
 
     assert (ats["tier"], ats["checks"]["readability"]["status"]) == ("A", "high")
     assert ats["system"]["native_label"] == label
@@ -157,8 +154,8 @@ def test_changing_a_models_data_changes_its_label_tips_file_limits_and_the_tailo
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     app = App(load_settings(workspace))
     app.ingest(sample_jobs)
-    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 2))  # 91%, Tier A: used as is, if the CV reads cleanly
-    uid = _job(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 2))  # 91%, Tier A: used as is, if the CV reads cleanly
+    uid = job_of(app, "Acme AI")["uid"]
 
     app.assess_cv(uid)
 
@@ -183,9 +180,9 @@ def _system_section(shown: str) -> list[str]:
 
 def test_show_puts_the_estimate_in_greenhouses_words_with_what_it_reads_its_tips_and_its_sources(app, sample_jobs):
     app.ingest(sample_jobs)
-    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))
 
-    shown = gmj_in_process("show", _job(app, "Acme AI")["uid"][:8])
+    shown = gmj_in_process("show", job_of(app, "Acme AI")["uid"][:8])
 
     assert shown.exit_code == 0, shown.output
     section = _system_section(shown.output)
@@ -207,8 +204,8 @@ def test_show_says_when_general_rules_apply_and_what_couldnt_be_verified(app, sa
     icims = _on(app, sample_jobs, "icims")
     unknown = _on(app, sample_jobs, "")
 
-    on_icims = _system_section(gmj_in_process("show", _job(app, "Acme on icims")["uid"][:8]).output)
-    elsewhere = _system_section(gmj_in_process("show", _job(app, "Acme on an unknown system")["uid"][:8]).output)
+    on_icims = _system_section(gmj_in_process("show", job_of(app, "Acme on icims")["uid"][:8]).output)
+    elsewhere = _system_section(gmj_in_process("show", job_of(app, "Acme on an unknown system")["uid"][:8]).output)
 
     assert on_icims[0] == "  Employer's system: iCIMS (Candidate Ranking using Role Fit) — general rules apply."
     assert on_icims[1] == f"    {icims['system']['note']}"
@@ -223,15 +220,14 @@ def test_show_says_when_general_rules_apply_and_what_couldnt_be_verified(app, sa
 
 
 def test_rescoring_after_a_fact_bank_change_keeps_the_employers_system(workspace, app, sample_jobs):
-    from test_scores_stay_up_to_date import GENERATIVE, _edit_fact_bank
     app.ingest(sample_jobs)
-    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))  # Tier B
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))  # Tier B
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
-    app.llm = FakeAI(ACME_REQUIREMENTS, _met(4, 2))  # the AI now rates one more Nice-to-have met: Tier A
+    app = edit_fact_bank(workspace, *GENERATIVE)
+    app.llm = ats_ai(ACME_REQUIREMENTS, met(4, 2))  # the AI now rates one more Nice-to-have met: Tier A
     done = app.rescore()
 
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert done["rescored"] == [acme["uid"]]
     system = ats_of(acme)["system"]
     assert (system["name"], system["native_label"], system["file_limits"]) == ("Greenhouse", "Strong", GREENHOUSE_LIMITS)
@@ -239,26 +235,20 @@ def test_rescoring_after_a_fact_bank_change_keeps_the_employers_system(workspace
 
 def test_rescoring_after_an_answers_change_refreshes_the_employers_system_with_the_checks(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
-    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))  # Tier B: Good
-    acme = _job(app, "Acme AI")
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))  # Tier B: Good
+    acme = job_of(app, "Acme AI")
     stored = ats_of(acme)
     del stored["system"]  # as stored before the employer's system was recorded
     app.tracker.update_job(acme["uid"], ats_explanation=stored)
     app.tracker.commit()
-    pdf = (workspace / "profile" / "master_cv.pdf").read_bytes()  # a new master CV, over Greenhouse's 2.5 MB
-    (workspace / "profile" / "big_cv.pdf").write_bytes(pdf + b"\n%" + b"0" * (3 * 1024 * 1024) + b"\n")
-    (workspace / "config" / "settings.local.yaml").write_text("paths:\n  master_cv: profile/big_cv.pdf\n",
-                                                              encoding="utf-8")
-    answers = workspace / "profile" / "application_answers.yaml"
-    data = yaml.safe_load(answers.read_text(encoding="utf-8"))
-    data["work_eligibility"]["authorized_to_work_in_brazil"] = True
-    answers.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    app = App(load_settings(workspace))
+    oversized_cv(workspace)  # a new master CV, over Greenhouse's 2.5 MB
+    cv_at(workspace, "big_cv.pdf")
+    app = answering(workspace, authorized_to_work_in_brazil=True)
 
     done = app.rescore()
 
     assert done["rechecked"] == [acme["uid"]]  # only the checks are worked out again, with the system's block
-    ats = ats_of(_job(app, "Acme AI"))
+    ats = ats_of(job_of(app, "Acme AI"))
     assert (ats["percent"], ats["tier"], ats["checks"]["readability"]["status"]) == (82, "B", "high")
     assert (ats["system"]["name"], ats["system"]["native_label"]) == ("Greenhouse", "Needs manual review")
     assert ats["checks"]["readability"]["limits"] == GREENHOUSE_LIMITS
@@ -266,9 +256,9 @@ def test_rescoring_after_an_answers_change_refreshes_the_employers_system_with_t
 
 def test_cv_check_reads_the_cv_against_the_employers_system_and_names_it(app, sample_jobs):
     app.ingest(sample_jobs)
-    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))
 
-    checked = gmj_in_process("cv", "check", _job(app, "Acme AI")["uid"][:8])
+    checked = gmj_in_process("cv", "check", job_of(app, "Acme AI")["uid"][:8])
 
     assert checked.exit_code == 0, checked.output
     lines = checked.output.splitlines()
@@ -281,15 +271,15 @@ def test_cv_check_reads_the_cv_against_the_employers_system_and_names_it(app, sa
 def test_the_daily_report_gives_each_best_job_its_employers_system_and_how_far_it_is_verified(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()  # no AI: rough estimates
-    _estimate(app, "Acme AI", ACME_REQUIREMENTS, _met(4, 1))
-    _estimate(app, "PayLatam", [{"kind": "must_have", "skill": "SQL", "quote": "Comfortable with SQL"}],
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))
+    estimate(app, "PayLatam", [{"kind": "must_have", "skill": "SQL", "quote": "Comfortable with SQL"}],
               [{"skill": "SQL", "rating": "partly_met", "bullet_ids": ["arp_pm_1"]}])  # on Lever
 
     report = reports.daily(app).read_text(encoding="utf-8")
 
     assert "    - Employer's system: Greenhouse (Talent Matching) — on Greenhouse this would likely show as Good." in \
-           _report_entry(report, "Acme AI")
+           report_entry(report, "Acme AI")
     assert "    - Employer's system: Lever (Talent Fit) — on Lever this would likely show as a Talent Fit of about " \
-           "50%. Partly unverified." in _report_entry(report, "PayLatam")
-    assert "    - Employer's system: not known — general rules apply." in _report_entry(report, "BuildFast")
+           "50%. Partly unverified." in report_entry(report, "PayLatam")
+    assert "    - Employer's system: not known — general rules apply." in report_entry(report, "BuildFast")
 

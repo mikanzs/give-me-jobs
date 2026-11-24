@@ -1,72 +1,38 @@
 """Scores stay up to date: each explanation records the inputs it was worked out from (the Fact bank, the
 Application answers and the Preferences that shape it), so a Job whose inputs have changed since reads stale, and the
 next Run, or `gmj rescore`, works its scores out again. The AI is faked with fixed requirement and rating payloads."""
-import hashlib
-from datetime import date
 from pathlib import Path
 
 import yaml
 
-from give_me_jobs import ats_match
 from give_me_jobs.ats_match import ats_of
 from give_me_jobs.config import load_settings
 from give_me_jobs.explanation import fit_of
-from give_me_jobs.models import Job
 from give_me_jobs.pipeline import App
-from helpers import gmj_in_process, jobs_file
-from test_ats_checks import PAYMENTS_PM
-from test_ats_match import ACME_RATINGS, ACME_REQUIREMENTS, FakeAI, _met, _ratings
-
-
-class CountingAI(FakeAI):
-    """The fake AI, counting what it is asked: requirement extractions, ratings, and everything else."""
-
-    def __init__(self, requirements, ratings):
-        super().__init__(requirements, ratings)
-        self.asked = {"extract": 0, "rate": 0, "other": 0}
-
-    def complete_json(self, system, user, **kw):
-        kind = {ats_match.EXTRACT_SYSTEM: "extract", ats_match.RATE_SYSTEM: "rate"}.get(system, "other")
-        self.asked[kind] += 1
-        return self.payload
-
-
-def _job(app, company):
-    return next(r for r in app.tracker.jobs(where="company=?", params=(company,)))
-
-
-def _edit_fact_bank(workspace: Path, old: str, new: str) -> App:
-    """The example candidate's Fact bank with one bullet's wording changed; the agent as the next Run starts it."""
-    path = workspace / "profile" / "master_profile.yaml"
-    text = path.read_text(encoding="utf-8")
-    assert old in text
-    path.write_text(text.replace(old, new), encoding="utf-8")
-    return App(load_settings(workspace))
-
-
-GENERATIVE = ("Built Claude-based AI agents that pre-screen", "Built Claude-based generative AI agents that pre-screen")
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, GENERATIVE, PAYMENTS_PM, answering, ats_ai, edit_fact_bank,
+                     evaluated, gmj_in_process, ipe_job, job_of, jobs_file, met, ratings)
 
 
 def test_a_job_scored_before_its_fact_bank_bullet_changed_reads_stale(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    assert app.stale(_job(app, "Acme AI")) == []
+    assert app.stale(job_of(app, "Acme AI")) == []
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
+    app = edit_fact_bank(workspace, *GENERATIVE)
 
-    assert app.stale(_job(app, "Acme AI")) == ["fact_bank"]
+    assert app.stale(job_of(app, "Acme AI")) == ["fact_bank"]
 
 
 def test_rescoring_works_the_stale_scores_out_again_from_the_changed_fact_bank(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()  # no AI: Acme AI's rough estimate is 85%, Generative AI not in the Fact bank
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert "Generative AI" in [g["term"] for g in fit_of(acme)["gaps"]]
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
+    app = edit_fact_bank(workspace, *GENERATIVE)
     done = app.rescore()
 
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert acme["uid"] in done["rescored"]
     ats = ats_of(acme)
     # Generative AI, a term of the posting's requirements (2 points), is now in the Fact bank: 35 of 39 points
@@ -79,13 +45,13 @@ def test_rescoring_works_the_stale_scores_out_again_from_the_changed_fact_bank(w
 def test_the_next_run_rescores_the_jobs_whose_fact_bank_changed(workspace, app, sample_jobs, tmp_path):
     app.ingest(sample_jobs)
     app.evaluate()
-    _edit_fact_bank(workspace, *GENERATIVE)
+    edit_fact_bank(workspace, *GENERATIVE)
 
     run = gmj_in_process("run-daily", "--from-file", str(jobs_file(tmp_path, 0)))  # Acme AI, already tracked
 
     assert run.exit_code == 0, run.output
     app = App(load_settings(workspace))
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert (ats_of(acme)["percent"], app.stale(acme)) == (90, [])
     report = next((workspace / "data" / "reports").glob("*.md")).read_text(encoding="utf-8")
     scored = len(app.tracker.jobs(stage=["qualified", "review", "low_fit", "prepared", "blocked", "manual"]))
@@ -96,30 +62,17 @@ def test_the_next_run_rescores_the_jobs_whose_fact_bank_changed(workspace, app, 
 AUTHORIZED = PAYMENTS_PM + "\n- You must be authorized to work in Brazil."
 IPE_REQUIREMENTS = [{"kind": "must_have", "skill": "Payments",
                      "quote": "4+ years as a Product Manager in fintech, payments or financial infrastructure."}]
-IPE_RATINGS = _ratings(("Payments", "met", "arp_spm_4"))
+IPE_RATINGS = ratings(("Payments", "met", "arp_spm_4"))
 
 
 def _ipe(app) -> str:
     """Track and evaluate, with the fake AI, one remote Job hiring in Brazil that requires work authorization; its
     uid."""
-    job = Job(source="greenhouse", external_id=hashlib.sha1(AUTHORIZED.encode()).hexdigest()[:12],
-              company="Ipê Pagamentos", title="Product Manager, Payments", url="https://boards.example.com/ipe/1",
-              description=AUTHORIZED, location="Curitiba, Brazil", workplace="remote",
-              published_at=date.today().isoformat())
+    job = ipe_job(AUTHORIZED)
     app.ingest([job])
-    app.llm = CountingAI(IPE_REQUIREMENTS, IPE_RATINGS)
+    app.llm = ats_ai(IPE_REQUIREMENTS, IPE_RATINGS)
     app.evaluate([job.uid])
     return job.uid
-
-
-def _answer(workspace: Path, **work_eligibility) -> App:
-    """The example candidate's Application answers with these work-eligibility answers given; the agent as the next
-    Run starts it."""
-    path = workspace / "profile" / "application_answers.yaml"
-    answers = yaml.safe_load(path.read_text(encoding="utf-8"))
-    answers["work_eligibility"].update(work_eligibility)
-    path.write_text(yaml.safe_dump(answers, allow_unicode=True), encoding="utf-8")
-    return App(load_settings(workspace))
 
 
 def test_a_changed_application_answer_redoes_the_knockout_check_without_asking_the_ai_again(workspace, app):
@@ -127,8 +80,8 @@ def test_a_changed_application_answer_redoes_the_knockout_check_without_asking_t
     assert ats_of(app.tracker.job(uid))["checks"]["knockout"]["status"] == "unknown"
     fit = fit_of(app.tracker.job(uid))
 
-    app = _answer(workspace, authorized_to_work_in_brazil=True)
-    app.llm = CountingAI(IPE_REQUIREMENTS, IPE_RATINGS)
+    app = answering(workspace, authorized_to_work_in_brazil=True)
+    app.llm = ats_ai(IPE_REQUIREMENTS, IPE_RATINGS)
     assert app.stale(app.tracker.job(uid)) == ["answers"]
     done = app.rescore()
 
@@ -149,46 +102,38 @@ def _prefer(workspace: Path, **scoring) -> App:
 def test_changed_fit_weights_in_preferences_rescore_the_fit_score(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    assert fit_of(_job(app, "Acme AI"))["total"] == 91
+    assert fit_of(job_of(app, "Acme AI"))["total"] == 91
 
     # ten points move from the company component (4 of 10 earned) to ownership (full marks): 91 becomes 97
     app = _prefer(workspace, fit={"weights": {"pm_responsibilities": 35, "company_strategy": 0}})
-    assert app.stale(_job(app, "Acme AI")) == ["preferences"]
+    assert app.stale(job_of(app, "Acme AI")) == ["preferences"]
     app.rescore()
 
-    fit = fit_of(_job(app, "Acme AI"))
+    fit = fit_of(job_of(app, "Acme AI"))
     assert ([c["weight"] for c in fit["components"]], fit["total"]) == ([35, 20, 20, 15, 0, 10], 97)
 
 
 def test_a_changed_threshold_moves_the_job_to_the_stage_its_score_now_earns(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert (acme["fit_score"], acme["stage"]) == (91, "qualified")
 
     app = _prefer(workspace, apply_threshold=95)
     app.rescore()
 
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert (acme["stage"], fit_of(acme)["band"]) == ("review", "excellent")
-
-
-def _evaluated(app, company, requirements, ratings) -> str:
-    """Evaluate one Job with the fake AI; its uid."""
-    uid = _job(app, company)["uid"]
-    app.llm = CountingAI(requirements, ratings)
-    app.evaluate([uid], force=True)
-    return uid
 
 
 def test_rescoring_rates_the_requirements_again_but_reuses_the_unchanged_postings_requirement_analysis(
         workspace, app, sample_jobs):
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
     assert ats_of(app.tracker.job(uid))["percent"] == 73
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
-    app.llm = CountingAI(ACME_REQUIREMENTS[:2], _met(4, 3))  # what the AI would read in the posting now, if asked
+    app = edit_fact_bank(workspace, *GENERATIVE)
+    app.llm = ats_ai(ACME_REQUIREMENTS[:2], met(4, 3))  # what the AI would read in the posting now, if asked
     app.rescore()
 
     ats = ats_of(app.tracker.job(uid))
@@ -197,7 +142,7 @@ def test_rescoring_rates_the_requirements_again_but_reuses_the_unchanged_posting
     assert (app.llm.asked["extract"], app.llm.asked["rate"]) == (0, 1)
 
 
-THREE_MUSTS = _ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),
+THREE_MUSTS = ratings(("B2B", "met", "arp_spm_4"), ("AI Agents", "met", "arp_spm_1"),
                        ("Event-driven Architecture", "met", "arp_spm_5"))  # 6 of 11 points: a custom CV
 
 
@@ -205,7 +150,7 @@ def _custom_cv(app, sample_jobs) -> str:
     """Acme AI evaluated at 55% and given a custom CV keeping two of the senior role's bullets (not arp_spm_5, the
     one proving event-driven architecture), which the AI reads at 36%; its uid."""
     app.ingest(sample_jobs)
-    uid = _evaluated(app, "Acme AI", ACME_REQUIREMENTS, THREE_MUSTS)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, THREE_MUSTS)
     bullet = {b.id: b.text for b in app.profile.bullets}
     app.llm.payload["roles"] = {"arp_spm": [
         {"source_id": "arp_spm_1", "text": bullet["arp_spm_1"]}, {"source_id": "arp_spm_4", "text": bullet["arp_spm_4"]}]}
@@ -218,8 +163,8 @@ def test_rescoring_keeps_the_match_before_and_after_tailoring_working_both_out_a
     tailoring = ats_of(app.tracker.job(uid))["tailoring"]
     assert (tailoring["decision"], tailoring["before"], tailoring["after"]) == ("CUSTOM_CV", 55, 36)
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
-    app.llm = CountingAI(ACME_REQUIREMENTS, THREE_MUSTS + _ratings(("Payments", "partly_met", "arp_spm_4")))
+    app = edit_fact_bank(workspace, *GENERATIVE)
+    app.llm = ats_ai(ACME_REQUIREMENTS, THREE_MUSTS + ratings(("Payments", "partly_met", "arp_spm_4")))
     app.rescore()
 
     tailoring = ats_of(app.tracker.job(uid))["tailoring"]
@@ -235,8 +180,8 @@ def test_a_tailored_cv_that_cant_be_read_again_is_marked_as_having_no_up_to_date
     uid = _custom_cv(app, sample_jobs)
     Path(app.tracker.job(uid)["cv_version"]).with_suffix(".json").unlink()  # as for a CV tailored before this was kept
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
-    app.llm = CountingAI(ACME_REQUIREMENTS, THREE_MUSTS + _ratings(("Payments", "partly_met", "arp_spm_4")))
+    app = edit_fact_bank(workspace, *GENERATIVE)
+    app.llm = ats_ai(ACME_REQUIREMENTS, THREE_MUSTS + ratings(("Payments", "partly_met", "arp_spm_4")))
     app.rescore()
 
     shown = gmj_in_process("show", uid[:8])
@@ -250,14 +195,14 @@ def test_a_prepared_job_that_still_qualifies_stays_ready_to_apply_after_rescorin
     app.ingest(sample_jobs)
     app.evaluate()
     assert gmj_in_process("run-daily", "--from-file", str(jobs_file(tmp_path, 0))).exit_code == 0
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert acme["stage"] == "prepared"
     notes = acme["notes"]
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
+    app = edit_fact_bank(workspace, *GENERATIVE)
     app.rescore()
 
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     assert (acme["stage"], acme["notes"], ats_of(acme)["percent"]) == ("prepared", notes, 90)
     assert acme["uid"] in [r["uid"] for r in app.apply_queue("assisted")]
 
@@ -265,14 +210,14 @@ def test_a_prepared_job_that_still_qualifies_stays_ready_to_apply_after_rescorin
 def test_jobs_past_applying_keep_the_scores_they_were_applied_or_closed_with(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    applied, closed = _job(app, "Acme AI"), _job(app, "PayLatam")
+    applied, closed = job_of(app, "Acme AI"), job_of(app, "PayLatam")
     app.tracker.record_application(applied["uid"], submission_status="Submitted", current_status="Applied")
     app.tracker.update_job(applied["uid"], stage="applied")
     app.tracker.update_job(closed["uid"], stage="closed", notes="closed before applying: posting removed")
     kept = {uid: (app.tracker.job(uid)["fit_explanation"], app.tracker.job(uid)["ats_explanation"])
             for uid in (applied["uid"], closed["uid"])}
 
-    app = _edit_fact_bank(workspace, *GENERATIVE)
+    app = edit_fact_bank(workspace, *GENERATIVE)
     done = app.rescore()
     app.rescore([applied["uid"], closed["uid"]], force=True)
     app.evaluate([applied["uid"], closed["uid"]], force=True)
@@ -298,32 +243,32 @@ def test_a_forced_re_evaluation_keeps_the_match_before_and_after_tailoring(app, 
 def test_a_job_scored_before_inputs_were_recorded_reads_stale_and_is_rescored(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     fit, ats = fit_of(acme), ats_of(acme)
     del fit["inputs"], ats["inputs"]
     app.tracker.update_job(acme["uid"], fit_explanation=fit, ats_explanation=ats)  # as an older tracker holds it
 
-    assert app.stale(_job(app, "Acme AI")) == ["fact_bank", "answers", "preferences"]
+    assert app.stale(job_of(app, "Acme AI")) == ["fact_bank", "answers", "preferences"]
     assert acme["uid"] in app.rescore()["rescored"]
-    assert app.stale(_job(app, "Acme AI")) == []
+    assert app.stale(job_of(app, "Acme AI")) == []
 
 
 def test_a_job_scored_before_explanations_were_stored_reads_stale_and_is_rescored(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    acme = _job(app, "Acme AI")
+    acme = job_of(app, "Acme AI")
     app.tracker.update_job(acme["uid"], fit_explanation=None, ats_explanation=None)  # only its score and breakdown
 
-    assert app.stale(_job(app, "Acme AI")) == ["fact_bank", "preferences"]
+    assert app.stale(job_of(app, "Acme AI")) == ["fact_bank", "preferences"]
     assert acme["uid"] in app.rescore()["rescored"]
-    assert (app.stale(_job(app, "Acme AI")), ats_of(_job(app, "Acme AI"))["percent"]) == ([], 85)
+    assert (app.stale(job_of(app, "Acme AI")), ats_of(job_of(app, "Acme AI"))["percent"]) == ([], 85)
 
 
 def test_show_says_when_scores_are_out_of_date_and_gmj_rescore_brings_them_up_to_date(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    uid = _job(app, "Acme AI")["uid"]
-    _edit_fact_bank(workspace, *GENERATIVE)
+    uid = job_of(app, "Acme AI")["uid"]
+    edit_fact_bank(workspace, *GENERATIVE)
     out_of_date = (f"Out of date: these scores were worked out before your Fact bank changed. The next Run works them "
                    f"out again, or now: gmj rescore {uid[:8]}")
 
@@ -343,11 +288,11 @@ def test_show_says_when_scores_are_out_of_date_and_gmj_rescore_brings_them_up_to
 def test_gmj_rescore_with_a_job_id_rescores_that_job_unless_it_is_past_applying_or_never_scored(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
-    acme, old = _job(app, "Acme AI"), _job(app, "OldCo")  # OldCo's posting is too old: it was filtered out
-    app.tracker.update_job(_job(app, "PayLatam")["uid"], stage="applied")
+    acme, old = job_of(app, "Acme AI"), job_of(app, "OldCo")  # OldCo's posting is too old: it was filtered out
+    app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="applied")
 
     one = gmj_in_process("rescore", acme["uid"][:8])
-    applied = gmj_in_process("rescore", _job(app, "PayLatam")["uid"][:8])
+    applied = gmj_in_process("rescore", job_of(app, "PayLatam")["uid"][:8])
     filtered = gmj_in_process("rescore", old["uid"][:8])
 
     assert one.output.splitlines()[0] == "Fit score, ATS match and checks worked out again for 1 Job:"

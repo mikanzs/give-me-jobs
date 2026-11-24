@@ -6,7 +6,7 @@ from give_me_jobs import reports
 from give_me_jobs.config import load_settings
 from give_me_jobs.explanation import fit_of
 from give_me_jobs.pipeline import App
-from helpers import gmj_in_process
+from helpers import FakeAI, gmj_in_process, job_of, report_entry
 
 COMPONENTS = [  # label and weight of each Fit component, as the Candidate reads them
     ("Product Management responsibilities and ownership", 25),
@@ -18,15 +18,11 @@ COMPONENTS = [  # label and weight of each Fit component, as the Candidate reads
 ]
 
 
-def _job(app, company):
-    return next(r for r in app.tracker.jobs(where="company=?", params=(company,)))
-
-
 def test_an_evaluated_job_stores_a_fit_explanation_that_adds_up_to_its_score(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
 
-    fit = fit_of(_job(app, "Acme AI"))
+    fit = fit_of(job_of(app, "Acme AI"))
 
     assert (fit["total"], fit["band"], fit["method"]) == (91, "excellent", "rules")
     assert [(c["label"], c["weight"]) for c in fit["components"]] == COMPONENTS
@@ -52,14 +48,14 @@ def test_a_score_between_the_review_and_apply_thresholds_reads_possible(workspac
     app.ingest(sample_jobs)
     app.evaluate()
 
-    assert fit_of(_job(app, "DataGmbH"))["band"] == "possible"  # 59: above review (55), below apply (75)
+    assert fit_of(job_of(app, "DataGmbH"))["band"] == "possible"  # 59: above review (55), below apply (75)
 
 
 def test_strengths_are_the_components_earning_most_and_lacking_items_those_losing_most(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
 
-    fit = fit_of(_job(app, "DataGmbH"))  # 59: strong on domain, weak on ownership, AI and the German requirement
+    fit = fit_of(job_of(app, "DataGmbH"))  # 59: strong on domain, weak on ownership, AI and the German requirement
 
     assert [s["component"] for s in fit["strengths"]] == ["technical_domain", "experience_seniority"]
     assert fit["strengths"][0]["text"] == "Technical and domain alignment: in both the posting and your CV: " \
@@ -68,17 +64,6 @@ def test_strengths_are_the_components_earning_most_and_lacking_items_those_losin
                                                         "language_collaboration"]
     assert fit["lacking"][1]["text"] == "AI, data, and software product relevance: only 5.2 of 15 points"
     assert "german" in fit["lacking"][2]["text"]
-
-
-class FakeAI:
-    """An AI that is available (or not) and answers every scoring request with the same payload."""
-    unavailable_reason = None
-
-    def __init__(self, payload=None, available=True):
-        self.payload, self.available = payload, available
-
-    def complete_json(self, system, user, **kw):
-        return self.payload
 
 
 AI_SCORES = {  # 74 in total: strong on ownership, seniority and AI; weak on domain and company
@@ -94,7 +79,7 @@ AI_SCORES = {  # 74 in total: strong on ownership, seniority and AI; weak on dom
 
 def test_ai_scoring_gives_the_same_explanation_shape_with_strengths_and_lacking_items(app, sample_jobs):
     app.ingest(sample_jobs)
-    acme, paylatam = _job(app, "Acme AI")["uid"], _job(app, "PayLatam")["uid"]
+    acme, paylatam = job_of(app, "Acme AI")["uid"], job_of(app, "PayLatam")["uid"]
     app.llm = FakeAI(AI_SCORES)
     app.evaluate([acme])
     app.llm = FakeAI(available=False)
@@ -132,7 +117,7 @@ def test_show_explains_the_fit_score_in_plain_words(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
 
-    shown = gmj_in_process("show", _job(app, "DataGmbH")["uid"][:8])
+    shown = gmj_in_process("show", job_of(app, "DataGmbH")["uid"][:8])
 
     assert shown.exit_code == 0, shown.output
     fit = _fit_section(shown.output)
@@ -163,15 +148,14 @@ def test_the_daily_report_gives_each_best_job_its_band_strengths_and_lacking_ite
 
     report = reports.daily(app).read_text(encoding="utf-8")
 
-    best = report.split("- Best opportunities:")[1].split("\n\n")[0].splitlines()
-    acme = next(i for i, line in enumerate(best) if "[Acme AI — Senior Product Manager, AI Platform]" in line)
-    assert best[acme].startswith("  - 91 Excellent · ")
-    assert best[acme + 1] == ("    - Strengths: Product Management responsibilities and ownership: the posting describes "
-                              "real product ownership (Product Strategy, Roadmapping, Product Discovery, "
-                              "Prioritization, Go-to-Market); Experience and seniority alignment: 20 of 20 points")
-    assert best[acme + 2] == ("    - Lacking: Company, product, and strategic alignment: you haven't set any "
-                              "preferred industries or signals in your Preferences; Technical and domain "
-                              "alignment: required by the posting, not proven by your Fact bank: SaaS")
+    acme = report_entry(report, "Acme AI")
+    assert acme[0].startswith("  - 91 Excellent · [Acme AI — Senior Product Manager, AI Platform]")
+    assert acme[1] == ("    - Strengths: Product Management responsibilities and ownership: the posting describes "
+                       "real product ownership (Product Strategy, Roadmapping, Product Discovery, "
+                       "Prioritization, Go-to-Market); Experience and seniority alignment: 20 of 20 points")
+    assert acme[2] == ("    - Lacking: Company, product, and strategic alignment: you haven't set any "
+                       "preferred industries or signals in your Preferences; Technical and domain "
+                       "alignment: required by the posting, not proven by your Fact bank: SaaS")
 
 
 OLD_JOBS_TABLE = """CREATE TABLE jobs (
@@ -208,4 +192,4 @@ def test_a_tracker_from_before_explanations_keeps_its_scores_and_explains_new_on
 
     earlier = app.tracker.job("0ldj0b0000000001")
     assert (earlier["stage"], earlier["fit_score"]) == ("qualified", 86)
-    assert fit_of(_job(app, "Acme AI"))["total"] == 91
+    assert fit_of(job_of(app, "Acme AI"))["total"] == 91

@@ -5,17 +5,13 @@ canned Claude Code JSON. The real Claude Code is never called from tests.
 """
 import json
 import os
-import subprocess
-import sys
 import time
-from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 from give_me_jobs.llm import UNTRUSTED_NOTE
-
-ROOT = Path(__file__).resolve().parents[1]
+from helpers import ROOT, fake_executable, gmj, jobs_file
 
 FAKE_CLAUDE = r'''
 import json, os, sys, time
@@ -70,13 +66,7 @@ class FakeClaude:
         self.log, self.replies_file = folder / "calls.jsonl", folder / "replies.json"
         script = folder / "fake_claude.py"
         script.write_text(FAKE_CLAUDE, encoding="utf-8")
-        if os.name == "nt":
-            (folder / "claude.cmd").write_text(
-                f'@echo off\r\n"{sys.executable}" "{script}" "{self.log}" "{self.replies_file}" %*\r\n', encoding="utf-8")
-        else:
-            exe = folder / "claude"
-            exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "{self.log}" "{self.replies_file}" "$@"\n')
-            exe.chmod(0o755)
+        fake_executable(folder, "claude", script, self.log, self.replies_file)
         monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
         self.reply(result("OK"))
 
@@ -92,20 +82,6 @@ class FakeClaude:
 @pytest.fixture()
 def claude(workspace, tmp_path, monkeypatch):
     return FakeClaude(tmp_path / "fake-claude", monkeypatch)
-
-
-def gmj(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    return subprocess.run([sys.executable, "-m", "give_me_jobs.cli", *args], input=stdin, capture_output=True,
-                          text=True, encoding="utf-8", env=env, timeout=120)
-
-
-def jobs_file(tmp_path, *picks: int) -> Path:
-    data = json.loads((ROOT / "tests" / "fixtures" / "sample_jobs.json").read_text(encoding="utf-8"))
-    chosen = [dict(data[i], published_at=(date.today() - timedelta(days=2)).isoformat()) for i in picks]
-    path = tmp_path / "jobs.json"
-    path.write_text(json.dumps(chosen), encoding="utf-8")
-    return path
 
 
 def test_scoring_goes_through_claude_code_with_every_tool_disabled(claude, tmp_path):

@@ -6,15 +6,13 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from give_me_jobs.local_files import create_missing
-
-ROOT = Path(__file__).resolve().parents[1]
+from helpers import ROOT, fake_executable
 
 FAKE_TOOL = r'''
 """Records its call; answers with the canned reply for that exact call, if any (else no output, exit code 0)."""
@@ -56,16 +54,8 @@ def run_setup(script: str, folder: Path, replies: dict | None = None,
     (fakes / "fake_tool.py").write_text(FAKE_TOOL, encoding="utf-8")
     replies_file.write_text(json.dumps(replies or {}), encoding="utf-8")
     for tool in ("uv", "git"):
-        if script.endswith(".ps1"):
-            (fakes / f"{tool}.cmd").write_text(
-                f'@echo off\r\n"{sys.executable}" "{fakes / "fake_tool.py"}" "{log}" "{replies_file}" {tool} %*\r\n',
-                encoding="utf-8")
-        else:
-            py, tool_py, log_file, replies_path = (Path(p).as_posix() for p in (sys.executable, fakes / "fake_tool.py",
-                                                                                   log, replies_file))
-            (fakes / tool).write_text(f'#!/bin/sh\nexec "{py}" "{tool_py}" "{log_file}" "{replies_path}" {tool} "$@"\n',
-                                      encoding="utf-8", newline="\n")
-            (fakes / tool).chmod(0o755)
+        fake_executable(fakes, tool, fakes / "fake_tool.py", log, replies_file, tool,
+                        shell="cmd" if script.endswith(".ps1") else "sh")
     path = [str(fakes), os.environ["PATH"]]
     if script.endswith(".ps1"):
         command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(folder / script)]

@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from helpers import fake_executable
+
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_PROFILE = ROOT / "profile.example"  # the fictional example candidate every test runs on
 PERSONAL_PROFILE = ROOT / "profile"  # the real Candidate's data: no test may open or list it
@@ -156,13 +158,7 @@ class FakeScheduler:
         script = folder / "fake_scheduler.py"
         script.write_text(FAKE_SCHEDULER, encoding="utf-8")
         for tool in ("schtasks", "crontab"):
-            if os.name == "nt":
-                (folder / f"{tool}.cmd").write_text(
-                    f'@echo off\r\n"{sys.executable}" "{script}" "{self.state_file}" {tool} %*\r\n', encoding="utf-8")
-            else:
-                exe = folder / tool
-                exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "{self.state_file}" {tool} "$@"\n')
-                exe.chmod(0o755)
+            fake_executable(folder, tool, script, self.state_file, tool)
         self.folder = folder
 
     def _state(self) -> dict:
@@ -222,6 +218,20 @@ def workspace(tmp_path, monkeypatch, scheduler):
     # No real Task Scheduler or crontab either: the fake scheduler comes first on PATH
     monkeypatch.setenv("PATH", os.pathsep.join([str(scheduler.folder), *path]))
     return tmp_path
+
+
+@pytest.fixture()
+def accented_workspace(workspace, monkeypatch):
+    """The throwaway workspace, moved into a folder whose name holds accents and symbols; GMJ_HOME follows it.
+
+    Every AI provider is kept out of reach, so the doctor never calls a real one."""
+    root = workspace / "busca de emprego — São Paulo → remoto"
+    root.mkdir()
+    for part in ("config", "profile", "data"):
+        shutil.move(str(workspace / part), str(root / part))
+    (root / "config" / "settings.local.yaml").write_text("llm:\n  provider: none\n", encoding="utf-8")
+    monkeypatch.setenv("GMJ_HOME", str(root))
+    return root
 
 
 @pytest.fixture()

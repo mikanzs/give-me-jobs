@@ -1,5 +1,10 @@
-"""Helpers shared by the test modules: sample job files, fake job boards and `gmj` driven in-process."""
+"""Helpers shared by the test modules: sample job files, fake job boards, fake executables, and `gmj` driven
+in-process or run as a real program."""
 import json
+import os
+import platform
+import subprocess
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -7,6 +12,39 @@ import httpx
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def fake_executable(folder: Path, name: str, script: Path, *args, shell: str | None = None) -> None:
+    """Put a `name` command in `folder` that runs the Python `script` with `args`, then its own arguments.
+
+    It is a .cmd launcher for Windows (cmd, PowerShell, Python's subprocess), or a /bin/sh script elsewhere and
+    for a POSIX shell on Windows (`shell="sh"`)."""
+    words = [sys.executable, script, *args]
+    if (shell or ("cmd" if os.name == "nt" else "sh")) == "cmd":
+        command = " ".join(f'"{w}"' for w in words)
+        (folder / f"{name}.cmd").write_text(f"@echo off\r\n{command} %*\r\n", encoding="utf-8")
+    else:
+        command = " ".join(f'"{Path(w).as_posix()}"' for w in words)
+        (folder / name).write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8", newline="\n")
+        (folder / name).chmod(0o755)
+
+
+def gmj(*args: str, system: str | None = None, stdin: str = "", env: dict | None = None, **redirect):
+    """`gmj` run as a real program against the workspace (GMJ_HOME), with `env` on top of this process's.
+
+    With `system`, the program behaves as if this machine ran that system. Its output is captured as UTF-8 text,
+    unless `stdout`/`stderr` are given: then they receive the raw bytes."""
+    if system and system != platform.system():
+        launcher = ["-c", f"import platform; platform.system = lambda: {system!r}; "
+                          "from give_me_jobs.cli import main; main()"]
+    else:
+        launcher = ["-m", "give_me_jobs.cli"]
+    environment = {**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}
+    run = dict(cwd=os.environ.get("GMJ_HOME"), env=environment, timeout=180)
+    if redirect:
+        return subprocess.run([sys.executable, *launcher, *args], **run, **redirect)
+    return subprocess.run([sys.executable, *launcher, *args], **run, input=stdin, capture_output=True, text=True,
+                          encoding="utf-8")
 
 
 def jobs_file(folder: Path, *picks: int) -> Path:

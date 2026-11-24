@@ -43,6 +43,14 @@ Invoke-Step "Commit guard" {
         $global:LASTEXITCODE = 0
     }
 }
+$schedule = "Schedule: weekday Runs and the weekly review (Preferences: schedule.*, apply.mode)"
+if ($env:GMJ_SKIP_SCHEDULE -eq "1") {
+    Write-Host "`n== $schedule"
+    Write-Host "  skipped (GMJ_SKIP_SCHEDULE=1): scheduled tasks left as they are"
+} else {
+    # Re-running replaces the two tasks; they run this folder, so install from the checkout you keep
+    Invoke-Step $schedule { uv run --no-sync gmj schedule install }
+}
 Invoke-Step "gmj doctor" { uv run --no-sync gmj doctor }
 
 Write-Host "`nDone. Run commands with: uv run gmj <command>   (or activate first: .\.venv\Scripts\Activate.ps1)"

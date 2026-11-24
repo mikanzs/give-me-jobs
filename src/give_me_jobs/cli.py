@@ -99,12 +99,21 @@ def doctor():
     typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
     typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
     typer.echo(f"  Apply mode: {s.get('apply.mode')}")
+    typer.echo(f"  Schedule: {_schedule_status(s)}")
     if not s.path("answers").exists():
         typer.echo(f"  Application answers: missing ({s.get('paths.answers')}): forms needing them will be queued")
         return
     typer.echo(f"  Unanswered fields in application_answers.yaml ({len(nulls)}): forms needing them will be queued")
     for n in nulls:
         typer.echo(f"     - {n}")
+
+
+def _schedule_status(s) -> str:
+    from . import scheduler
+    try:
+        return scheduler.status(s)
+    except Exception as e:  # the doctor reports; it never stops on a check
+        return f"could not check ({type(e).__name__}: {e})"
 
 
 def _ai_status(llm) -> str:
@@ -388,8 +397,13 @@ def run_weekly():
 # ---------------------------------------------------------------- scheduling
 @schedule_app.command("install")
 def schedule_install():
+    import subprocess
     from . import scheduler
-    typer.echo(scheduler.install(load_settings()))
+    try:
+        typer.echo(scheduler.install(load_settings()))
+    except (OSError, subprocess.CalledProcessError) as e:
+        typer.echo(f"schedule not installed: {e}", err=True)
+        raise typer.Exit(1)
 
 
 @schedule_app.command("uninstall")

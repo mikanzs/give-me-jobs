@@ -39,6 +39,14 @@ else
   echo "  not a git checkout (or git is not installed): commit guard not activated"
 fi
 
+step "Schedule: weekday Runs and the weekly review (Preferences: schedule.*, apply.mode)"
+if [ "${GMJ_SKIP_SCHEDULE:-}" = "1" ]; then
+  echo "  skipped (GMJ_SKIP_SCHEDULE=1): cron entries left as they are"
+else
+  # Re-running replaces the two cron lines; they run this folder, so install from the checkout you keep
+  uv run --no-sync gmj schedule install
+fi
+
 step "gmj doctor"
 uv run --no-sync gmj doctor
 

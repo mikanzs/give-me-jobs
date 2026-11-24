@@ -94,8 +94,114 @@ def personal_profile_reads():
     assert not reads, f"the test tried to read the personal profile: {reads}"
 
 
+FAKE_SCHEDULER = r'''
+"""Stands in for Task Scheduler's `schtasks` and cron's `crontab`, keeping its state in a JSON file."""
+import json, sys
+from pathlib import Path
+
+state_file, tool, args = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
+state = json.loads(state_file.read_text(encoding="utf-8"))
+state["calls"].append([tool, *args])
+upper = [a.upper() for a in args]
+out, err, code = "", "", 0
+
+
+def opt(flag):
+    return args[upper.index(flag) + 1] if flag in upper else None
+
+
+if tool == "schtasks":
+    tasks, verb, name = state["tasks"], upper[0] if args else "", opt("/TN")
+    if verb == "/CREATE" and name in tasks and "/F" not in upper:
+        err, code = "ERROR: Cannot create a file when that file already exists.\n", 1
+    elif verb == "/CREATE":
+        tasks[name] = {"schedule": opt("/SC"), "days": opt("/D"), "time": opt("/ST"), "run": opt("/TR"),
+                       "next_run": f"25/11/2026 {opt('/ST')}:00"}
+        out = f'SUCCESS: The scheduled task "{name}" has successfully been created.\n'
+    elif verb in ("/QUERY", "/DELETE") and name not in tasks:
+        err, code = "ERROR: The system cannot find the file specified.\n", 1
+    elif verb == "/QUERY":  # like the real one: verbose CSV whose quotes inside a field are not escaped
+        task = tasks[name]
+        row = ["FAKE-HOST", "\\" + name, task["next_run"], "Ready", "Interactive only", "N/A", "267011", "fake",
+               task["run"], "N/A"] + ["N/A"] * 18
+        out = ",".join(f'"{v}"' for v in row) + "\n"
+    elif verb == "/DELETE":
+        del tasks[name]
+        out = f'SUCCESS: The scheduled task "{name}" was successfully deleted.\n'
+    else:
+        err, code = "ERROR: Invalid argument/option.\n", 1
+elif tool == "crontab":
+    if args == ["-l"] and state["crontab"] is None:
+        err, code = "no crontab for user\n", 1
+    elif args == ["-l"]:
+        out = state["crontab"]
+    elif args == ["-"]:
+        state["crontab"] = sys.stdin.read()
+    else:
+        err, code = "crontab: usage error\n", 1
+state_file.write_text(json.dumps(state, indent=1), encoding="utf-8")
+sys.stdout.write(out)
+sys.stderr.write(err)
+sys.exit(code)
+'''
+
+
+class FakeScheduler:
+    """Fake `schtasks` and `crontab` first on PATH: no test can ever reach the machine's real scheduler."""
+
+    def __init__(self, folder: Path):
+        folder.mkdir()
+        self.state_file = folder / "state.json"
+        self.state_file.write_text(json.dumps({"tasks": {}, "crontab": None, "calls": []}), encoding="utf-8")
+        script = folder / "fake_scheduler.py"
+        script.write_text(FAKE_SCHEDULER, encoding="utf-8")
+        for tool in ("schtasks", "crontab"):
+            if os.name == "nt":
+                (folder / f"{tool}.cmd").write_text(
+                    f'@echo off\r\n"{sys.executable}" "{script}" "{self.state_file}" {tool} %*\r\n', encoding="utf-8")
+            else:
+                exe = folder / tool
+                exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "{self.state_file}" {tool} "$@"\n')
+                exe.chmod(0o755)
+        self.folder = folder
+
+    def _state(self) -> dict:
+        return json.loads(self.state_file.read_text(encoding="utf-8"))
+
+    def _save(self, state: dict) -> None:
+        self.state_file.write_text(json.dumps(state), encoding="utf-8")
+
+    @property
+    def tasks(self) -> dict:
+        """Task Scheduler's tasks by name: schedule, days, time, run (the command) and next_run."""
+        return self._state()["tasks"]
+
+    @property
+    def crontab(self) -> str | None:
+        return self._state()["crontab"]
+
+    @property
+    def calls(self) -> list[list[str]]:
+        return self._state()["calls"]
+
+    def add_task(self, name: str, run: str, next_run: str) -> None:
+        state = self._state()
+        state["tasks"][name] = {"schedule": "WEEKLY", "days": None, "time": None, "run": run, "next_run": next_run}
+        self._save(state)
+
+    def set_crontab(self, text: str) -> None:
+        state = self._state()
+        state["crontab"] = text
+        self._save(state)
+
+
 @pytest.fixture()
-def workspace(tmp_path, monkeypatch):
+def scheduler(tmp_path_factory):
+    return FakeScheduler(tmp_path_factory.mktemp("scheduler") / "bin")
+
+
+@pytest.fixture()
+def workspace(tmp_path, monkeypatch, scheduler):
     """A throwaway project: shared config, the example candidate as its profile, and an empty data dir.
 
     No local Preferences are copied, and the "is this job still open?" check is off, so no test depends on the
@@ -112,7 +218,9 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     # No real Claude Code in tests: drop every PATH folder holding a `claude`; tests that need one add a fake
     path = os.environ.get("PATH", "").split(os.pathsep)
-    monkeypatch.setenv("PATH", os.pathsep.join(d for d in path if not (d and shutil.which("claude", path=d))))
+    path = [d for d in path if not (d and shutil.which("claude", path=d))]
+    # No real Task Scheduler or crontab either: the fake scheduler comes first on PATH
+    monkeypatch.setenv("PATH", os.pathsep.join([str(scheduler.folder), *path]))
     return tmp_path
 
 

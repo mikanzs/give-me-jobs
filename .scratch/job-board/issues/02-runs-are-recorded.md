@@ -6,7 +6,7 @@ search tab read. See spec: Job board (Runs).
 
 **Blocked by:** foundation 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] A daily Run (live or offline) creates a Run record that is "in progress" while running and "finished" or "failed" afterwards, with counts
 - [ ] Jobs first ingested during a Run point to that Run; Jobs seen again keep their original Run

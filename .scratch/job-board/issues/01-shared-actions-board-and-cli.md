@@ -12,7 +12,7 @@ Job board (Updates, Pending questions, Concurrency).
 
 **Blocked by:** foundation 03 (Git repository with commit guard)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Each action is an operation of the agent core; the CLI commands keep their current behaviour and output while calling them
 - [ ] Confirming a submission stores the evidence as confirmation evidence marked as confirmed by the Candidate, and creates the Application when none exists

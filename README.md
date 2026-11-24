@@ -5,7 +5,7 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 
 | Need | What it does | Command |
 |---|---|---|
-| 1. Is my CV good enough? | Checks 3 things separately: parsing (layout), JD keyword coverage, qualifications. Decides **READY / LIGHT / CUSTOM / MANUAL** and builds a tailored DOCX only when it helps | `gmj cv check [job]` · `gmj cv tailor <job>` |
+| 1. Is my CV good enough? | Checks 3 things separately: parsing (layout), the ATS match (an estimate, ±10), qualifications. From that same ATS match it decides to **use your CV as it is, lightly optimise it, write a custom CV or ask for your review**, builds a tailored DOCX only when it helps, and shows the match before → after | `gmj cv check [job]` · `gmj cv tailor <job>` |
 | 2. Daily international jobs | Greenhouse/Lever/Ashby/Workable/SmartRecruiters boards + Remotive, RemoteOK, Himalayas, Jobicy (LATAM), Get on Board, WWR. Filters by title, freshness and **real Brazil/LATAM eligibility**, then scores 0-100 with your weights | `gmj discover` |
 | 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template | automatic · `gmj cover-letter <job>` |
 | 4. Apply | Fills the form in a real browser; stops on CAPTCHAs, logins and unknown/sensitive questions; "submitted" only with a confirmation | `gmj apply <job> --mode dry_run\|assisted\|auto` |

@@ -15,9 +15,15 @@ An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   caveats (what it is not and cannot know), posting_hash;
   requirements: kind (must_have | nice_to_have), skill (canonical), quote (the posting's own words; empty for a
   rough estimate), rating (met | partly_met | not_met | unknown) and evidence (the Fact bank bullet ids behind it).
+  tailoring (once the CV has been assessed for the Job): decision (READY | LIGHT_OPTIMIZATION | CUSTOM_CV |
+  MANUAL_REVIEW, stored codes the Candidate reads only in plain words), reasons (plain words), surface (the
+  Must-haves the Fact bank proves but the master CV doesn't name), before (the master CV's percent), after (the
+  Tailored CV's percent, None until one is built and matched, and for a CV used as it is), tailored (the Tailored
+  CV's percent, up_to, points, out_of, tier and rated requirements, worked out the same way), cv (the Tailored CV's
+  file name) and note (why there is no "after" value, when there should be one).
 Keys are stable for storage and the board; only labels, skills, quotes and caveats are shown to the Candidate.
-Later additions extend this shape without changing it: the knockout, title and readability checks, the employer's
-system (its ATS model, native label and tips), and the before and after tailoring values.
+Later additions extend this shape without changing it: the knockout, title and readability checks, and the
+employer's system (its ATS model, native label and tips).
 """
 from __future__ import annotations
 
@@ -29,6 +35,7 @@ from .profile import Profile, Taxonomy, jd_keywords
 from .textutil import contains_term, fold
 
 KINDS = {"must_have": 2, "nice_to_have": 1}  # a requirement's weight in the formula
+TAILORED = ("percent", "up_to", "tier", "points", "out_of", "requirements")  # kept of a Tailored CV's match
 CREDIT = {"met": 1.0, "partly_met": 0.5, "not_met": 0.0, "unknown": 0.0}
 LABELS = {"ai": "Estimate (±10)", "rough": "Rough estimate (no AI)"}
 NOT_REQUIREMENTS = ("languages", "company_signals")  # taxonomy categories a rough estimate leaves out
@@ -120,15 +127,17 @@ Return JSON: {{"ratings": [{{"skill": str, "rating": "met" | "partly_met" | "not
   "bullet_ids": [str]}}, ...]}}"""
 
 
-def rate(llm, requirements: list[dict], profile: Profile) -> list[dict]:
-    """Each requirement with the AI's rating against the Fact bank and the bullet ids it cites."""
-    data = llm.complete_json(RATE_SYSTEM, RATE_USER.format(profile=profile.condensed(),
+def rate(llm, requirements: list[dict], profile: Profile, cv: dict | None = None) -> list[dict]:
+    """Each requirement with the AI's rating against the Fact bank and the bullet ids it cites. With `cv`, a
+    Tailored CV (in cv.tailor's shape), the AI reads that CV instead, and a rating may cite only the bullets it holds."""
+    data = llm.complete_json(RATE_SYSTEM, RATE_USER.format(profile=profile.condensed() if cv is None else
+                                                           _cv_reading(cv, profile),
                                                            requirements=json.dumps(requirements, ensure_ascii=False)))
     by_skill = {}
     for item in data.get("ratings") or []:
         if isinstance(item, dict):
             by_skill.setdefault(canonical(str(item.get("skill") or "").strip(), profile.tax), item)
-    bullets = {b.id for b in profile.bullets}
+    bullets = {b.id for b in profile.bullets} if cv is None else set(_cv_bullets(cv))
     out = []
     for r in requirements:
         item = by_skill.get(r["skill"], {})
@@ -169,23 +178,66 @@ def explain(requirements: list[dict], method: str, posting: str, notes: list[str
             "posting_hash": posting_hash(posting)}
 
 
-def rough(posting: str, profile: Profile, tax: Taxonomy, notes: list[str] = ()) -> dict | None:
+def rough(posting: str, profile: Profile, tax: Taxonomy, notes: list[str] = (), cv: dict | None = None) -> dict | None:
     """The rough estimate (no AI): the posting's taxonomy terms, each once, met when the Fact bank has it. None when
-    the posting holds no term at all."""
+    the posting holds no term at all. With `cv`, a Tailored CV, a term is met only when that CV names it."""
     terms = {k: v for k, v in jd_keywords(tax, posting).items() if v["category"] not in NOT_REQUIREMENTS}
+    words = None if cv is None else fold(_cv_words(cv))
     requirements = []
     for skill, v in sorted(terms.items(), key=lambda kv: not kv[1]["required"]):
-        met = profile.has(skill)
+        met = profile.has(skill) if cv is None else any(contains_term(words, x) for x in tax.variants(skill))
         requirements.append({"kind": "must_have" if v["required"] else "nice_to_have", "skill": skill, "quote": "",
-                             "rating": "met" if met else "not_met", "evidence": _bullets_with(skill, profile) if met else []})
+                             "rating": "met" if met else "not_met",
+                             "evidence": _bullets_with(skill, profile, cv) if met else []})
     return explain(requirements, "rough", posting, notes) if requirements else None
 
 
-def _bullets_with(skill: str, profile: Profile) -> list[str]:
-    """The Fact bank bullets that name a skill (in any of its wordings), and those its verified equivalent cites."""
-    variants = next((vs for _, canon, vs in profile.tax.terms if canon == skill), [skill])
-    ids = [b.id for b in profile.bullets if any(contains_term(fold(b.text), v) for v in variants)]
-    return list(dict.fromkeys(ids + list(profile.verified.get(skill, []))))
+def _bullets_with(skill: str, profile: Profile, cv: dict | None = None) -> list[str]:
+    """The bullets that name a skill (in any of its wordings), and those its verified equivalent cites: the Fact
+    bank's, or only those a Tailored CV holds."""
+    variants = profile.tax.variants(skill)
+    bullets = {b.id: b.text for b in profile.bullets} if cv is None else _cv_bullets(cv)
+    ids = [i for i, text in bullets.items() if any(contains_term(fold(text), v) for v in variants)]
+    return list(dict.fromkeys(ids + [i for i in profile.verified.get(skill, []) if i in bullets]))
+
+
+def _cv_bullets(cv: dict) -> dict[str, str]:
+    """A Tailored CV's bullets by the id of the Fact bank bullet each one comes from."""
+    return {i: text for exp in cv["experience"] for role in exp["roles"]
+            for i, text in zip(role["bullet_ids"], role["bullets"])}
+
+
+def _cv_skills(cv: dict) -> list[str]:
+    return [s for group in (cv.get("skills") or {}).values() for s in group]
+
+
+def _cv_words(cv: dict) -> str:
+    """Everything a Tailored CV says, as one text."""
+    parts = [cv.get("headline") or "", cv.get("summary") or "",
+             *(exp.get("blurb") or "" for exp in cv["experience"]),
+             *(role["title"] for exp in cv["experience"] for role in exp["roles"]), *_cv_bullets(cv).values(),
+             *_cv_skills(cv), *(c["name"] for c in cv.get("certifications") or []),
+             *(e.get("degree") or "" for e in cv.get("education") or []),
+             *(f"{k} {v}" for k, v in (cv.get("languages") or {}).items())]
+    return "\n".join(p for p in parts if p)
+
+
+def _cv_reading(cv: dict, profile: Profile) -> str:
+    """A Tailored CV laid out for the AI the way the condensed Fact bank is, each bullet after its id."""
+    contact = cv.get("contact") or {}
+    lines = [f"Name: {contact.get('full_name', '')} — {cv.get('headline') or ''}",
+             f"Based in: {contact.get('location')}. Years in product management: {profile.years_pm}.",
+             "Summary: " + (cv.get("summary") or "").strip(), "Experience:"]
+    for exp in cv["experience"]:
+        for role in exp["roles"]:
+            lines.append(f"- {role['title']} @ {exp['company']} ({role['start']} – {role['end']})")
+            lines += [f"    [{i}] {text}" for i, text in zip(role["bullet_ids"], role["bullets"])]
+    lines += ["Skills: " + "; ".join(_cv_skills(cv)),
+              "Certifications: " + "; ".join(c["name"] for c in cv.get("certifications") or []),
+              "Education: " + "; ".join(f"{e.get('degree', '')}, {e.get('institution', '')}"
+                                        for e in cv.get("education") or []),
+              "Languages: " + ", ".join(f"{k} ({v})" for k, v in (cv.get("languages") or {}).items())]
+    return "\n".join(lines)
 
 
 def ats_of(row) -> dict | None:
@@ -222,9 +274,24 @@ def _requirement(r: dict) -> str:
     return f"    {MARKS[r['rating']]} {r['skill']}: {RATING_WORDS[r['rating']]}{quote}{evidence}"
 
 
+def tailoring_lines(ats: dict) -> list[str]:
+    """The match before → after tailoring, and which requirements read differently on the Tailored CV. Nothing
+    until a Tailored CV has been matched (a CV used as it is has no "after")."""
+    t = ats.get("tailoring") or {}
+    if t.get("after") is None:
+        return [f"  Before → after tailoring: {t['before']}% → no value yet. {t['note']}"] if t.get("note") else []
+    tailored = t["tailored"]
+    tiers = f" · Tier {ats['tier']} → {tailored['tier']}" if ats["tier"] and tailored["tier"] else ""
+    before = {r["skill"]: r["rating"] for r in ats["requirements"]}
+    changed = [f"{r['skill']} {RATING_WORDS[before[r['skill']]]} → {RATING_WORDS[r['rating']]}"
+               for r in tailored["requirements"] if before.get(r["skill"], r["rating"]) != r["rating"]]
+    return [f"  Before → after tailoring: {t['before']}% → {t['after']}%{tiers}",
+            *(["    On the Tailored CV: " + "; ".join(changed)] if changed else [])]
+
+
 def render_ats(ats: dict) -> list[str]:
     """The ATS match as plain-word lines, for `gmj show`."""
-    lines = [f"ATS match: {headline(ats)}"]
+    lines = [f"ATS match: {headline(ats)}", *tailoring_lines(ats)]
     for kind in KINDS:
         group = [r for r in ats["requirements"] if r["kind"] == kind]
         if not group:

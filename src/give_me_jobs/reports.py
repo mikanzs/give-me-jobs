@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .ats_match import ats_of, headline as ats_headline
+from .cv.ats import decision_words
 from .explanation import BANDS, fit_of
 from .textutil import today
 
@@ -30,8 +31,13 @@ def _best_job(r, fit: dict | None) -> list[str]:
 
 
 def _ats_line(ats: dict | None) -> list[str]:
-    """A best Job's ATS match, labelled as the estimate it is (kept apart from its Fit score)."""
-    return [f"    - ATS match: {ats_headline(ats)}"] if ats else []
+    """A best Job's ATS match, labelled as the estimate it is (kept apart from its Fit score), with its value
+    before → after tailoring once a Tailored CV has been matched."""
+    if not ats:
+        return []
+    t = ats.get("tailoring") or {}
+    tailored = f" · before → after tailoring: {t['before']}% → {t['after']}%" if t.get("after") is not None else ""
+    return [f"    - ATS match: {ats_headline(ats)}{tailored}"]
 
 
 def daily(app, run: dict | None = None) -> Path:
@@ -85,7 +91,7 @@ def daily(app, run: dict | None = None) -> Path:
     L += ["", "## CV and ATS",
           f"- Job-specific CVs generated today: **{len(custom)}**"]
     for r in t.jobs(where="cv_version IS NOT NULL AND cv_version<>'' AND discovered_at=?", params=(d,))[:10]:
-        L.append(f"  - {r['company']}: {Path(r['cv_version']).name} ({r['cv_assessment']})")
+        L.append(f"  - {r['company']}: {Path(r['cv_version']).name} ({decision_words(r['cv_assessment'])})")
     L.append("- Recurring ATS/parsing warnings: " + ("; ".join(f"{k} ×{v}" for k, v in issues.most_common(4)) or "none"))
     L += ["", "## Follow-up",
           f"- Follow-ups due (no reply sent automatically): **{len(due)}**" + "".join(f"\n  - {a['company']} — {a['title']} (applied {a['application_date']})" for a in due),
@@ -105,7 +111,7 @@ def weekly(app) -> Path:
     apps = t.applications("a.application_date>=?", (since,))
     by_status = Counter(a["current_status"] for a in t.applications())
     responded = [a for a in apps if a["current_status"] in ("Interview", "Assessment", "Rejected", "Offer", "Info Requested")]
-    by_cv = Counter((a["cv_assessment"], a["current_status"]) for a in t.applications())
+    by_cv = Counter((decision_words(a["cv_assessment"]), a["current_status"]) for a in t.applications())
     gaps, addable = Counter(), Counter()
     for r in t.jobs(where="cv_report IS NOT NULL AND discovered_at>=?", params=((date.today() - timedelta(days=30)).isoformat(),)):
         rep = json.loads(r["cv_report"])

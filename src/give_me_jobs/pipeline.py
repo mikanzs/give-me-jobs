@@ -153,13 +153,49 @@ class App:
                                    [f"The AI couldn't read the posting's requirements ({type(e).__name__})."])
 
     # ----------------------------------------------------------------- prepare
-    def assess_cv(self, uid: str) -> cv_ats.CVAssessment:
+    def assess_cv(self, uid: str, cv_path: Path | None = None) -> cv_ats.CVAssessment:
+        """The tailoring decision for the master CV (or another CV file, then not stored), taken from the Job's ATS
+        match: the stored one, or one worked out now. The match records the decision and its "before" value."""
         j = self.tracker.job(uid)
+        match = ats_match.ats_of(j)
+        if match is None:
+            match = self.ats_match(j)
+            self.tracker.update_job(j["uid"], ats_explanation=match)
         unmet = json.loads(j["fit_reasons"] or "{}").get("unmet_mandatory", []) if j["fit_reasons"] else []
-        a = cv_ats.assess(self.s.path("master_cv"), j["description"], j["title"], j["ats"], self.profile, self.tax,
-                          unmet_mandatory=unmet, cv_language=self.s.get("cv.language", "en"))
-        self.tracker.update_job(j["uid"], cv_assessment=a.decision, cv_report=a.to_dict())
+        a = cv_ats.assess(cv_path or self.s.path("master_cv"), j["description"], j["title"], j["ats"], self.profile,
+                          self.tax, unmet_mandatory=unmet, cv_language=self.s.get("cv.language", "en"), match=match)
+        if cv_path is None:
+            if match is not None:
+                match["tailoring"] = {"decision": a.decision, "reasons": a.reasons, "surface": a.surface,
+                                      "before": match["percent"], "after": None, "tailored": None, "cv": None,
+                                      "note": None}
+            self.tracker.update_job(j["uid"], cv_assessment=a.decision, cv_report=a.to_dict(), ats_explanation=match)
         return a
+
+    def _match_tailored(self, uid: str, cv: dict, cv_name: str) -> None:
+        """The ATS match worked out again on a Tailored CV, the way the master CV's was (the AI reads the Tailored
+        CV against the same requirements, or the rough estimate counts the terms it names), stored as the "after"
+        value next to the "before"."""
+        j = self.tracker.job(uid)
+        match = ats_match.ats_of(j)
+        if not match or "tailoring" not in match:
+            return
+        tailored, note = None, None
+        if match["method"] == "rough":
+            tailored = ats_match.rough(j["description"], self.profile, self.tax, cv=cv)
+        elif not self.llm.available:
+            note = "The AI isn't available to read the Tailored CV, so there is no \"after\" value yet."
+        else:
+            requirements = self.tracker.requirement_analysis(match["posting_hash"]) or [
+                {k: r[k] for k in ("kind", "skill", "quote")} for r in match["requirements"]]
+            try:
+                tailored = ats_match.explain(ats_match.rate(self.llm, requirements, self.profile, cv=cv), "ai",
+                                             j["description"])
+            except Exception as e:
+                note = f"The AI couldn't read the Tailored CV ({type(e).__name__}), so there is no \"after\" value yet."
+        match["tailoring"].update(cv=cv_name, after=tailored["percent"] if tailored else None, note=note,
+                                  tailored={k: tailored[k] for k in ats_match.TAILORED} if tailored else None)
+        self.tracker.update_job(uid, ats_explanation=match)
 
     def _onboarding_refusal(self) -> dict | None:
         """Scores, materials and applications need the Candidate's own Fact bank; jobs are left untouched until then."""
@@ -181,7 +217,9 @@ class App:
         if a.decision == cv_ats.MANUAL:
             self.tracker.update_job(j["uid"], stage="blocked", notes="CV manual review: " + "; ".join(a.reasons))
             return {"status": "manual_review", "detail": a.reasons}
-        cv_path, changes = build_cv(self.s, self.llm, self.profile, self.tax, self.tracker.job(j["uid"]), a)
+        cv_path, changes, tailored = build_cv(self.s, self.llm, self.profile, self.tax, self.tracker.job(j["uid"]), a)
+        if tailored is not None:
+            self._match_tailored(j["uid"], tailored, Path(cv_path).name)
         fr = json.loads(j["fit_reasons"] or "{}") if j["fit_reasons"] else {}
         need, why = cover_needed(j["fit_score"], form_requires_cover, fr.get("cover_letter_recommended", False),
                                  int(self.s.get("cover_letter.auto_when_fit_at_least", 85)))

@@ -9,7 +9,7 @@ from give_me_jobs.ats_match import ats_of
 from give_me_jobs.config import load_settings
 from give_me_jobs.explanation import fit_of
 from give_me_jobs.pipeline import App
-from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, GENERATIVE, PAYMENTS_PM, answering, ats_ai, edit_fact_bank,
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, GENERATIVE, PAYMENTS_PM, answering, ats_ai, cv_at, edit_fact_bank,
                      evaluated, gmj_in_process, ipe_job, job_of, jobs_file, met, ratings)
 
 
@@ -25,7 +25,7 @@ def test_a_job_scored_before_its_fact_bank_bullet_changed_reads_stale(workspace,
 
 def test_rescoring_works_the_stale_scores_out_again_from_the_changed_fact_bank(workspace, app, sample_jobs):
     app.ingest(sample_jobs)
-    app.evaluate()  # no AI: Acme AI's rough estimate is 85%, Generative AI not in the Fact bank
+    app.evaluate()  # no AI: Acme AI's rough estimate is 79%, Generative AI not in the Fact bank
     acme = job_of(app, "Acme AI")
     assert "Generative AI" in [g["term"] for g in fit_of(acme)["gaps"]]
 
@@ -35,9 +35,11 @@ def test_rescoring_works_the_stale_scores_out_again_from_the_changed_fact_bank(w
     acme = job_of(app, "Acme AI")
     assert acme["uid"] in done["rescored"]
     ats = ats_of(acme)
-    # Generative AI, a term of the posting's requirements (2 points), is now in the Fact bank: 35 of 39 points
-    assert (ats["percent"], ats["points"], ats["out_of"]) == (90, 35, 39)
-    assert next(r for r in ats["requirements"] if r["skill"] == "Generative AI")["evidence"] == ["arp_spm_1"]
+    # Generative AI, a term of the posting's requirements, is now proven by the Fact bank, but the master CV still
+    # doesn't name it: the match stays at 31 of 39 points, and a Tailored CV could surface it
+    assert (ats["percent"], ats["points"], ats["out_of"]) == (79, 31, 39)
+    generative = next(r for r in ats["requirements"] if r["skill"] == "Generative AI")
+    assert (generative["rating"], generative["surface"], generative["proof"]) == ("not_met", True, ["arp_spm_1"])
     assert "Generative AI" not in [g["term"] for g in fit_of(acme)["gaps"]]
     assert app.stale(acme) == []
 
@@ -52,10 +54,11 @@ def test_the_next_run_rescores_the_jobs_whose_fact_bank_changed(workspace, app, 
     assert run.exit_code == 0, run.output
     app = App(load_settings(workspace))
     acme = job_of(app, "Acme AI")
-    assert (ats_of(acme)["percent"], app.stale(acme)) == (90, [])
+    generative = next(r for r in ats_of(acme)["requirements"] if r["skill"] == "Generative AI")
+    assert (generative["surface"], app.stale(acme)) == (True, [])
     report = next((workspace / "data" / "reports").glob("*.md")).read_text(encoding="utf-8")
     scored = len(app.tracker.jobs(stage=["qualified", "review", "low_fit", "prepared", "blocked", "manual"]))
-    assert (f"- Scores worked out again, as your Fact bank, Application answers or Preferences changed: "
+    assert (f"- Scores worked out again, as your Fact bank, master CV, Application answers or Preferences changed: "
             f"**{scored}**") in report.splitlines()
 
 
@@ -80,6 +83,7 @@ def test_a_changed_application_answer_redoes_the_knockout_check_without_asking_t
     assert ats_of(app.tracker.job(uid))["checks"]["knockout"]["status"] == "unknown"
     fit = fit_of(app.tracker.job(uid))
 
+    answering(workspace, "identity", years_pm_experience=8)
     app = answering(workspace, authorized_to_work_in_brazil=True)
     app.llm = ats_ai(IPE_REQUIREMENTS, IPE_RATINGS)
     assert app.stale(app.tracker.job(uid)) == ["answers"]
@@ -203,7 +207,7 @@ def test_a_prepared_job_that_still_qualifies_stays_ready_to_apply_after_rescorin
     app.rescore()
 
     acme = job_of(app, "Acme AI")
-    assert (acme["stage"], acme["notes"], ats_of(acme)["percent"]) == ("prepared", notes, 90)
+    assert (acme["stage"], acme["notes"], ats_of(acme)["percent"]) == ("prepared", notes, 79)
     assert acme["uid"] in [r["uid"] for r in app.apply_queue("assisted")]
 
 
@@ -227,8 +231,8 @@ def test_jobs_past_applying_keep_the_scores_they_were_applied_or_closed_with(wor
         job = app.tracker.job(uid)
         assert (job["fit_explanation"], job["ats_explanation"]) == (fit, ats)
     assert (app.tracker.job(applied["uid"])["stage"], app.tracker.job(closed["uid"])["stage"]) == ("applied", "closed")
-    assert ("These scores were worked out before your Fact bank changed; they are kept as they were, as you applied "
-            "to this Job.") in gmj_in_process("show", applied["uid"][:8]).output.splitlines()
+    assert ("These scores were worked out before your Fact bank changed; they are kept as they were, as an Application "
+            "was made for this Job.") in gmj_in_process("show", applied["uid"][:8]).output.splitlines()
 
 
 def test_a_forced_re_evaluation_keeps_the_match_before_and_after_tailoring(app, sample_jobs):
@@ -248,8 +252,26 @@ def test_a_job_scored_before_inputs_were_recorded_reads_stale_and_is_rescored(ap
     del fit["inputs"], ats["inputs"]
     app.tracker.update_job(acme["uid"], fit_explanation=fit, ats_explanation=ats)  # as an older tracker holds it
 
-    assert app.stale(job_of(app, "Acme AI")) == ["fact_bank", "answers", "preferences"]
+    assert app.stale(job_of(app, "Acme AI")) == ["fact_bank", "master_cv", "answers", "preferences"]
     assert acme["uid"] in app.rescore()["rescored"]
+    assert app.stale(job_of(app, "Acme AI")) == []
+
+
+def test_a_new_master_cv_makes_the_ats_match_stale_and_rescoring_reads_it(workspace, app, sample_jobs):
+    from give_me_jobs.cv.render import render_cv
+    from give_me_jobs.cv.tailor import base_cv
+    app.ingest(sample_jobs)
+    app.evaluate()  # no AI: 79%, the master CV never names technical product management
+    cv = base_cv(app.profile)
+    cv["skills"]["Product Management"].append("Technical Product Management")  # the Fact bank proves it
+    render_cv(cv, workspace / "profile" / "master_cv.docx")
+
+    app = cv_at(workspace, "master_cv.docx")
+    assert app.stale(job_of(app, "Acme AI")) == ["master_cv"]
+    app.rescore()
+
+    ats = ats_of(job_of(app, "Acme AI"))
+    assert (ats["percent"], ats["points"], ats["out_of"]) == (85, 33, 39)  # 2 points more, named by the new CV
     assert app.stale(job_of(app, "Acme AI")) == []
 
 
@@ -261,7 +283,7 @@ def test_a_job_scored_before_explanations_were_stored_reads_stale_and_is_rescore
 
     assert app.stale(job_of(app, "Acme AI")) == ["fact_bank", "preferences"]
     assert acme["uid"] in app.rescore()["rescored"]
-    assert (app.stale(job_of(app, "Acme AI")), ats_of(job_of(app, "Acme AI"))["percent"]) == ([], 85)
+    assert (app.stale(job_of(app, "Acme AI")), ats_of(job_of(app, "Acme AI"))["percent"]) == ([], 79)
 
 
 def test_show_says_when_scores_are_out_of_date_and_gmj_rescore_brings_them_up_to_date(workspace, app, sample_jobs):
@@ -281,7 +303,7 @@ def test_show_says_when_scores_are_out_of_date_and_gmj_rescore_brings_them_up_to
     assert rescored.output.splitlines()[0].startswith("Fit score, ATS match and checks worked out again for ")
     assert f"  {uid[:8]}  Acme AI — Senior Product Manager, AI Platform" in rescored.output.splitlines()
     assert "Out of date" not in after.output
-    assert "ATS match: 90% · Rough estimate (no AI)" in after.output.splitlines()
+    assert "ATS match: 79% · Rough estimate (no AI)" in after.output.splitlines()
     assert gmj_in_process("rescore").output.strip() == "Every score is up to date: nothing to rescore."
 
 
@@ -296,6 +318,6 @@ def test_gmj_rescore_with_a_job_id_rescores_that_job_unless_it_is_past_applying_
     filtered = gmj_in_process("rescore", old["uid"][:8])
 
     assert one.output.splitlines()[0] == "Fit score, ATS match and checks worked out again for 1 Job:"
-    assert applied.output.strip() == "Not rescored: you applied to this Job, so it keeps the scores it had then."
+    assert applied.output.strip() == "Not rescored: an Application was made for this Job, so it keeps the scores it had then."
     assert filtered.output.strip() == (f"Not rescored: this Job was filtered out, so its scores aren't kept up to "
                                        f"date (`gmj evaluate {old['uid'][:8]}` evaluates it from the start).")

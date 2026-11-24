@@ -98,6 +98,20 @@ def test_an_icims_job_uses_the_general_model_with_the_note_that_icims_ranks_agai
     assert ats["percent"] == 82  # the estimate itself is the same on every system: 9 of 11 points
 
 
+def test_a_gupy_job_uses_the_general_model_with_the_note_that_gupy_ranks_against_other_applicants(app, sample_jobs):
+    ats = _on(app, sample_jobs, "gupy")
+
+    system = ats["system"]
+    assert (system["name"], system["model"], system["native_label"]) == ("Gupy", "general", None)
+    assert "ranks you against the other applicants for the same job" in system["note"]
+    assert system["verification"] == "general_rules"
+    # Gupy's own tips (its Experiência and Habilidades fields) and the file formats it documents still apply
+    assert "Fill in the Experiência and Habilidades fields yourself; they are what the AI ranks, not your CV file." \
+        in system["tips"] and GENERAL_TIP not in system["tips"]
+    assert ats["checks"]["readability"]["limits"]["formats"] == ["pdf", "doc", "docx"]
+    assert ats["percent"] == 82
+
+
 @pytest.mark.parametrize("detected, key", [("", "unknown"), ("unknown", "unknown"), ("bamboohr", "bamboohr")])
 def test_a_job_on_an_unknown_or_unmodelled_system_uses_the_general_model(app, sample_jobs, detected, key):
     ats = _on(app, sample_jobs, detected)
@@ -124,7 +138,7 @@ def _sections() -> set[str]:
     ("workday", "Workday", "grade B", "partly_unverified"),
     ("smartrecruiters", "SmartRecruiters", "3 stars (High)", "partly_unverified"),
     ("icims", "iCIMS", None, "general_rules"),
-    ("gupy", "Gupy", None, "partly_unverified"),  # a ranked list with no number or label
+    ("gupy", "Gupy", None, "general_rules"),  # a ranked list with no number or label
 ])
 def test_each_systems_model_gives_its_label_its_verification_status_and_the_research_it_comes_from(
         app, sample_jobs, detected, name, label, verification):
@@ -141,6 +155,8 @@ def test_what_the_research_saw_only_in_search_snippets_is_marked_unverified(app,
     lever = _on(app, sample_jobs, "lever")
 
     assert "the file formats and the 10 MB limit (snippet only)" in lever["system"]["unverified"]
+    assert any(fact.startswith("what Talent Fit reads") and fact.endswith("(snippet only)")
+               for fact in lever["system"]["unverified"])  # the help center article behind "What it reads"
     assert lever["checks"]["readability"]["limits"] == {"formats": ["docx", "pdf", "rtf", "html", "odt"], "max_mb": 10,
                                                         "source": "Lever (unverified)"}
 
@@ -241,16 +257,14 @@ def test_rescoring_after_an_answers_change_refreshes_the_employers_system_with_t
     del stored["system"]  # as stored before the employer's system was recorded
     app.tracker.update_job(acme["uid"], ats_explanation=stored)
     app.tracker.commit()
-    oversized_cv(workspace)  # a new master CV, over Greenhouse's 2.5 MB
-    cv_at(workspace, "big_cv.pdf")
     app = answering(workspace, authorized_to_work_in_brazil=True)
 
     done = app.rescore()
 
     assert done["rechecked"] == [acme["uid"]]  # only the checks are worked out again, with the system's block
     ats = ats_of(job_of(app, "Acme AI"))
-    assert (ats["percent"], ats["tier"], ats["checks"]["readability"]["status"]) == (82, "B", "high")
-    assert (ats["system"]["name"], ats["system"]["native_label"]) == ("Greenhouse", "Needs manual review")
+    assert (ats["percent"], ats["tier"], ats["checks"]["readability"]["status"]) == (82, "B", "low")
+    assert (ats["system"]["name"], ats["system"]["native_label"]) == ("Greenhouse", "Good")
     assert ats["checks"]["readability"]["limits"] == GREENHOUSE_LIMITS
 
 
@@ -273,7 +287,7 @@ def test_the_daily_report_gives_each_best_job_its_employers_system_and_how_far_i
     app.evaluate()  # no AI: rough estimates
     estimate(app, "Acme AI", ACME_REQUIREMENTS, met(4, 1))
     estimate(app, "PayLatam", [{"kind": "must_have", "skill": "SQL", "quote": "Comfortable with SQL"}],
-              [{"skill": "SQL", "rating": "partly_met", "bullet_ids": ["arp_pm_1"]}])  # on Lever
+              [{"skill": "SQL", "rating": "partly_met", "references": ["arp_pm_1"]}])  # on Lever
 
     report = reports.daily(app).read_text(encoding="utf-8")
 

@@ -98,7 +98,7 @@ def _preferred_in(kw: dict, jd_folded: str, preferred: tuple[str, ...], tax: Tax
     contains it. Two terms for the same keyword count once."""
     out, seen = [], set()
     for term in preferred:
-        keyword = next((canon for _, canon, variants in tax.terms if fold(term) in {fold(v) for v in variants}), None)
+        keyword = tax.canonical(term)
         found = keyword in kw if keyword else contains_term(jd_folded, term)
         if found and (keyword or fold(term)) not in seen:
             seen.add(keyword or fold(term))

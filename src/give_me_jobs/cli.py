@@ -182,17 +182,16 @@ def evaluate(uid: Optional[str] = typer.Argument(None), all_new: bool = True):
 
 @app.command()
 def rescore(uid: Optional[str] = typer.Argument(None, help="Job id; omit for every Job whose scores are out of date")):
-    """Work scores out again after your Fact bank, Application answers or Preferences changed (the next Run does it
-    too). With a job id, that Job is rescored even when it is up to date."""
-    from .freshness import KEPT_WORDS, PAST_APPLYING, RESCORED
+    """Work scores out again after your Fact bank, master CV, Application answers or Preferences changed (the next Run
+    does it too). With a job id, that Job is rescored even when it is up to date."""
+    from .freshness import PAST_APPLYING, RESCORED, kept_why
     a = _app()
     j = _job(a, uid) if uid else None
     if j is not None and j["stage"] in PAST_APPLYING:
-        typer.echo(f"Not rescored: {KEPT_WORDS[j['stage']]}, so it keeps the scores it had then.")
+        typer.echo(f"Not rescored: {kept_why(j['stage'])}, so it keeps the scores it had then.")
         return
     if j is not None and j["stage"] not in RESCORED:
-        why = KEPT_WORDS.get(j["stage"], f"this Job is {j['stage'].replace('_', ' ')}")
-        typer.echo(f"Not rescored: {why}, so its scores aren't kept up to date "
+        typer.echo(f"Not rescored: {kept_why(j['stage'])}, so its scores aren't kept up to date "
                    f"(`gmj evaluate {j['uid'][:8]}` evaluates it from the start).")
         return
     done = a.rescore([j["uid"]], force=True) if j is not None else a.rescore()
@@ -225,18 +224,19 @@ def show(uid: str):
     a = _app()
     j = _job(a, uid)
     typer.echo(f"\n{j['company']} — {j['title']}  [{j['uid'][:8]}]\n{j['url']}\napply: {j['apply_url']}  (ATS: {j['ats'] or 'unknown'})")
-    typer.echo(f"stage: {j['stage']} · published: {j['published_at']} · location: {j['location']}")
-    typer.echo(f"eligibility: {j['eligibility_evidence']}")
+    from . import wording
+    typer.echo(f"{wording.stage(j['stage'])} · published: {j['published_at']} · location: {j['location']}")
+    typer.echo(f"Eligibility: {wording.eligibility_evidence(j['eligibility'], j['eligibility_evidence'])}")
     from .freshness import out_of_date
     stale = out_of_date(j, a.stale(j))
     if stale:
         typer.echo(stale)
-    fit = fit_of(j, int(a.s.get("scoring.apply_threshold", 75)), int(a.s.get("scoring.review_threshold", 65)))
+    fit = fit_of(j, a.s.thresholds)
     if fit:
         typer.echo("\n".join(render_fit(fit, {b.id: b.text for b in a.profile.bullets})))
     ats = ats_of(j)
     if ats:
-        typer.echo("\n".join(render_ats(ats)))
+        typer.echo("\n".join(render_ats(ats, a.profile.references)))
     if j["cv_assessment"]:
         from .cv.ats import decision_words
         rep = json.loads(j["cv_report"])
@@ -258,36 +258,38 @@ def cv_check(uid: Optional[str] = typer.Argument(None, help="Job id; omit for th
     if not uid:
         typer.echo(ats.baseline_report(cv or a.s.path("master_cv"), a.profile))
         return
-    from .ats_match import ats_of, headline
-    j = _job(a, uid)
-    r = a.assess_cv(j["uid"], cv_path=cv)  # the master CV's decision is stored with the Job
-    match = ats_of(a.tracker.job(j["uid"]))
-    typer.echo(f"Decision: {ats.decision_words(r.decision)}\n  " + "\n  ".join(r.reasons))
+    from .ats_match import headline, is_rough
     from .ats_models import headline as system_headline
-    from .checks import limits_text, readability
-    model = a.ats_models.for_system(j["ats"])
+    from .checks import MARKS, limits_text, readability
+    j = _job(a, uid)
+    # the master CV's decision is stored with the Job (when it passed Eligibility and the pre-filter)
+    r, match = a.assessment.assess_cv(a.llm, j["uid"], cv)
+    typer.echo(f"Decision: {ats.decision_words(r.decision)}\n  " + "\n  ".join(r.reasons))
+    model = a.assessment.models.for_system(j["ats"])
     read = readability(cv or a.s.path("master_cv"), r.parsing, model.limits)  # the check the decision reads
     typer.echo(f"\n1) CV readability: {read['summary']} ({read['file']}; {limits_text(read['limits'])})")
     if match and match.get("system"):
-        typer.echo(f"   Employer's system: {system_headline(match['system'], match['method'])}")
+        typer.echo(f"   Employer's system: {system_headline(match['system'], is_rough(match))}")
     for c in read["items"]:
-        typer.echo(f"   {c['status'].upper():<4} {c['label']}: {c['detail']}")
+        typer.echo(f"   {MARKS[c['status']]} {c['label']}: {c['detail']}")
     typer.echo(f"2) ATS match: {headline(match)}" if match else
                "2) ATS match: the posting states no requirement to match your CV against")
     typer.echo(f"   in your CV: {', '.join(r.covered) or '—'}\n   can be surfaced truthfully (your Fact bank proves it, "
                f"your CV doesn't name it): {', '.join(r.addable) or '—'}\n   not in your Fact bank (never added): "
                f"{', '.join(r.gaps) or '—'}")
-    typer.echo("3) Qualifications:")
-    for c in r.qualification or []:
-        typer.echo(f"   {c.status.upper():<4} {c.name}: {c.detail}")
+    typer.echo("3) Qualifications:" if r.qualification else "3) Qualifications: nothing the posting asks of your record")
+    for c in r.qualification:
+        typer.echo(f"   {MARKS[c.status]} {ats.QUALIFICATION_LABELS[c.name]}: {c.detail}")
 
 
 @cv_app.command("tailor")
 def cv_tailor(uid: str):
     """Prepare the CV (and cover letter when it adds value) for a job."""
+    from . import wording
     from .cv.ats import decision_words
     a = _app()
     r = a.prepare(_job(a, uid)["uid"], check_live=False)
+    r["status"] = wording.prepared(r["status"])  # plain words, never the stored codes
     if "decision" in r:
         r["decision"] = decision_words(r["decision"])
     typer.echo(json.dumps(r, indent=2, ensure_ascii=False))

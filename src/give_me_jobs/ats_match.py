@@ -3,18 +3,23 @@ estimate (±10), never the employer's score, and never blended with the Fit scor
 
 The headline is requirement coverage, Workable's published formula: the posting's Must-haves weigh 2 and its
 Nice-to-haves 1, a partly met requirement earns half, and unknowns count as not met but give an "up to" value. The
-tier follows Workday HiredScore's logic (A-D).
+tier follows Workday HiredScore's logic (A-D). It rates what the master CV shows, as an employer's system reads the
+CV, not the Fact bank; what only the Fact bank proves "could be surfaced by tailoring", and a Tailored CV is rated
+the same way for the "after" value.
 
 Without an AI (or when it can't read the posting) the number is a rough estimate instead: the share of the
-keyword taxonomy's terms in the posting that the Fact bank also has, with the same weights (a term in the
-posting's requirements section counts 2, any other 1), each term counted once, and no tier.
+keyword taxonomy's terms in the posting that the CV names, with the same weights (a term in the posting's
+requirements section counts 2, any other 1), each term counted once, and no tier.
 
 An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   percent and up_to (whole numbers; equal when nothing is unknown), points and out_of (the formula's sums), tier
   (A-D, None for a rough estimate), method (ai | rough), label (what the Candidate reads next to the number),
   caveats (what it is not and cannot know), posting_hash;
   requirements: kind (must_have | nice_to_have), skill (canonical), quote (the posting's own words; empty for a
-  rough estimate), rating (met | partly_met | not_met | unknown) and evidence (the Fact bank bullet ids behind it).
+  rough estimate), rating (met | partly_met | not_met | unknown: how the CV shows it), evidence (what in the CV
+  backs the rating: bullet ids, and "language:", "education:" or "certification:" references to Fact bank entries),
+  proof (the Fact bank references proving the skill) and surface (true when the Fact bank proves what the CV doesn't
+  show: a Tailored CV could surface it truthfully).
   checks: the Knockout, title & seniority and CV readability checks, kept apart from the percent (see checks.py).
   inputs: fingerprints of the Fact bank and the Application answers it was worked out from (see freshness.py).
   tailoring (once the CV has been assessed for the Job): decision (READY | LIGHT_OPTIMIZATION | CUSTOM_CV |
@@ -36,10 +41,11 @@ import math
 
 from .ats_models import render_system
 from .checks import render_checks
+from .cv import tailor
 from .profile import Profile, Taxonomy, jd_keywords
-from .textutil import contains_term, fold
+from .textutil import contains_term, fold, points
 
-KINDS = {"must_have": 2, "nice_to_have": 1}  # a requirement's weight in the formula
+WEIGHTS = {"must_have": 2, "nice_to_have": 1}  # a requirement's weight in the formula
 TAILORED = ("percent", "up_to", "tier", "points", "out_of", "requirements")  # kept of a Tailored CV's match
 CREDIT = {"met": 1.0, "partly_met": 0.5, "not_met": 0.0, "unknown": 0.0}
 LABELS = {"ai": "Estimate (±10)", "rough": "Rough estimate (no AI)"}
@@ -49,11 +55,26 @@ NOT_THE_EMPLOYERS = ("An estimate (±10), not the employer's score: each employe
 NO_REJECTION = ("A low number doesn't mean rejection: recruiters still read applications, and automatic "
                 "rejections usually come from knockout questions, not from a match score.")
 METHOD_CAVEATS = {
-    "ai": "The AI read the posting's requirements and rated each against your Fact bank; only a rating backed by "
-          "a Fact bank bullet earns credit, and the AI can still be wrong.",
-    "rough": "Rough estimate (no AI): it counts the keyword list's terms in the posting that your Fact bank also "
-             "has; it can't tell what the employer requires or how well you meet it.",
+    "ai": "The AI read the posting's requirements and rated each on what your CV shows; only a rating backed by "
+          "something your CV holds earns credit, and the AI can still be wrong.",
+    "rough": "Rough estimate (no AI): it counts the keyword list's terms in the posting that your CV names; it can't "
+             "tell what the employer requires or how well you meet it.",
 }
+
+
+def is_rough(ats: dict) -> bool:
+    """Whether an ATS match is the rough estimate (no AI) rather than the AI's estimate."""
+    return ats["method"] == "rough"
+
+
+def real_gaps(ats: dict | None) -> list[dict]:
+    """The Must-haves an AI estimate rates not met on the CV that the Fact bank can't prove either: real gaps, not
+    something tailoring could surface. A rough estimate's Must-haves are only keywords of the posting's requirements
+    section, so it has no real gaps."""
+    if not ats or is_rough(ats):
+        return []
+    return [r for r in ats["requirements"] if r["kind"] == "must_have" and r["rating"] == "not_met"
+            and not r.get("proof")]
 
 
 def posting_hash(text: str) -> str:
@@ -80,10 +101,8 @@ Return JSON: {{"requirements": [{{"kind": "must_have" | "nice_to_have", "skill":
 def canonical(skill: str, tax: Taxonomy) -> str:
     """The keyword taxonomy's name for a skill, so synonyms collapse: an exact name or synonym first, else the one
     taxonomy term the wording contains. A skill the taxonomy doesn't know keeps its own name."""
-    f = fold(skill)
-    for _, canon, variants in tax.terms:
-        if f in {fold(v) for v in variants}:
-            return canon
+    if tax.canonical(skill):
+        return tax.canonical(skill)
     found = tax.find(skill)
     return next(iter(found)) if len(found) == 1 else skill
 
@@ -96,7 +115,7 @@ def extract_requirements(llm, title: str, posting: str, tax: Taxonomy) -> list[d
     in_posting = _words(f"{title}\n{posting}")
     by_skill: dict[str, dict] = {}
     for item in data.get("requirements") or []:
-        if not isinstance(item, dict) or str(item.get("kind")) not in KINDS:
+        if not isinstance(item, dict) or str(item.get("kind")) not in WEIGHTS:
             continue
         quote = str(item.get("quote") or "").strip().strip("\"'“”")
         if not quote or _words(quote) not in in_posting:  # guard: only the posting's own words count
@@ -115,43 +134,56 @@ def _words(text: str) -> str:
     return " ".join(fold(text).split())
 
 
-RATE_SYSTEM = """You rate how well a candidate's Fact bank meets each requirement of a job posting.
-For each requirement give a rating: "met", "partly_met", "not_met", or "unknown" when the Fact bank neither shows
-nor rules it out. In bullet_ids cite the ids (in square brackets before each bullet) of the Fact bank bullets that
-show it. Only credit what the Fact bank shows."""
+RATE_SYSTEM = """You rate how well a candidate's CV shows each requirement of a job posting, as an employer's applicant
+tracking system reading that CV would.
+For each requirement give a rating: "met", "partly_met", "not_met", or "unknown" when the CV neither shows nor rules
+it out. In references cite the references (in square brackets before each bullet, certification, education entry and
+language) of what in the CV shows it. Only credit what the CV shows."""
 
-RATE_USER = """<candidate_profile>
-{profile}
-</candidate_profile>
+RATE_USER = """<cv>
+{cv}
+</cv>
 
 <requirements>
 {requirements}
 </requirements>
 
 Return JSON: {{"ratings": [{{"skill": str, "rating": "met" | "partly_met" | "not_met" | "unknown",
-  "bullet_ids": [str]}}, ...]}}"""
+  "references": [str]}}, ...]}}"""
 
 
-def rate(llm, requirements: list[dict], profile: Profile, cv: dict | None = None) -> list[dict]:
-    """Each requirement with the AI's rating against the Fact bank and the bullet ids it cites. With `cv`, a
-    Tailored CV (in cv.tailor's shape), the AI reads that CV instead, and a rating may cite only the bullets it holds."""
-    data = llm.complete_json(RATE_SYSTEM, RATE_USER.format(profile=profile.condensed() if cv is None else
-                                                           _cv_reading(cv, profile),
+def rate(llm, requirements: list[dict], cv: dict, profile: Profile) -> list[dict]:
+    """Each requirement with the AI's rating of how a CV (the master CV or a Tailored CV, in cv.tailor's shape) shows
+    it, and the references it cites; then the Fact bank's proof of it (see `with_proof`)."""
+    data = llm.complete_json(RATE_SYSTEM, RATE_USER.format(cv=tailor.reading(cv, profile.years_pm),
                                                            requirements=json.dumps(requirements, ensure_ascii=False)))
     by_skill = {}
     for item in data.get("ratings") or []:
         if isinstance(item, dict):
             by_skill.setdefault(canonical(str(item.get("skill") or "").strip(), profile.tax), item)
-    bullets = {b.id for b in profile.bullets} if cv is None else set(_cv_bullets(cv))
+    held = tailor.references(cv)
     out = []
     for r in requirements:
         item = by_skill.get(r["skill"], {})
         rating = str(item.get("rating")) if str(item.get("rating")) in CREDIT else "unknown"
-        evidence = [str(i) for i in item.get("bullet_ids") or []]
-        # guard: evidence the Fact bank doesn't hold, or credit with no evidence, earns nothing
-        if any(i not in bullets for i in evidence) or (CREDIT[rating] and not evidence):
+        evidence = [str(i) for i in item.get("references") or []]
+        # guard: a reference the CV doesn't hold, or credit with no reference, earns nothing
+        if any(i not in held for i in evidence) or (CREDIT[rating] and not evidence):
             rating = "unknown"
         out.append({**r, "rating": rating, "evidence": [] if rating == "unknown" else evidence})
+    return with_proof(out, cv, profile)
+
+
+def with_proof(requirements: list[dict], cv: dict, profile: Profile) -> list[dict]:
+    """Each rated requirement with `proof`, the Fact bank references proving its skill (bullets, languages, education
+    entries, certifications), and `surface`: whether a Tailored CV could surface it truthfully, because the Fact bank
+    proves what this CV doesn't show (it isn't met here, and the CV doesn't name it)."""
+    named = fold(tailor.words(cv))
+    out = []
+    for r in requirements:
+        proof = profile.proof(r["skill"], fields=True)
+        shown = r["rating"] == "met" or any(contains_term(named, v) for v in profile.tax.variants(r["skill"]))
+        out.append({**r, "proof": proof, "surface": bool(proof) and not shown})
     return out
 
 
@@ -160,22 +192,23 @@ def _whole(x: float) -> int:
 
 
 def tier(requirements: list[dict]) -> str:
-    """A: every Must-have met and more than half the Nice-to-haves; B: every Must-have met; C: more than half the
-    Must-haves met; D: otherwise. Only a fully met requirement counts as met here."""
+    """A: every Must-have met and more than half the Nice-to-haves (or every Must-have met when the posting lists no
+    Nice-to-haves); B: every Must-have met; C: more than half the Must-haves met; D: otherwise. Only a fully met
+    requirement counts as met here."""
     must = [r for r in requirements if r["kind"] == "must_have"]
     nice = [r for r in requirements if r["kind"] == "nice_to_have"]
     must_met = sum(r["rating"] == "met" for r in must)
     nice_met = sum(r["rating"] == "met" for r in nice)
     if must_met == len(must):
-        return "A" if 2 * nice_met > len(nice) else "B"
+        return "A" if not nice or 2 * nice_met > len(nice) else "B"  # with no Nice-to-haves, "most of none" is met
     return "C" if 2 * must_met > len(must) else "D"
 
 
 def explain(requirements: list[dict], method: str, posting: str, notes: list[str] = ()) -> dict:
     """The ATS match explanation for rated requirements; `notes` say why it fell back to a rough estimate."""
-    out_of = sum(KINDS[r["kind"]] for r in requirements)
-    points = sum(KINDS[r["kind"]] * CREDIT[r["rating"]] for r in requirements)
-    unknown = sum(KINDS[r["kind"]] for r in requirements if r["rating"] == "unknown")
+    out_of = sum(WEIGHTS[r["kind"]] for r in requirements)
+    points = sum(WEIGHTS[r["kind"]] * CREDIT[r["rating"]] for r in requirements)
+    unknown = sum(WEIGHTS[r["kind"]] for r in requirements if r["rating"] == "unknown")
     return {"percent": _whole(100 * points / out_of), "up_to": _whole(100 * (points + unknown) / out_of),
             "points": points, "out_of": out_of, "tier": tier(requirements) if method == "ai" else None,
             "method": method, "label": LABELS[method], "requirements": requirements,
@@ -183,66 +216,19 @@ def explain(requirements: list[dict], method: str, posting: str, notes: list[str
             "posting_hash": posting_hash(posting)}
 
 
-def rough(posting: str, profile: Profile, tax: Taxonomy, notes: list[str] = (), cv: dict | None = None) -> dict | None:
-    """The rough estimate (no AI): the posting's taxonomy terms, each once, met when the Fact bank has it. None when
-    the posting holds no term at all. With `cv`, a Tailored CV, a term is met only when that CV names it."""
+def rough(posting: str, profile: Profile, tax: Taxonomy, cv: dict, notes: list[str] = ()) -> dict | None:
+    """The rough estimate (no AI) of a CV (the master CV or a Tailored CV, in cv.tailor's shape): the posting's
+    taxonomy terms, each once, met when the CV names it, with the Fact bank's proof the CV holds as its evidence. None
+    when the posting holds no term at all."""
     terms = {k: v for k, v in jd_keywords(tax, posting).items() if v["category"] not in NOT_REQUIREMENTS}
-    words = None if cv is None else fold(_cv_words(cv))
+    named, held = fold(tailor.words(cv)), tailor.references(cv)
     requirements = []
     for skill, v in sorted(terms.items(), key=lambda kv: not kv[1]["required"]):
-        met = profile.has(skill) if cv is None else any(contains_term(words, x) for x in tax.variants(skill))
+        met = any(contains_term(named, x) for x in tax.variants(skill))
         requirements.append({"kind": "must_have" if v["required"] else "nice_to_have", "skill": skill, "quote": "",
                              "rating": "met" if met else "not_met",
-                             "evidence": _bullets_with(skill, profile, cv) if met else []})
-    return explain(requirements, "rough", posting, notes) if requirements else None
-
-
-def _bullets_with(skill: str, profile: Profile, cv: dict | None = None) -> list[str]:
-    """The bullets that name a skill (in any of its wordings), and those its verified equivalent cites: the Fact
-    bank's, or only those a Tailored CV holds."""
-    variants = profile.tax.variants(skill)
-    bullets = {b.id: b.text for b in profile.bullets} if cv is None else _cv_bullets(cv)
-    ids = [i for i, text in bullets.items() if any(contains_term(fold(text), v) for v in variants)]
-    return list(dict.fromkeys(ids + [i for i in profile.verified.get(skill, []) if i in bullets]))
-
-
-def _cv_bullets(cv: dict) -> dict[str, str]:
-    """A Tailored CV's bullets by the id of the Fact bank bullet each one comes from."""
-    return {i: text for exp in cv["experience"] for role in exp["roles"]
-            for i, text in zip(role["bullet_ids"], role["bullets"])}
-
-
-def _cv_skills(cv: dict) -> list[str]:
-    return [s for group in (cv.get("skills") or {}).values() for s in group]
-
-
-def _cv_words(cv: dict) -> str:
-    """Everything a Tailored CV says, as one text."""
-    parts = [cv.get("headline") or "", cv.get("summary") or "",
-             *(exp.get("blurb") or "" for exp in cv["experience"]),
-             *(role["title"] for exp in cv["experience"] for role in exp["roles"]), *_cv_bullets(cv).values(),
-             *_cv_skills(cv), *(c["name"] for c in cv.get("certifications") or []),
-             *(e.get("degree") or "" for e in cv.get("education") or []),
-             *(f"{k} {v}" for k, v in (cv.get("languages") or {}).items())]
-    return "\n".join(p for p in parts if p)
-
-
-def _cv_reading(cv: dict, profile: Profile) -> str:
-    """A Tailored CV laid out for the AI the way the condensed Fact bank is, each bullet after its id."""
-    contact = cv.get("contact") or {}
-    lines = [f"Name: {contact.get('full_name', '')} — {cv.get('headline') or ''}",
-             f"Based in: {contact.get('location')}. Years in product management: {profile.years_pm}.",
-             "Summary: " + (cv.get("summary") or "").strip(), "Experience:"]
-    for exp in cv["experience"]:
-        for role in exp["roles"]:
-            lines.append(f"- {role['title']} @ {exp['company']} ({role['start']} – {role['end']})")
-            lines += [f"    [{i}] {text}" for i, text in zip(role["bullet_ids"], role["bullets"])]
-    lines += ["Skills: " + "; ".join(_cv_skills(cv)),
-              "Certifications: " + "; ".join(c["name"] for c in cv.get("certifications") or []),
-              "Education: " + "; ".join(f"{e.get('degree', '')}, {e.get('institution', '')}"
-                                        for e in cv.get("education") or []),
-              "Languages: " + ", ".join(f"{k} ({v})" for k, v in (cv.get("languages") or {}).items())]
-    return "\n".join(lines)
+                             "evidence": profile.proof(skill, held=held, fields=True) if met else []})
+    return explain(with_proof(requirements, cv, profile), "rough", posting, notes) if requirements else None
 
 
 def ats_of(row) -> dict | None:
@@ -254,16 +240,15 @@ RATING_WORDS = {"met": "met", "partly_met": "partly met", "not_met": "not met", 
 MARKS = {"met": "+", "partly_met": "~", "not_met": "-", "unknown": "?"}
 KIND_WORDS = {"must_have": "Must-haves", "nice_to_have": "Nice-to-haves"}
 ROUGH_WORDS = {"must_have": "From the posting's requirements", "nice_to_have": "Elsewhere in the posting"}
+SURFACE_WORDS = "could be surfaced by tailoring (your Fact bank proves it, your CV doesn't name it)"
+ROUGH_SORTS = [("in your CV", lambda r: r["rating"] == "met"), (SURFACE_WORDS, lambda r: r.get("surface")),
+               ("not in your CV or your Fact bank", lambda r: r["rating"] != "met" and not r.get("surface"))]
 HOW = {
     "ai": "each Must-have counts 2 points and each Nice-to-have 1; partly met earns half, and an unknown earns "
-          "nothing until your Fact bank shows it",
+          "nothing until your CV shows it",
     "rough": "a keyword from the posting's requirements counts 2 points and any other keyword 1, each once, "
-             "earned when your Fact bank has it",
+             "earned when your CV names it",
 }
-
-
-def _points(n: float) -> str:
-    return f"{n:g}"
 
 
 def headline(ats: dict) -> str:
@@ -273,10 +258,23 @@ def headline(ats: dict) -> str:
     return f"{ats['percent']}%{up_to}{tier_part} · {ats['label']}"
 
 
-def _requirement(r: dict) -> str:
+def _cited(where: str, refs: list[str], references: dict[str, str] | None) -> list[str]:
+    """Each reference under a requirement, with its text (`references`: reference -> text, the Fact bank's now); a
+    reference no longer in the Fact bank isn't shown."""
+    if references is None:
+        return [f"        {where}: {', '.join(refs)}"] if refs else []
+    return [f'        {where} ({ref.split(":")[0]}): "{references[ref]}"' for ref in refs if ref in references]
+
+
+def _requirement(r: dict, references: dict[str, str] | None) -> list[str]:
     quote = f' — "{r["quote"]}"' if r["quote"] else ""
-    evidence = f" (Fact bank: {', '.join(r['evidence'])})" if r["evidence"] else ""
-    return f"    {MARKS[r['rating']]} {r['skill']}: {RATING_WORDS[r['rating']]}{quote}{evidence}"
+    words = RATING_WORDS[r["rating"]]
+    if r.get("surface"):
+        words += ", could be surfaced by tailoring"
+    elif r["kind"] == "must_have" and r["rating"] == "not_met" and "proof" in r and not r["proof"]:
+        words += ", and your Fact bank doesn't prove it"
+    return [f"    {MARKS[r['rating']]} {r['skill']}: {words}{quote}", *_cited("Your CV", r["evidence"], references),
+            *(_cited("Your Fact bank", r["proof"], references) if r.get("surface") else [])]
 
 
 def tailoring_lines(ats: dict) -> list[str]:
@@ -294,22 +292,22 @@ def tailoring_lines(ats: dict) -> list[str]:
             *(["    On the Tailored CV: " + "; ".join(changed)] if changed else [])]
 
 
-def render_ats(ats: dict) -> list[str]:
-    """The ATS match as plain-word lines, for `gmj show`."""
+def render_ats(ats: dict, references: dict[str, str] | None = None) -> list[str]:
+    """The ATS match as plain-word lines, for `gmj show`; `references` (reference -> text, see
+    `Profile.references`) shows the words of each bullet or Fact bank entry a rating cites."""
     lines = [f"ATS match: {headline(ats)}", *tailoring_lines(ats)]
-    for kind in KINDS:
+    for kind in WEIGHTS:
         group = [r for r in ats["requirements"] if r["kind"] == kind]
         if not group:
             continue
-        if ats["method"] == "rough":
-            found = [r["skill"] for r in group if r["rating"] == "met"]
-            missing = [r["skill"] for r in group if r["rating"] != "met"]
-            lines += [f"  {ROUGH_WORDS[kind]}, in your Fact bank: {', '.join(found)}" if found else None,
-                      f"  {ROUGH_WORDS[kind]}, not in your Fact bank: {', '.join(missing)}" if missing else None]
+        if is_rough(ats):
+            sorts = {words: [r["skill"] for r in group if which(r)] for words, which in ROUGH_SORTS}
+            lines += [f"  {ROUGH_WORDS[kind]}, {words}: {', '.join(skills)}" for words, skills in sorts.items() if skills]
             continue
         met = sum(r["rating"] == "met" for r in group)
-        lines += [f"  {KIND_WORDS[kind]} ({met} of {len(group)} met):", *(_requirement(r) for r in group)]
-    lines += [f"  How it's calculated: {HOW[ats['method']]}; {_points(ats['points'])} of {ats['out_of']} points.",
-              *render_system(ats.get("system"), ats["method"]),
+        lines += [f"  {KIND_WORDS[kind]} ({met} of {len(group)} met):",
+                  *(line for r in group for line in _requirement(r, references))]
+    lines += [f"  How it's calculated: {HOW[ats['method']]}; {points(ats['points'])} of {ats['out_of']} points.",
+              *render_system(ats.get("system"), is_rough(ats)),
               "  Keep in mind:", *(f"    · {c}" for c in ats["caveats"]), *render_checks(ats.get("checks"))]
     return [line for line in lines if line is not None]

@@ -150,12 +150,30 @@ def test_the_daily_report_gives_each_best_job_its_band_strengths_and_lacking_ite
 
     acme = report_entry(report, "Acme AI")
     assert acme[0].startswith("  - 91 Excellent · [Acme AI — Senior Product Manager, AI Platform]")
+    assert acme[0].endswith(") · Hires where you live · Qualified")  # its Eligibility and stage, in plain words
     assert acme[1] == ("    - Strengths: Product Management responsibilities and ownership: the posting describes "
                        "real product ownership (Product Strategy, Roadmapping, Product Discovery, "
                        "Prioritization, Go-to-Market); Experience and seniority alignment: 20 of 20 points")
     assert acme[2] == ("    - Lacking: Company, product, and strategic alignment: you haven't set any "
                        "preferred industries or signals in your Preferences; Technical and domain "
                        "alignment: required by the posting, not proven by your Fact bank: SaaS")
+    best = report.split("- Best opportunities:")[1].split("\n\n")[0]
+    assert not [code for code in ("ELIGIBLE", "LIKELY", "UNCLEAR", "stage:", "prepared") if code in best]
+
+
+def test_the_daily_report_names_a_job_with_a_submitted_application_and_a_ready_one_in_the_glossarys_words(
+        app, sample_jobs):
+    app.ingest(sample_jobs)
+    app.evaluate()
+    acme, paylatam = job_of(app, "Acme AI"), job_of(app, "PayLatam")
+    app.tracker.record_application(acme["uid"], submission_status="Submitted", current_status="Applied")
+    app.tracker.update_job(acme["uid"], stage="applied")
+    app.tracker.update_job(paylatam["uid"], stage="prepared")
+
+    report = reports.daily(app).read_text(encoding="utf-8")
+
+    assert report_entry(report, "Acme AI")[0].endswith(" · Submitted")
+    assert report_entry(report, "PayLatam")[0].endswith(" · Ready")
 
 
 OLD_JOBS_TABLE = """CREATE TABLE jobs (

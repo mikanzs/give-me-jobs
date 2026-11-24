@@ -8,7 +8,7 @@ from give_me_jobs import reports
 from give_me_jobs.ats_match import ats_of
 from give_me_jobs.config import load_settings
 from give_me_jobs.pipeline import App
-from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, FakeAI, estimate, gmj_in_process, job_of, met, ratings,
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, FakeAI, ats_ai, estimate, gmj_in_process, job_of, met, ratings,
                      report_entry)
 
 def test_the_percent_weighs_must_haves_double_gives_half_for_partly_met_and_unknowns_give_the_up_to(app, sample_jobs):
@@ -39,6 +39,28 @@ def test_the_tier_follows_how_many_must_haves_and_nice_to_haves_are_met(app, sam
     app.ingest(sample_jobs)
 
     assert estimate(app, "Acme AI", ACME_REQUIREMENTS, rated)["tier"] == expected
+
+
+@pytest.mark.parametrize("rated, expected", [(met(4, 0), "A"), (met(3, 0), "C")])
+def test_with_no_nice_to_haves_every_must_have_met_is_tier_a(app, sample_jobs, rated, expected):
+    app.ingest(sample_jobs)
+
+    assert estimate(app, "Acme AI", ACME_REQUIREMENTS[:4], rated)["tier"] == expected  # the four Must-haves only
+
+
+def test_a_rating_may_cite_a_language_education_entry_or_certification_the_cv_holds(app, sample_jobs):
+    app.ingest(sample_jobs)
+    portuguese = met(4, 2)[:-1]  # every requirement met but Portuguese, rated here
+
+    by_language = estimate(app, "Acme AI", ACME_REQUIREMENTS,
+                           portuguese + ratings(("Portuguese", "met", "language:Portuguese")))
+    by_nothing_held = estimate(app, "Acme AI", ACME_REQUIREMENTS,
+                               portuguese + ratings(("Portuguese", "met", "language:German")))
+
+    assert next(r for r in by_language["requirements"] if r["skill"] == "Portuguese")["evidence"] == [
+        "language:Portuguese"]
+    assert (by_language["percent"], by_language["tier"]) == (100, "A")
+    assert next(r for r in by_nothing_held["requirements"] if r["skill"] == "Portuguese")["rating"] == "unknown"
 
 
 def test_synonyms_count_as_one_requirement_and_repeating_a_keyword_earns_nothing_more(app, sample_jobs):
@@ -83,7 +105,7 @@ def test_a_requirement_whose_quote_is_not_in_the_posting_is_dropped(app, sample_
     ats = estimate(app, "Acme AI", requirements, ACME_RATINGS + ratings(("Kubernetes", "not_met"), ("SQL", "met")))
 
     assert [r["skill"] for r in ats["requirements"]] == ["B2B", "AI Agents"]
-    assert (ats["percent"], ats["tier"]) == (100, "B")
+    assert (ats["percent"], ats["tier"]) == (100, "A")  # every Must-have met, and no Nice-to-have asked for
 
 
 def test_the_requirement_analysis_is_reused_until_the_posting_text_changes(app, sample_jobs):
@@ -103,17 +125,34 @@ def test_the_requirement_analysis_is_reused_until_the_posting_text_changes(app, 
     assert [r["skill"] for r in changed["requirements"]] == ["B2B", "AI Agents"]
 
 
+def test_a_posting_the_ai_finds_no_requirements_in_is_not_read_again_until_it_changes(app, sample_jobs):
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    app.llm = ai = ats_ai([], [])  # nothing it can quote
+
+    app.evaluate([uid], force=True)
+    app.evaluate([uid], force=True)
+
+    assert ai.asked["extract"] == 1
+    ats = ats_of(app.tracker.job(uid))
+    assert ats["method"] == "rough" and "The AI found no requirements it could quote from the posting." in ats["caveats"]
+
+
 def test_without_an_ai_the_match_is_a_rough_keyword_coverage_estimate_with_no_tier(app, sample_jobs):
     app.ingest(sample_jobs)
     app.evaluate()
 
     ats = ats_of(job_of(app, "Acme AI"))
 
-    # 11 taxonomy terms in the requirements (2 points each), 8 of them in the Fact bank; all 17 others (1 point each)
-    assert (ats["percent"], ats["up_to"], ats["points"], ats["out_of"]) == (85, 85, 33, 39)
+    # 11 taxonomy terms in the requirements (2 points each), 7 of them named by the master CV; all 17 others (1 point
+    # each)
+    assert (ats["percent"], ats["up_to"], ats["points"], ats["out_of"]) == (79, 79, 31, 39)
     assert (ats["tier"], ats["method"], ats["label"]) == (None, "rough", "Rough estimate (no AI)")
     assert [r["skill"] for r in ats["requirements"] if r["rating"] != "met"] == [
-        "AI Product Management", "Generative AI", "SaaS"]  # SaaS: its verified list in the Fact bank is empty
+        "AI Product Management", "Generative AI", "Technical Product Management", "SaaS"]
+    # the Fact bank proves technical product management (a verified equivalent) though the master CV never says it;
+    # SaaS's verified list in the Fact bank is empty
+    assert [r["skill"] for r in ats["requirements"] if r["surface"]] == ["Technical Product Management"]
     eda = next(r for r in ats["requirements"] if r["skill"] == "Event-driven Architecture")
     assert (eda["kind"], eda["evidence"]) == ("must_have", ["arp_spm_5"])
     assert not {"English", "Startup"} & {r["skill"] for r in ats["requirements"]}  # languages, company signals
@@ -135,7 +174,7 @@ def test_only_jobs_past_eligibility_and_the_pre_filter_get_an_ats_match(workspac
     assert _matched(app) == {"Acme AI", "Trappy", "PayLatam", "BuildFast", "TimeZoneCo"}
 
 
-INTERNAL_CODES = ["must_have", "nice_to_have", "partly_met", "not_met", "rough", "posting_hash"]
+INTERNAL_CODES = ["must_have", "nice_to_have", "partly_met", "not_met", "rough", "posting_hash", "ELIGIBLE", "stage:"]
 
 
 def _internal_codes(text: str) -> list[str]:
@@ -157,16 +196,19 @@ def test_show_presents_the_ats_match_as_an_estimate_with_each_requirement_and_it
 
     assert shown.exit_code == 0, shown.output
     ats = _ats_section(shown.output)
+    bullet = {b.id: b.text for b in app.profile.bullets}
     assert ats[0] == "ATS match: 73%, up to 82% if the unknowns are met · Tier C · Estimate (±10)"
-    assert ats[1:5] == [
+    assert ats[1:9] == [
         "  Must-haves (3 of 4 met):",
-        '    + B2B: met — "5+ years of product management experience in B2B SaaS or fintech" '
-        "(Fact bank: arp_spm_4, arp_pm_1)",
-        '    + AI Agents: met — "Hands-on experience shipping LLM, AI agents or generative AI features" '
-        "(Fact bank: arp_spm_1)",
-        '    + Event-driven Architecture: met — "event-driven architecture" (Fact bank: arp_spm_5)']
+        '    + B2B: met — "5+ years of product management experience in B2B SaaS or fintech"',
+        f'        Your CV (arp_spm_4): "{bullet["arp_spm_4"]}"',
+        f'        Your CV (arp_pm_1): "{bullet["arp_pm_1"]}"',
+        '    + AI Agents: met — "Hands-on experience shipping LLM, AI agents or generative AI features"',
+        f'        Your CV (arp_spm_1): "{bullet["arp_spm_1"]}"',
+        '    + Event-driven Architecture: met — "event-driven architecture"',
+        f'        Your CV (arp_spm_5): "{bullet["arp_spm_5"]}"']
     text = "\n".join(ats)
-    assert '    ~ Cloud: partly met — "cloud (AWS)" (Fact bank: arp_pm_1)' in text
+    assert f'    ~ Cloud: partly met — "cloud (AWS)"\n        Your CV (arp_pm_1): "{bullet["arp_pm_1"]}"' in text
     assert "  Nice-to-haves (1 of 3 met):" in text
     assert '    - Startup: not met — "Startup experience (Series B)."' in text
     assert '    ? Portuguese: unknown — "Portuguese or Spanish is a plus"' in text
@@ -183,8 +225,11 @@ def test_show_labels_the_no_ai_match_a_rough_estimate_without_a_tier(app, sample
 
     assert shown.exit_code == 0, shown.output
     ats = "\n".join(_ats_section(shown.output))
-    assert ats.startswith("ATS match: 85% · Rough estimate (no AI)\n")
-    assert "  From the posting's requirements, not in your Fact bank: AI Product Management, Generative AI, SaaS" in ats
+    assert ats.startswith("ATS match: 79% · Rough estimate (no AI)\n")
+    assert "  From the posting's requirements, could be surfaced by tailoring (your Fact bank proves it, your CV " \
+           "doesn't name it): Technical Product Management" in ats
+    assert "  From the posting's requirements, not in your CV or your Fact bank: AI Product Management, Generative AI, " \
+           "SaaS" in ats
     assert "Tier" not in ats and "Estimate (±10)" not in ats
     assert not _internal_codes(shown.output)
 
@@ -215,5 +260,5 @@ def test_when_the_ai_cannot_read_the_requirements_the_rough_estimate_is_shown_an
 
     ats = ats_of(app.tracker.job(uid))
 
-    assert (ats["percent"], ats["tier"], ats["label"]) == (85, None, "Rough estimate (no AI)")
+    assert (ats["percent"], ats["tier"], ats["label"]) == (79, None, "Rough estimate (no AI)")
     assert any("couldn't read the posting's requirements" in c for c in ats["caveats"])

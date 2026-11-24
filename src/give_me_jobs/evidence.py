@@ -8,24 +8,12 @@ from __future__ import annotations
 import re
 
 from .profile import Profile, Taxonomy, jd_keywords
-from .textutil import contains_term, fold
+from .textutil import contains_term, fold, sentences
 
 COMPONENT_OF = {"pm": "pm_responsibilities", "technical": "technical_domain", "domain": "technical_domain",
                 "ai": "ai_data_software"}  # the taxonomy categories whose terms back a Fit component
 PAIRS = 3  # evidence pairs kept per component
 GAP_CATEGORIES = {"pm", "ai", "technical", "domain", "tools"}  # the taxonomy categories a Candidate can lack
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-_LIST_MARK = "-*•· \t"
-
-
-def _sentences(posting: str) -> list[str]:
-    """The posting's sentences, verbatim, without list markers."""
-    out = []
-    for line in posting.splitlines():
-        out += [s.strip().lstrip(_LIST_MARK).strip() for s in _SENTENCE_END.split(line)]
-    return [s for s in out if s]
-
-
 def verbatim(quote: str, posting: str) -> str | None:
     """The posting's own words for a quote (case and spacing as the posting has them), or None when the posting
     doesn't contain it."""
@@ -44,7 +32,7 @@ def _quote(posting_sentences: list[str], variants: list[str], used: set[str]) ->
 
 def term_pairs(jd: str, profile: Profile, tax: Taxonomy) -> dict[str, list[dict]]:
     """Per Fit component: pairs for the posting's taxonomy terms that a Fact bank bullet proves."""
-    posting_sentences, out = _sentences(jd), {}
+    posting_sentences, out = sentences(jd), {}
     for term, info in jd_keywords(tax, jd).items():
         component = COMPONENT_OF.get(info["category"])
         if not component:

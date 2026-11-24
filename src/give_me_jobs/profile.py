@@ -36,6 +36,12 @@ class Taxonomy:
         """A term's spellings: the canonical one and its synonyms."""
         return next((variants for _, canon, variants in self.terms if canon == canonical), [canonical])
 
+    def canonical(self, term: str) -> str | None:
+        """The taxonomy's name for a term spelled as its name or one of its synonyms (in any case or accents), or None
+        when the taxonomy doesn't know that spelling."""
+        f = fold(term).strip()
+        return next((canon for _, canon, variants in self.terms if f in {fold(v) for v in variants}), None)
+
 
 def split_requirements(jd: str) -> tuple[str, str]:
     """Return (requirements_text, nice_to_have_text) using heading heuristics."""
@@ -81,6 +87,20 @@ def required_years(jd: str) -> int | None:
     return max(years) if years else None
 
 
+def field_references(data: dict) -> dict[str, str]:
+    """The entries a rating may cite besides bullets, by reference, with their text: each language
+    ("language:English"), education entry ("education:<degree>") and certification ("certification:<name>") of a Fact
+    bank, or of a CV made from it (which has the same keys)."""
+    refs = {f"language:{name}": f"{name} ({level})" for name, level in (data.get("languages") or {}).items()}
+    for e in data.get("education") or []:
+        name = e.get("degree") or e.get("institution")
+        if name:
+            refs[f"education:{name}"] = ", ".join(x for x in (e.get("degree"), e.get("institution")) if x)
+    for c in data.get("certifications") or []:
+        refs[f"certification:{c['name']}"] = ", ".join(x for x in (c["name"], c.get("issuer")) if x)
+    return refs
+
+
 @dataclass
 class Bullet:
     id: str
@@ -110,12 +130,28 @@ class Profile:
         self.folded = fold(self.text)
 
     @property
-    def years_pm(self) -> int:
+    def years_in_product(self) -> int | None:
+        """Whole years in product since the Fact bank's start date (`pm_start`), or None when it has none."""
         if not self.data.get("pm_start"):
-            return 0
+            return None
         y, m = map(int, str(self.data["pm_start"]).split("-")[:2])
         t = date.today()
         return (t.year - y) - (1 if t.month < m else 0)
+
+    @property
+    def years_pm(self) -> int:
+        return self.years_in_product or 0
+
+    @property
+    def roles(self) -> list[dict]:
+        """Every role of the Fact bank, its title exactly as written."""
+        return [r for exp in self.data.get("experience", []) for r in exp.get("roles", [])]
+
+    @property
+    def references(self) -> dict[str, str]:
+        """What a rating may cite, by reference: each bullet by its id, then each language, education entry and
+        certification (see `field_references`); with its text."""
+        return {**{b.id: b.text for b in self.bullets}, **field_references(self.data)}
 
     def has(self, canonical: str) -> bool:
         for _, canon, variants in self.tax.terms:
@@ -125,13 +161,15 @@ class Profile:
                 return any(contains_term(self.folded, v) for v in variants)
         return contains_term(self.folded, canonical)
 
-    def proof(self, canonical: str) -> list[str]:
-        """Ids of the Fact bank bullets proving a term: those its verified equivalents list, then those naming it."""
-        ids = {b.id for b in self.bullets}
-        proven = [i for i in self.verified.get(canonical, []) if i in ids]
+    def proof(self, canonical: str, held=None, fields: bool = False) -> list[str]:
+        """The Fact bank bullets proving a term: those its verified equivalents list, then those naming it (in any of
+        its spellings). With `fields`, also the languages, education entries and certifications naming it (by
+        reference, see `references`); with `held`, only the references a CV holds."""
+        refs = self.references if fields else {b.id: b.text for b in self.bullets}
+        proven = [i for i in self.verified.get(canonical, []) if i in refs]
         variants = self.tax.variants(canonical)
-        return proven + [b.id for b in self.bullets if b.id not in proven
-                         and any(contains_term(fold(b.text), v) for v in variants)]
+        proven += [i for i, text in refs.items() if i not in proven and any(contains_term(fold(text), v) for v in variants)]
+        return [i for i in proven if held is None or i in held]
 
     def mentions(self, canonical: str) -> bool:
         """Whether the Fact bank names a term anywhere, with or without proof (an empty equivalents list counts)."""

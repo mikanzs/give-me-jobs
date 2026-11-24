@@ -174,7 +174,7 @@ ACME_REQUIREMENTS = [  # Acme AI's posting: four Must-haves and three Nice-to-ha
 
 def ratings(*rows) -> list[dict]:
     """Ratings as the AI gives them: (skill, rating, cited reference, ...) per requirement."""
-    return [{"skill": skill, "rating": rating, "bullet_ids": list(ids)} for skill, rating, *ids in rows]
+    return [{"skill": skill, "rating": rating, "references": list(ids)} for skill, rating, *ids in rows]
 
 
 ACME_RATINGS = ratings(  # 3 Must-haves met and 1 partly met; 1 Nice-to-have met, 1 not met, 1 unknown

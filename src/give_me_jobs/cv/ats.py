@@ -2,16 +2,18 @@
   1. document parsing compatibility   2. job-description alignment   3. candidate qualification alignment
 and the tailoring decision: use the CV as it is, light optimisation, custom CV, or the Candidate's review.
 
-The decision follows the Job's ATS match, the number the Candidate sees: its percent, the Must-haves the Fact bank
-proves but the CV doesn't name (a Tailored CV can surface them truthfully), and readability failures. The codes are
-stored values; the Candidate always reads the decision in plain words (`decision_words`)."""
+The decision follows only the Job's ATS match of the master CV, the number the Candidate sees, and its separate
+checks: a Must-have the Fact bank can't prove (a real gap) or a failed knockout needs the Candidate's review; a CV the
+employer's system may not read, or in another language than the posting, gets a custom CV; otherwise the percent and
+the Must-haves the Fact bank proves but the CV doesn't name (a Tailored CV can surface them truthfully) decide. The
+codes are stored values; the Candidate always reads the decision in plain words (`decision_words`)."""
 from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .. import ats_match, checks as readability
+from .. import ats_match, checks
 from ..profile import Profile, Taxonomy, jd_keywords, required_years
 from ..textutil import contains_term, fold
 from .parse import ParsedDoc, parse
@@ -48,18 +50,27 @@ class CVAssessment:
     decision: str
     reasons: list[str]
     parsing: list[Check]
-    coverage: float
     covered: list[str]
     addable: list[str]           # truthful (in fact bank) but missing from this CV -> safe to add
     gaps: list[str]              # not in fact bank -> must NOT be added; flag honestly
-    summary_alignment: float
     qualification: list[Check]
     ats: str
-    ats_note: str                # the CV file limits it was read against: the employer system's, or general rules
+    file_limits: str             # the CV file limits it was read against: the employer system's, or general rules
     jd_language: str
-    keyword_weights: dict = field(default_factory=dict)
     ats_match: int | None = None  # the ATS match percent the decision followed (None: no requirement to match)
     surface: list[str] = field(default_factory=list)  # Must-haves the Fact bank proves but this CV doesn't name
+
+    @property
+    def as_is(self) -> bool:
+        return self.decision == READY
+
+    @property
+    def custom(self) -> bool:
+        return self.decision == CUSTOM
+
+    @property
+    def needs_review(self) -> bool:
+        return self.decision == MANUAL
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -118,101 +129,104 @@ def detect_language(text: str) -> str:
     return "pt" if pt > en * 0.6 and pt > es else "es" if es > en * 0.6 else "en"
 
 
-def assess(cv_path: Path, jd: str, title: str, ats: str, profile: Profile, tax: Taxonomy,
-           unmet_mandatory: list[str] | None = None, cv_language: str = "en",
-           match: dict | None = None,
-           limits: readability.FileLimits = readability.GENERAL_LIMITS) -> CVAssessment:
-    """`match`: the Job's ATS match explanation; without one, the rough estimate (no AI) stands in. `limits`: the
-    employer system's CV file limits, for the readability check."""
-    doc = parse(cv_path)
-    checks = parsing_checks(doc, profile)
-    cv_f = fold(doc.text)
+QUALIFICATION_LABELS = {"years_experience": "Years of experience", "degree": "Graduate degree",
+                        "degree_field": "Degree field", "required_skills": "Required skills"}
 
-    kw = jd_keywords(tax, jd)
-    kw = {k: v for k, v in kw.items() if v["category"] not in ("languages", "company_signals")}
-    covered, addable, gaps = [], [], []
-    tot = cov = 0.0
-    for k, v in sorted(kw.items(), key=lambda kv: -kv[1]["weight"]):
-        variants = next((vs for _, c, vs in tax.terms if c == k), [k])
-        w = v["weight"]
-        tot += w
-        if any(contains_term(cv_f, x) for x in variants):
-            covered.append(k)
-            cov += w
-        elif profile.has(k):
-            addable.append(k)
-        else:
-            gaps.append(k)
-    coverage = round(cov / tot, 2) if tot else 1.0
 
-    summary = fold((profile.data.get("summaries") or {}).get("default", ""))
-    top = list(kw)[:6]
-    s_hits = sum(1 for k in top if any(contains_term(summary, x) for x in next((vs for _, c, vs in tax.terms if c == k), [k])))
-    summary_alignment = round(s_hits / len(top), 2) if top else 1.0
-
+def _qualifications(jd: str, profile: Profile, gaps: list[str], kw: dict) -> list[Check]:
+    """What the posting asks of the Candidate's record, against the Fact bank, shown with the decision (it doesn't
+    make it: the ATS match and its checks do)."""
     qual: list[Check] = []
-    req = required_years(jd)
+    req, years = required_years(jd), profile.years_in_product
     if req is not None:
-        qual.append(Check("years_experience", "pass" if req <= profile.years_pm else "warn",
-                          f"JD asks {req}+ years; CV shows {profile.years_pm} in product (since {profile.data.get('pm_start')})"))
+        qual.append(Check("years_experience", "pass" if years is not None and req <= years else "warn",
+                          f"The posting asks for {req}+ years; your CV shows {years} in product" if years is not None
+                          else f"The posting asks for {req}+ years; your Fact bank has no start date for your "
+                               "product experience"))
     jl = fold(jd)
     if re.search(r"\b(mba|master'?s degree|phd)\b[^.\n]{0,30}\b(required|must)\b", jl):
-        qual.append(Check("degree", "warn", "JD requires a graduate degree not in your CV"))
+        qual.append(Check("degree", "warn", "The posting requires a graduate degree not in your CV"))
     if re.search(r"\b(computer science|cs degree)\b", jl):
         degrees = [e["degree"] for e in profile.data.get("education", []) if e.get("degree")]
         held = "; ".join(degrees) or "no degree"
         if any(re.search(r"\b(computer science|computing|software engineering)\b", fold(d)) for d in degrees):
-            qual.append(Check("degree_field", "pass", f"JD mentions a CS degree; your Fact bank lists {held}"))
+            qual.append(Check("degree_field", "pass", f"The posting mentions a CS degree; your Fact bank lists {held}"))
         else:
-            qual.append(Check("degree_field", "warn", f"JD mentions a CS degree; your Fact bank lists {held} "
+            qual.append(Check("degree_field", "warn", f"The posting mentions a CS degree; your Fact bank lists {held} "
                                                       "(address via technical experience)"))
-    lang = re.search(r"\b(german|french|japanese|mandarin|korean|italian|dutch|hebrew)\b[^.\n]{0,40}\b(fluen|native|required)", jl)
-    if lang:
-        qual.append(Check("language", "fail", f"requires {lang.group(1)}"))
     req_gaps = [g for g in gaps if kw[g].get("required") and kw[g]["weight"] >= 2.0]
     if req_gaps:
-        qual.append(Check("required_skills", "warn", f"required in JD but not in your fact bank: {', '.join(req_gaps)}"))
-    for u in unmet_mandatory or []:
-        qual.append(Check("unmet_mandatory", "fail", u))
+        qual.append(Check("required_skills", "warn", "Required by the posting but not in your Fact bank: "
+                                                     + ", ".join(req_gaps)))
+    return qual
 
-    match = match if match is not None else ats_match.rough(jd, profile, tax)
-    percent = match["percent"] if match else None
-    surface = [r["skill"] for r in (match or {}).get("requirements", [])
-               if r["kind"] == "must_have" and profile.has(r["skill"])
-               and not any(contains_term(cv_f, v) for v in tax.variants(r["skill"]))]
-    addable = list(dict.fromkeys(surface + addable))  # the Tailored CV names the Must-haves first
+
+def assess(cv_path: Path, jd: str, system: str | None, profile: Profile, tax: Taxonomy, match: dict | None,
+           cv_language: str = "en", limits: checks.FileLimits = checks.GENERAL_LIMITS) -> CVAssessment:
+    """The tailoring decision for a CV file. `match`: the Job's ATS match of the master CV, with its separate checks
+    (None: the posting states no requirement); `limits`: the employer system's CV file limits, for readability."""
+    doc = parse(cv_path)
+    parsing = parsing_checks(doc, profile)
+    cv_f = fold(doc.text)
+    kw = {k: v for k, v in jd_keywords(tax, jd).items() if v["category"] not in ("languages", "company_signals")}
+    covered, addable, gaps = [], [], []
+    for k, v in sorted(kw.items(), key=lambda kv: -kv[1]["weight"]):
+        if any(contains_term(cv_f, x) for x in tax.variants(k)):
+            covered.append(k)
+        elif profile.has(k):
+            addable.append(k)
+        else:
+            gaps.append(k)
+    requirements = (match or {}).get("requirements", [])
+    surfaceable = [r for r in requirements if r.get("surface")]
+    surface = [r["skill"] for r in surfaceable if r["kind"] == "must_have"]
+    # the Tailored CV names the surfaceable Must-haves first, then the Nice-to-haves
+    addable = list(dict.fromkeys(surface + [r["skill"] for r in surfaceable] + addable))
+    knockout = ((match or {}).get("checks") or {}).get("knockout") or {}
     jd_lang = detect_language(jd)
-    decision, reasons = _decide(percent, surface, readability_failures(cv_path, checks, limits),
-                                [c for c in qual if c.status == "fail"], jd_lang, cv_language)
+    decision, reasons = _decide(match, surface, ats_match.real_gaps(match),
+                                [i for i in knockout.get("items", []) if i["status"] == "fail"],
+                                readability_failures(cv_path, parsing, limits), jd_lang, cv_language)
     if gaps:
         reasons.append(f"Not in your Fact bank, so never added: {', '.join(gaps[:8])}.")
-    return CVAssessment(decision=decision, reasons=reasons, parsing=checks, coverage=coverage, covered=covered,
-                        addable=addable, gaps=gaps, summary_alignment=summary_alignment, qualification=qual,
-                        ats=ats or "unknown", ats_note=readability.limits_text(readability.shown(limits)),
-                        jd_language=jd_lang, keyword_weights={k: v["weight"] for k, v in kw.items()},
-                        ats_match=percent, surface=surface)
+    return CVAssessment(decision=decision, reasons=reasons, parsing=parsing, covered=covered, addable=addable,
+                        gaps=gaps, qualification=_qualifications(jd, profile, gaps, kw), ats=system or "unknown",
+                        file_limits=checks.limits_text(limits.to_dict()), jd_language=jd_lang,
+                        ats_match=match["percent"] if match else None, surface=surface)
 
 
-def readability_failures(cv_path: Path, checks: list[Check],
-                         limits: readability.FileLimits = readability.GENERAL_LIMITS) -> list[Check]:
+def readability_failures(cv_path: Path, parsing: list[Check],
+                         limits: checks.FileLimits = checks.GENERAL_LIMITS) -> list[Check]:
     """What the CV readability check (checks.py: the parsing checks plus the system's file format and size limits)
     finds this CV failing: each one a risk of the employer's system not scoring it at all."""
     return [Check(i["name"], i["status"], i["detail"])
-            for i in readability.readability(cv_path, checks, limits)["items"] if i["status"] == "fail"]
+            for i in checks.readability(cv_path, parsing, limits)["items"] if i["status"] == "fail"]
 
 
-def _decide(percent: int | None, surface: list[str], unreadable: list[Check], qual_fail: list[Check],
-            jd_lang: str, cv_lang: str) -> tuple[str, list[str]]:
-    """The tailoring decision and its reasons, in plain words."""
-    if qual_fail:
-        return MANUAL, ["A mandatory requirement is not met or can't be verified: "
-                        + "; ".join(c.detail for c in qual_fail) + "."]
+LANGUAGE_NAMES = {"en": "English", "pt": "Portuguese", "es": "Spanish"}
+
+
+def _decide(match: dict | None, surface: list[str], gaps: list[dict], knocked_out: list[dict],
+            unreadable: list[Check], jd_lang: str, cv_lang: str) -> tuple[str, list[str]]:
+    """The tailoring decision and its reasons, in plain words, from the ATS match and its checks only: a real gap or a
+    failed knockout needs the Candidate's review; a CV the system may not read, or in another language than the
+    posting, gets a custom CV; otherwise the percent and what could be surfaced decide."""
+    if gaps:
+        return MANUAL, [f"A Must-have your Fact bank can't prove: "
+                        + "; ".join(f'{r["skill"]} ("{r["quote"]}")' if r["quote"] else r["skill"] for r in gaps)
+                        + ". Decide whether to apply anyway."]
+    if knocked_out:
+        return MANUAL, ["A knockout requirement your Application answers don't meet: "
+                        + "; ".join(f'{checks.KNOCKOUT_LABELS[i["kind"]]} ("{i["quote"]}")' for i in knocked_out)
+                        + f". It is {checks.IF_SET}; decide whether to apply anyway."]
     if unreadable:
         return CUSTOM, ["Your CV risks not being read by the employer's system ("
                         + "; ".join(c.detail for c in unreadable)
                         + "), so a clean single-column DOCX will be made."]
     if jd_lang != cv_lang:
-        return CUSTOM, [f"The posting is in '{jd_lang}' and your CV in '{cv_lang}'."]
+        return CUSTOM, [f"The posting is in {LANGUAGE_NAMES.get(jd_lang, jd_lang)} and your CV in "
+                        f"{LANGUAGE_NAMES.get(cv_lang, cv_lang)}."]
+    percent = match["percent"] if match else None
     if percent is None:
         return READY, ["The posting states no requirement to match your CV against, so it is used as it is."]
     named = (f"{len(surface)} Must-have{'s' if len(surface) > 1 else ''} your Fact bank proves but your CV doesn't "
@@ -232,6 +246,8 @@ def baseline_report(cv_path: Path, profile: Profile) -> str:
     lines = [f"# Baseline ATS parsing check — {cv_path.name}", "",
              "Parsing compatibility only (job-description alignment is assessed per job).", ""]
     for c in parsing_checks(doc, profile):
-        icon = {"pass": "PASS", "warn": "WARN", "fail": "FAIL"}[c.status]
-        lines.append(f"- **{icon}** `{c.name}` — {c.detail}")
+        lines.append(f"- {STATUS_WORDS[c.status]}: {checks.readability_label(c.name)} — {c.detail}")
     return "\n".join(lines)
+
+
+STATUS_WORDS = {"pass": "OK", "warn": "Warning", "fail": "Problem"}  # a parsing check's status, in the baseline report

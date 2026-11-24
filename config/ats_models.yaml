@@ -24,8 +24,9 @@
 #                          model the research could not verify (snippet only, login-walled or not public)
 #   citation               the research note's section the model comes from
 #   note                   (optional) shown with the model
-#   estimate_with          (optional) another model whose labels, file limits and tips apply instead: iCIMS ranks
-#                          against the applicant pool, which can't be simulated, so it uses the general model
+#   estimate_with          (optional) another model whose estimate applies instead (its labels and verification
+#                          status): iCIMS and Gupy rank against the applicant pool, which can't be simulated, so they
+#                          use the general model; a system's own file limits and tips still apply where it has them
 
 research: docs/research/ats-candidate-matching.md
 
@@ -121,6 +122,8 @@ models:
       unverified:
         - whether recruiters see a percentage or a label (help center, snippet only)
         - the per-job toggle and the English-only limit (snippet only)
+        - what Talent Fit reads (only the education, skills and experience the posting calls necessary, each
+          candidate scored on their own) (snippet only)
         - the file formats and the 10 MB limit (snippet only)
         - the knockout workflow that archives candidates on form answers (snippet only)
     citation: docs/research/ats-candidate-matching.md § Lever
@@ -276,6 +279,10 @@ models:
     scoring: >-
       its AI agents order the CVs into a ranked list with an explanation of each position, unless the company picks
       another sort; they never eliminate a CV, and recruiters make every decision
+    note: >-
+      Gupy ranks you against the other applicants for the same job (an ordered list, with no number or label), which
+      no estimate can simulate, so the general rules apply.
+    estimate_with: general
     native_labels: []
     inputs:
       reads: only your profile's Experiência and Habilidades fields, your answers to elimination questions and your

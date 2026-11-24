@@ -106,20 +106,27 @@ def test_words_that_only_look_like_knockouts_are_not_knockouts(app):
     assert spanish["status"] == "pass"  # no level asked: the example candidate's Intermediate is enough
 
 
-def test_minimum_years_are_compared_with_the_years_the_agent_answers_on_forms(app, sample_jobs):
+ASKS_TWELVE = PAYMENTS_PM.replace("4+ years as a Product Manager", "12+ years as a Product Manager")
+
+
+def test_minimum_years_are_resolved_only_from_the_years_in_your_application_answers(workspace, sample_jobs):
+    # the example candidate's Fact bank dates show 8 years in product, but no Application answer gives them yet
+    unanswered = _item(posted(App(load_settings(workspace)), PAYMENTS_PM)["checks"]["knockout"], "minimum_years")
+    app = answering(workspace, "identity", years_pm_experience=8)
     app.ingest(sample_jobs)
     app.evaluate()
-    asks_twelve = posted(app, PAYMENTS_PM.replace("4+ years as a Product Manager", "12+ years as a Product Manager"))
 
     five = _item(_sample(app, "Acme AI")["checks"]["knockout"], "minimum_years")
-    twelve = _item(asks_twelve["checks"]["knockout"], "minimum_years")
+    twelve = _item(posted(app, ASKS_TWELVE, title="Senior Product Manager")["checks"]["knockout"], "minimum_years")
 
-    # the example candidate has been in product since 2018-03: 8 years in 2026
+    assert (unanswered["status"], unanswered["answer_key"], unanswered["answer"]) == (
+        "unknown", "identity.years_pm_experience", None)
+    assert "answer your years of experience in product in your Application answers" in unanswered["detail"]
     assert (five["status"], five["quote"]) == ("pass", "5+ years of product management experience in B2B SaaS or fintech.")
     assert (twelve["status"], twelve["quote"]) == ("fail", "12+ years as a Product Manager in fintech, payments or "
                                                            "financial infrastructure.")
     assert CONDITIONAL_FAILURE in twelve["detail"]
-    assert five["answer"] == twelve["answer"] == str(app.profile.years_pm)
+    assert five["answer"] == twelve["answer"] == "8"
 
 
 def test_a_time_zone_overlap_passes_from_your_time_zone_or_else_needs_your_hours_overlap_answer(app, sample_jobs):
@@ -133,7 +140,7 @@ def test_a_time_zone_overlap_passes_from_your_time_zone_or_else_needs_your_hours
     assert (utc_range["status"], utc_range["answer_key"], utc_range["answer"]) == (
         "pass", "identity.timezone", "America/Sao_Paulo (UTC-3)")
     assert (pt["status"], pt["answer_key"], pt["answer"]) == ("unknown", "availability.hours_overlap", None)
-    assert "availability.hours_overlap" in pt["detail"]
+    assert 'under "availability", "hours_overlap"' in pt["detail"]
 
 
 def test_a_time_zone_answer_may_name_the_zone_instead_of_its_utc_offset(workspace):
@@ -265,6 +272,26 @@ def test_layout_warnings_give_some_risk_of_not_being_scored(workspace):
     assert _statuses(readability)["no_tables_or_text_boxes"] == "warn"
 
 
+def test_the_daily_report_names_recurring_parsing_warnings_in_plain_words(workspace):
+    import docx
+    from give_me_jobs import reports
+    cv = docx.Document()
+    for heading in ("Summary", "Experience", "Education", "Skills"):
+        cv.add_paragraph(heading)
+        cv.add_paragraph("Product work on payments platforms and APIs for merchants across Brazil. " * 4)
+    cv.add_table(rows=2, cols=2).cell(0, 0).text = "Skills"
+    cv.save(str(workspace / "profile" / "cv.docx"))
+    app = cv_at(workspace, "cv.docx")
+    posted(app, PAYMENTS_PM)
+    app.assess_cv(next(iter(app.tracker.jobs(where="company=?", params=("Ipê Pagamentos",))))["uid"])
+
+    warnings = next(line for line in reports.daily(app).read_text(encoding="utf-8").splitlines()
+                    if line.startswith("- Recurring ATS/parsing warnings: "))
+
+    assert "No tables or text boxes: 1 table(s), 0 text box(es) ×1" in warnings
+    assert not [code for code in ("no_tables_or_text_boxes", "dates_parseable", "single_column") if code in warnings]
+
+
 def test_a_systems_own_file_limits_can_be_applied_from_outside(app):
     from give_me_jobs.checks import FileLimits
     posted(app, PAYMENTS_PM)
@@ -305,32 +332,48 @@ def test_cv_check_shows_the_readability_check_the_decision_reads(workspace, samp
     # Acme AI's posting is on Greenhouse, so its file limits apply (see test_ats_models.py)
     assert "1) CV readability: low risk of not being scored (master_cv.pdf; Greenhouse: DOC, DOCX, PDF, RTF or TXT up " \
            "to 2.5 MB)" in master
-    assert "   PASS File size: 0.1 MB (limit: 2.5 MB)" in master
+    assert "   + File size: 0.1 MB (limit: 2.5 MB)" in master
     assert "1) CV readability: high risk of not being scored: File size (big_cv.pdf; Greenhouse: DOC, DOCX, PDF, RTF " \
            "or TXT up to 2.5 MB)" in big
-    assert "   FAIL File size: 3.1 MB (limit: 2.5 MB)" in big
+    assert "   - File size: 3.1 MB (limit: 2.5 MB)" in big
     assert big[0] == "Decision: Custom CV"
+    assert not [code for code in ("PASS", "FAIL", "WARN", "years_experience") if code in "\n".join(master + big)]
 
 
-def test_an_ats_match_first_worked_out_when_the_cv_is_assessed_also_gets_its_checks(workspace, sample_jobs):
+def test_the_baseline_cv_check_names_each_parsing_check_in_plain_words(app):
+    baseline = gmj_in_process("cv", "check").output
+
+    assert "- OK: One column — single-column reading order" in baseline.splitlines()
+    assert not [code for code in ("single_column", "text_extractable", "PASS", "`") if code in baseline]
+
+
+def test_cv_check_works_out_a_missing_match_on_demand_but_keeps_it_only_for_jobs_past_the_filters(
+        workspace, sample_jobs):
     (workspace / "config" / "settings.local.yaml").write_text("scoring:\n  heuristic_prefilter: 65\n", encoding="utf-8")
     app = App(load_settings(workspace))
     app.ingest(sample_jobs)
-    app.evaluate()  # DataGmbH's rules-based score is under this pre-filter: no ATS match yet
-    data_gmbh = next(iter(app.tracker.jobs(where="company=?", params=("DataGmbH",))))
-    assert ats_of(data_gmbh) is None
+    app.evaluate()  # DataGmbH's rules-based score of 59 is under this pre-filter: no ATS match
+    data_gmbh, paylatam = (next(iter(app.tracker.jobs(where="company=?", params=(c,)))) for c in ("DataGmbH", "PayLatam"))
+    app.tracker.update_job(paylatam["uid"], ats_explanation=None)  # past the filters, as a tracker from before it had
+    app.tracker.commit()
 
-    app.assess_cv(data_gmbh["uid"])
+    under = gmj_in_process("cv", "check", data_gmbh["uid"][:8])
+    past = gmj_in_process("cv", "check", paylatam["uid"][:8])
 
-    checks = ats_of(app.tracker.job(data_gmbh["uid"]))["checks"]
-    assert _languages(checks["knockout"]) == [("Fluent German required.", "unknown", "identity.german_level", None)]
-    assert _item(checks["knockout"], "location")["status"] == "pass"  # its stored Eligibility: "Americas"
+    assert under.exit_code == past.exit_code == 0, under.output + past.output
+    assert any(line.startswith("2) ATS match: ") and "Rough estimate (no AI)" in line for line in under.output.splitlines())
+    app = App(load_settings(workspace))
+    data_gmbh, paylatam = app.tracker.job(data_gmbh["uid"]), app.tracker.job(paylatam["uid"])
+    assert (ats_of(data_gmbh), data_gmbh["cv_assessment"]) == (None, None)  # worked out, shown, not kept
+    checks = ats_of(paylatam)["checks"]
+    assert _item(checks["knockout"], "location")["status"] == "pass"
     assert (checks["title"]["status"], checks["readability"]["status"]) == ("aligned", "low")
+    assert paylatam["cv_assessment"] is not None
 
 
 def test_no_check_changes_the_ats_match_percent(workspace, sample_jobs):
-    (workspace / "profile" / "cv.txt").write_text("Senior Product Manager\n", encoding="utf-8")
-    app = cv_at(workspace, "cv.txt")  # a CV no system may read
+    oversized_cv(workspace)
+    app = cv_at(workspace, "big_cv.pdf")  # it reads cleanly, but it is over the size limit of Acme AI's system
     acme = next(j for j in sample_jobs if j.company == "Acme AI")
     acme.description += "\n- Fluent Spanish is required."  # a knockout the example candidate's answer fails
     app.ingest([acme])
@@ -345,7 +388,8 @@ def test_no_check_changes_the_ats_match_percent(workspace, sample_jobs):
 
 
 INTERNAL_CODES = ["work_authorization", "on_site_or_relocation", "licence_or_certification", "minimum_years",
-                  "answer_key", "file_format", "file_size", "no_tables_or_text_boxes", "text_extractable", "unchecked"]
+                  "answer_key", "file_format", "file_size", "no_tables_or_text_boxes", "text_extractable", "unchecked",
+                  "work_eligibility.", "identity.", ": pass", "UNCLEAR", "pm_start"]
 
 
 def _checks_section(shown: str) -> list[str]:
@@ -365,19 +409,21 @@ def test_show_presents_the_three_checks_apart_from_the_percent_in_plain_words(ap
     years = app.profile.years_pm
     assert _checks_section(shown.output) == [
         "  Separate checks (never averaged into the percent):",
-        "    Knockout check: unknown — 1 knockout requirement(s) can't be resolved yet",
-        "      + Where you live: pass — Eligibility: location field: 'Curitiba, Brazil'. The posting hires where you "
-        "live.",
-        '      + Language: pass — "Fluent English and Portuguese." The posting requires English; your level meets it. '
+        "    Knockout check: not resolved yet — 2 knockout requirement(s) to resolve",
+        "      + Where you live — Eligibility: location field: 'Curitiba, Brazil'. The posting hires where you live.",
+        '      + Language — "Fluent English and Portuguese." The posting requires English; your level meets it. '
         "Your answer: Fluent.",
-        '      + Language: pass — "Fluent English and Portuguese." The posting requires Portuguese; your level meets '
-        "it. Your answer: Native.",
-        '      ? Work authorization: unknown — "You must be authorized to work in Brazil." The posting asks for '
-        "authorization to work where you live; you haven't answered it yet: give "
-        "work_eligibility.authorized_to_work_in_brazil in your Application answers to resolve it.",
-        '      + Minimum years: pass — "4+ years as a Product Manager in fintech, payments or financial '
-        f'infrastructure." You have {years} years in product, from your CV dates (what the agent answers on forms).',
-        '    Title & seniority: aligned — The posting is mid level ("Product Manager, Payments"), one level below '
+        '      + Language — "Fluent English and Portuguese." The posting requires Portuguese; your level meets it. '
+        "Your answer: Native.",
+        '      ? Work authorization — "You must be authorized to work in Brazil." The posting asks for authorization '
+        "to work where you live; you haven't answered it yet: answer whether you are authorized to work in Brazil in "
+        'your Application answers (profile/application_answers.yaml, under "work_eligibility", '
+        '"authorized_to_work_in_brazil") to resolve it.',
+        '      ? Minimum years — "4+ years as a Product Manager in fintech, payments or financial infrastructure." The '
+        "posting asks for 4+ years; you haven't answered it yet: answer your years of experience in product in your "
+        'Application answers (profile/application_answers.yaml, under "identity", "years_pm_experience") to resolve '
+        "it.",
+        '    Title & seniority: in line with your level — The posting is mid level ("Product Manager, Payments"), one level below '
         f'your most recent title "Senior Product Manager". It asks for 4+ years; you have {years} in product.',
         "    CV readability: low risk of not being scored (master_cv.pdf; general rules: PDF or DOCX up to 2.5 MB)",
         "      + all 13 checks passed"]
@@ -407,7 +453,30 @@ def test_the_daily_report_gives_each_best_job_its_three_checks_on_one_line(app, 
 
     report = reports.daily(app).read_text(encoding="utf-8")
 
-    assert "    - Checks: knockout pass · title & seniority aligned · CV readability: low risk of not being scored" \
-           in report_entry(report, "Acme AI")
-    assert "    - Checks: knockout unknown (verify where the employer hires) · title & seniority aligned · " \
-           "CV readability: low risk of not being scored" in report_entry(report, "TimeZoneCo")
+    assert "    - Checks: knockout check not resolved yet (answer your years of experience in product) · title & " \
+           "seniority in line with your level · CV readability: low risk of not being scored" in report_entry(report, "Acme AI")
+    assert "    - Checks: knockout check not resolved yet (answer your years of experience in product; verify where " \
+           "the employer hires) · title & seniority in line with your level · CV readability: low risk of not being scored" \
+           in report_entry(report, "TimeZoneCo")
+
+
+def test_the_daily_report_says_in_plain_words_when_the_knockout_check_passes(workspace, sample_jobs):
+    from give_me_jobs import reports
+    app = answering(workspace, "identity", years_pm_experience=8)
+    app.ingest(sample_jobs)
+    app.evaluate()
+
+    report = reports.daily(app).read_text(encoding="utf-8")
+
+    assert "    - Checks: knockout check passed · title & seniority in line with your level · CV readability: low risk of not being " \
+           "scored" in report_entry(report, "Acme AI")
+
+
+def test_the_location_check_never_quotes_an_eligibility_code(app):
+    posted(app, PAYMENTS_PM)
+    job = next(iter(app.tracker.jobs(where="company=?", params=("Ipê Pagamentos",))))
+    app.tracker.update_job(job["uid"], eligibility="UNCLEAR", eligibility_evidence="UNCLEAR: ")  # no evidence
+
+    location = _item(app.checks(app.tracker.job(job["uid"]))["knockout"], "location")
+
+    assert (location["status"], location["quote"]) == ("unknown", "")

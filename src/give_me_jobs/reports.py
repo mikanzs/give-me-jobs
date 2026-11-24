@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .ats_match import ats_of, headline as ats_headline
+from .checks import summary_line as checks_line
 from .explanation import BANDS, fit_of
 from .textutil import today
 
@@ -30,8 +31,12 @@ def _best_job(r, fit: dict | None) -> list[str]:
 
 
 def _ats_line(ats: dict | None) -> list[str]:
-    """A best Job's ATS match, labelled as the estimate it is (kept apart from its Fit score)."""
-    return [f"    - ATS match: {ats_headline(ats)}"] if ats else []
+    """A best Job's ATS match, labelled as the estimate it is (kept apart from its Fit score), then its separate
+    checks."""
+    if not ats:
+        return []
+    return [f"    - ATS match: {ats_headline(ats)}"] + ([f"    - Checks: {checks_line(ats['checks'])}"]
+                                                      if ats.get("checks") else [])
 
 
 def daily(app, run: dict | None = None) -> Path:

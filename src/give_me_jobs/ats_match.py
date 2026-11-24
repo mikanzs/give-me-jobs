@@ -15,9 +15,10 @@ An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   caveats (what it is not and cannot know), posting_hash;
   requirements: kind (must_have | nice_to_have), skill (canonical), quote (the posting's own words; empty for a
   rough estimate), rating (met | partly_met | not_met | unknown) and evidence (the Fact bank bullet ids behind it).
+  checks: the Knockout, title & seniority and CV readability checks, kept apart from the percent (see checks.py).
 Keys are stable for storage and the board; only labels, skills, quotes and caveats are shown to the Candidate.
-Later additions extend this shape without changing it: the knockout, title and readability checks, the employer's
-system (its ATS model, native label and tips), and the before and after tailoring values.
+Later additions extend this shape without changing it: the employer's system (its ATS model, native label and
+tips), and the before and after tailoring values.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import hashlib
 import json
 import math
 
+from .checks import render_checks
 from .profile import Profile, Taxonomy, jd_keywords
 from .textutil import contains_term, fold
 
@@ -238,5 +240,5 @@ def render_ats(ats: dict) -> list[str]:
         met = sum(r["rating"] == "met" for r in group)
         lines += [f"  {KIND_WORDS[kind]} ({met} of {len(group)} met):", *(_requirement(r) for r in group)]
     lines += [f"  How it's calculated: {HOW[ats['method']]}; {_points(ats['points'])} of {ats['out_of']} points.",
-              "  Keep in mind:", *(f"    · {c}" for c in ats["caveats"])]
+              "  Keep in mind:", *(f"    · {c}" for c in ats["caveats"]), *render_checks(ats.get("checks"))]
     return [line for line in lines if line is not None]

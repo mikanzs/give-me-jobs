@@ -6,12 +6,13 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match
+from . import ats_match, checks as ats_checks
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
 from .cv import ats as cv_ats
 from .cv.guard import check_text
+from .cv.parse import parse as parse_cv
 from .cv.tailor import build as build_cv
 from .db import Tracker
 from .filters import eligibility, injection, role
@@ -19,7 +20,7 @@ from .llm import LLM
 from .models import Job
 from .monitor import email_monitor, liveness
 from .explanation import build_fit
-from .profile import Profile, Taxonomy
+from .profile import Profile, Taxonomy, required_years
 from .scoring import fit_preferences, heuristic, llm_score
 from .textutil import add_business_days, days_old, fold, today
 
@@ -37,6 +38,7 @@ class App:
         self.profile = Profile(settings.profile, self.tax)
         self.fit_prefs = fit_preferences(settings)
         self.approved_path = settings.data_dir / "approved_answers.json"
+        self._parsed: dict = {}  # CV parsing checks per (file, version), for the readability check
 
     # ------------------------------------------------------------------ ingest
     def ingest(self, jobs: list[Job]) -> dict:
@@ -112,6 +114,8 @@ class App:
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
             ats = self.ats_match(j) if past_prefilter and el.status != "INELIGIBLE" else None
+            if ats:
+                ats["checks"] = self.checks(j, el)
             self.tracker.update_job(uid, stage=stage, role_tier=tier, eligibility=el.status, eligibility_evidence=el.summary,
                                     fit_score=fit.total, fit_breakdown=fit.parts, fit_method=fit.method,
                                     fit_explanation=build_fit(fit, apply_t, review_t), ats_explanation=ats,
@@ -151,6 +155,30 @@ class App:
         except Exception as e:
             return ats_match.rough(j["description"], self.profile, self.tax,
                                    [f"The AI couldn't read the posting's requirements ({type(e).__name__})."])
+
+    def checks(self, j, el: eligibility.Eligibility | None = None,
+               limits: ats_checks.FileLimits = ats_checks.GENERAL_LIMITS) -> dict:
+        """The separate checks shown next to a Job's ATS match (see checks.py); they never change its percent.
+        `el` is the Job's Eligibility (default: as stored with it); `limits` the employer system's CV file limits."""
+        if el is None:
+            status = j["eligibility"] or "UNCLEAR"
+            evidence = (j["eligibility_evidence"] or "").removeprefix(f"{status}: ")
+            el = eligibility.Eligibility(status, [evidence] if evidence else [])
+        years = self.profile.years_pm if self.profile.data.get("pm_start") else None
+        roles = [r for exp in self.profile.data.get("experience", []) for r in exp.get("roles", [])]
+        cv = self.s.path("master_cv")
+        return {"knockout": ats_checks.knockout(j["description"], self.s.answers, el, years),
+                "title": ats_checks.title_seniority(j["title"], required_years(j["description"]), roles, years),
+                "readability": ats_checks.readability(cv, self._parsing(cv), limits)}
+
+    def _parsing(self, cv: Path) -> list:
+        """The CV parsing checks for a CV file, read once per version of the file."""
+        if not cv.exists():
+            return []
+        key = (str(cv), cv.stat().st_mtime_ns, cv.stat().st_size)
+        if key not in self._parsed:
+            self._parsed[key] = cv_ats.parsing_checks(parse_cv(cv), self.profile)
+        return self._parsed[key]
 
     # ----------------------------------------------------------------- prepare
     def assess_cv(self, uid: str) -> cv_ats.CVAssessment:

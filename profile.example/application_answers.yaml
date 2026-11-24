@@ -36,5 +36,9 @@ availability:
 consents:
   accept_privacy_policy_to_apply: null
 
+# Licence or certification name as postings write it (e.g. PMP) -> true/false, as you would answer a form asking if
+# you hold it. The Knockout check only counts what is answered here, never the Fact bank.
+licences_and_certifications: {}
+
 # Exact question text -> answer the Candidate approved (`gmj answer <id> "..." --remember` also records them).
 approved_answers: {}

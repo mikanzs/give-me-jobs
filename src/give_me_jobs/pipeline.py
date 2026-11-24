@@ -6,6 +6,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from . import ats_match
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -86,7 +87,8 @@ class App:
                 self.tracker.add_flag(uid, "prompt-injection")
                 notes.append(f"posting contains AI-directed instructions (ignored): {hits[0][:90]}")
             fit = heuristic(j["title"], j["description"], tier, self.profile, self.tax, self.fit_prefs)
-            if self.llm.available and self.s.get("scoring.llm_rescore", True) and fit.total >= int(self.s.get("scoring.heuristic_prefilter", 45)):
+            past_prefilter = fit.total >= int(self.s.get("scoring.heuristic_prefilter", 45))
+            if self.llm.available and self.s.get("scoring.llm_rescore", True) and past_prefilter:
                 try:
                     lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"],
                                    self.fit_prefs)
@@ -109,9 +111,10 @@ class App:
                     notes.append(f"eligibility {el.status}: verify Brazil hiring before applying")
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
+            ats = self.ats_match(j) if past_prefilter and el.status != "INELIGIBLE" else None
             self.tracker.update_job(uid, stage=stage, role_tier=tier, eligibility=el.status, eligibility_evidence=el.summary,
                                     fit_score=fit.total, fit_breakdown=fit.parts, fit_method=fit.method,
-                                    fit_explanation=build_fit(fit, apply_t, review_t),
+                                    fit_explanation=build_fit(fit, apply_t, review_t), ats_explanation=ats,
                                     fit_reasons=json.dumps({"reasons": fit.reasons, "risks": fit.risks,
                                                             "unmet_mandatory": fit.unmet_mandatory,
                                                             "cover_letter_recommended": fit.cover_letter_recommended}, ensure_ascii=False),
@@ -127,6 +130,27 @@ class App:
                 out["filtered"] += 1
         self.tracker.commit()
         return out
+
+    def ats_match(self, j) -> dict | None:
+        """The ATS match for a tracked Job: the posting's requirements, rated against the Fact bank. The AI reads
+        the requirements once per posting text; the ratings are redone each time. Without an AI, or when it can't
+        read the posting, the rough estimate stands in and says why."""
+        if not self.llm.available:
+            return ats_match.rough(j["description"], self.profile, self.tax)
+        posting = ats_match.posting_hash(j["description"])
+        try:
+            requirements = self.tracker.requirement_analysis(posting)
+            if requirements is None:
+                requirements = ats_match.extract_requirements(self.llm, j["title"], j["description"], self.tax)
+                if requirements:
+                    self.tracker.save_requirement_analysis(posting, requirements)
+            if not requirements:
+                return ats_match.rough(j["description"], self.profile, self.tax,
+                                       ["The AI found no requirements it could quote from the posting."])
+            return ats_match.explain(ats_match.rate(self.llm, requirements, self.profile), "ai", j["description"])
+        except Exception as e:
+            return ats_match.rough(j["description"], self.profile, self.tax,
+                                   [f"The AI couldn't read the posting's requirements ({type(e).__name__})."])
 
     # ----------------------------------------------------------------- prepare
     def assess_cv(self, uid: str) -> cv_ats.CVAssessment:

@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
+from .ats_match import ats_of, headline as ats_headline
 from .explanation import BANDS, fit_of
 from .textutil import today
 
@@ -26,6 +27,11 @@ def _best_job(r, fit: dict | None) -> list[str]:
     if fit and fit["lacking"]:
         lines.append("    - Lacking: " + "; ".join(x["text"] for x in fit["lacking"][:REPORT_TOP]))
     return lines
+
+
+def _ats_line(ats: dict | None) -> list[str]:
+    """A best Job's ATS match, labelled as the estimate it is (kept apart from its Fit score)."""
+    return [f"    - ATS match: {ats_headline(ats)}"] if ats else []
 
 
 def daily(app, run: dict | None = None) -> Path:
@@ -66,6 +72,7 @@ def daily(app, run: dict | None = None) -> Path:
     apply_t, review_t = int(app.s.get("scoring.apply_threshold", 75)), int(app.s.get("scoring.review_threshold", 65))
     for r in best:
         L += _best_job(r, fit_of(r, apply_t, review_t))
+        L += _ats_line(ats_of(r))
     L += ["", "## Application activity"]
     if run.get("apply_mode_note"):
         L.append(f"- Apply mode: {run['apply_mode_note']}. To submit, run `gmj apply <id> --mode assisted`.")

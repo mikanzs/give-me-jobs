@@ -190,7 +190,8 @@ def jobs(stage: Optional[str] = typer.Option(None, help="new|qualified|review|pr
 
 @app.command()
 def show(uid: str):
-    """Full detail: eligibility evidence, the Fit score explained, CV assessment."""
+    """Full detail: eligibility evidence, the Fit score and the ATS match explained, CV assessment."""
+    from .ats_match import ats_of, render_ats
     from .explanation import fit_of, render_fit
     a = _app()
     j = _job(a, uid)
@@ -200,6 +201,9 @@ def show(uid: str):
     fit = fit_of(j, int(a.s.get("scoring.apply_threshold", 75)), int(a.s.get("scoring.review_threshold", 65)))
     if fit:
         typer.echo("\n".join(render_fit(fit, {b.id: b.text for b in a.profile.bullets})))
+    ats = ats_of(j)
+    if ats:
+        typer.echo("\n".join(render_ats(ats)))
     if j["cv_assessment"]:
         rep = json.loads(j["cv_report"])
         typer.echo(f"CV: {j['cv_assessment']} — " + " ".join(rep["reasons"]))

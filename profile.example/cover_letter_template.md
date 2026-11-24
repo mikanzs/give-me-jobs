@@ -1,4 +1,4 @@
-# Cover letter template (example candidate)
+# Cover letter template
 
 The structure every generated cover letter follows. The agent fills it only with facts from `master_profile.yaml`
 and with what the job posting itself says about the company. A letter stays a draft until the Candidate approves it.

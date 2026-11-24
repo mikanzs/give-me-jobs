@@ -110,6 +110,9 @@ def workspace(tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     monkeypatch.setenv("GMJ_HOME", str(tmp_path))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # No real Claude Code in tests: drop every PATH folder holding a `claude`; tests that need one add a fake
+    path = os.environ.get("PATH", "").split(os.pathsep)
+    monkeypatch.setenv("PATH", os.pathsep.join(d for d in path if not (d and shutil.which("claude", path=d))))
     return tmp_path
 
 

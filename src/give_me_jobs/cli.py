@@ -94,7 +94,7 @@ def doctor():
     walk(s.answers)
     typer.echo(f"gmj {__version__}  root={s.root}")
     typer.echo(f"  Fact bank: {s.onboarding_needed or 'ok (' + str(s.get('paths.master_profile')) + ')'}")
-    typer.echo(f"  LLM ({s.get('llm.provider')}/{s.get('llm.model')}): {'ok' if llm.available else 'not configured → heuristic scoring only; no custom CVs/cover letters'}")
+    typer.echo(_ai_status(llm))
     typer.echo(f"  Browser automation: {pw_ok}")
     typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
     typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
@@ -105,6 +105,26 @@ def doctor():
     typer.echo(f"  Unanswered fields in application_answers.yaml ({len(nulls)}): forms needing them will be queued")
     for n in nulls:
         typer.echo(f"     - {n}")
+
+
+def _ai_status(llm) -> str:
+    """The doctor's AI line. For Claude Code: is it installed, and does one minimal tool-free call get an answer?"""
+    from .llm import LLMUnavailable
+    label = f"  LLM ({llm.provider}/{llm.model})"
+    if llm.provider != "claude_code":
+        return f"{label}: {'ok' if llm.available else 'not configured → heuristic scoring only; no custom CVs/cover letters'}"
+    without = "until then heuristic scoring only; no custom CVs/cover letters"
+    exe = llm.claude_code.executable
+    if not exe:
+        return f"{label}: Claude Code not found → install it (https://claude.com/claude-code) and sign in; {without}"
+    try:
+        llm.complete("This is a connection check.", "Reply with the single word OK.", fast=True)
+    except LLMUnavailable as e:
+        return (f"{label}: Claude Code found ({exe}) but not answering ({e}): not signed in or usage limit "
+                f"reached → run `claude` to sign in or check your usage; {without}")
+    except Exception as e:
+        return f"{label}: Claude Code found ({exe}) but the sign-in check failed ({e})"
+    return f"{label}: Claude Code found and signed in ({exe})"
 
 
 @sources_app.command("check")

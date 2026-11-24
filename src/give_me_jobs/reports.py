@@ -39,6 +39,9 @@ def daily(app, cycle: dict | None = None) -> Path:
 
     L = [f"# Job search cycle — {d}", "", "## Job discovery"]
     L.append(f"- New opportunities found: **{len(new)}**" + (f" (sources: {', '.join(f'{k} {v}' for k, v in cycle.get('sources', {}).items())})" if cycle.get("sources") else ""))
+    if app.llm.unavailable_reason:
+        L.append(f"- AI unavailable for the rest of this Run ({app.llm.unavailable_reason}): "
+                 "rules-based scoring used from then on")
     L.append(f"- Qualified (eligible + score ≥ {app.s.get('scoring.apply_threshold', 75)}): **{len(qualified)}**")
     L.append(f"- In review queue (65-74 or eligibility to verify): **{len(t.jobs(stage='review'))}**")
     L.append("- Best opportunities:" if best else "- Best opportunities: none yet")

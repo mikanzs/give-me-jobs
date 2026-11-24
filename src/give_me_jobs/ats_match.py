@@ -16,6 +16,7 @@ An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   requirements: kind (must_have | nice_to_have), skill (canonical), quote (the posting's own words; empty for a
   rough estimate), rating (met | partly_met | not_met | unknown) and evidence (the Fact bank bullet ids behind it).
   checks: the Knockout, title & seniority and CV readability checks, kept apart from the percent (see checks.py).
+  inputs: fingerprints of the Fact bank and the Application answers it was worked out from (see freshness.py).
   tailoring (once the CV has been assessed for the Job): decision (READY | LIGHT_OPTIMIZATION | CUSTOM_CV |
   MANUAL_REVIEW, stored codes the Candidate reads only in plain words), reasons (plain words), surface (the
   Must-haves the Fact bank proves but the master CV doesn't name), before (the master CV's percent), after (the

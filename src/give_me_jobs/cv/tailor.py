@@ -3,6 +3,7 @@ Every bullet keeps a pointer to its source bullet; anything that fails the fabri
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import re
 from datetime import date
@@ -185,7 +186,15 @@ def build(settings, llm, profile: Profile, tax: Taxonomy, job, assessment) -> tu
     if settings.get("cv.render_pdf"):
         to_pdf(path)
     (path.with_suffix(".changes.txt")).write_text("\n".join(cv["changes"]), encoding="utf-8")
+    path.with_suffix(".json").write_text(json.dumps(cv, ensure_ascii=False, default=str), encoding="utf-8")
     return path, cv["changes"], cv
 
 
-__all__ = ["build", "light_optimize", "llm_customize", "base_cv", "output_name", "LIGHT", "CUSTOM"]
+def content(cv_path) -> dict | None:
+    """A Tailored CV's content as `build` made it (kept next to the file, so its ATS match can be worked out again),
+    or None for a CV it didn't make."""
+    saved = Path(cv_path).with_suffix(".json")
+    return json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else None
+
+
+__all__ = ["build", "content", "light_optimize", "llm_customize", "base_cv", "output_name", "LIGHT", "CUSTOM"]

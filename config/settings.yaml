@@ -35,6 +35,15 @@ scoring:
   review_threshold: 65         # 65-74 -> review queue
   llm_rescore: true            # use the LLM rubric when an LLM is configured
   heuristic_prefilter: 45      # only jobs whose rules-based score is >= this are sent to the AI (saves usage)
+  fit:                         # how the Fit score weighs a Job
+    weights:                   # points per part of the Fit score
+      pm_responsibilities: 25      # Product Management responsibilities and ownership
+      experience_seniority: 20     # Experience and seniority alignment
+      technical_domain: 20         # Technical and domain alignment
+      ai_data_software: 15         # AI, data, and software product relevance
+      company_strategy: 10         # Company, product, and strategic alignment: earned by preferred_signals
+      language_collaboration: 10   # Language and collaboration requirements
+    preferred_signals: []      # industries and signals you favour; with none, no industry gets a bonus
 
 cv:
   output_dir: data/applications

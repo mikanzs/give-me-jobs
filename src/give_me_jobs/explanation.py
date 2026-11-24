@@ -14,8 +14,12 @@ from __future__ import annotations
 
 import json
 
-from .scoring import LABELS, WEIGHTS, Fit
+from .scoring import LABELS, Fit
 
+WEIGHTS_BEFORE_PREFERENCES = {  # the weights every Job was scored with before they became Preferences
+    "pm_responsibilities": 25, "experience_seniority": 20, "technical_domain": 20, "ai_data_software": 15,
+    "company_strategy": 10, "language_collaboration": 10,
+}
 METHODS = {"heuristic": "rules", "llm": "ai"}  # the tracker's fit_method -> the explanation's method
 CANNOT_KNOW = "It can't know the recruiter's judgement, who else applied, or whether someone was referred."
 METHOD_CAVEATS = {
@@ -71,10 +75,10 @@ def build_fit(fit: Fit, apply_t: int, review_t: int) -> dict:
     method = METHODS.get(fit.method, fit.method)
     components = [{"key": k, "label": LABELS[k], "weight": w, "points": round(float(fit.parts.get(k, 0.0)), 1),
                    "found": list(fit.found.get(k, [])), "lacking": list(fit.lacking.get(k, []))}
-                  for k, w in WEIGHTS.items()]
+                  for k, w in fit.weights.items()]
     return {"total": fit.total, "band": band(fit.total, apply_t, review_t), "method": method,
             "components": components, "strengths": _strengths(components), "lacking": _lacking(components, fit.unmet_mandatory),
-            "caveats": [METHOD_CAVEATS[method], CANNOT_KNOW]}
+            "caveats": [METHOD_CAVEATS[method], *fit.caveats, CANNOT_KNOW]}
 
 
 BANDS = {"excellent": "Excellent", "strong": "Strong", "possible": "Possible", "low": "Low"}
@@ -104,12 +108,12 @@ def fit_of(row, apply_t: int = 75, review_t: int = 65) -> dict | None:
     """The Fit explanation stored with a tracker row, or None when the Job was never scored.
 
     A Job scored before explanations existed gets one derived from its stored score and breakdown (the thresholds
-    give its band); it has no per-component notes until it is scored again."""
+    give its band) and the weights of that time; it has no per-component notes until it is scored again."""
     if row["fit_explanation"]:
         return json.loads(row["fit_explanation"])
     if row["fit_score"] is None or not row["fit_breakdown"]:
         return None
     unmet = json.loads(row["fit_reasons"]).get("unmet_mandatory", []) if row["fit_reasons"] else []
     fit = Fit(total=row["fit_score"], parts=json.loads(row["fit_breakdown"]), method=row["fit_method"] or "heuristic",
-              unmet_mandatory=unmet)
+              unmet_mandatory=unmet, weights=WEIGHTS_BEFORE_PREFERENCES)
     return build_fit(fit, apply_t, review_t)

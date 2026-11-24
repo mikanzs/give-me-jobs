@@ -19,7 +19,7 @@ from .models import Job
 from .monitor import email_monitor, liveness
 from .explanation import build_fit
 from .profile import Profile, Taxonomy
-from .scoring import heuristic, llm_score
+from .scoring import fit_preferences, heuristic, llm_score
 from .textutil import add_business_days, days_old, fold, today
 
 log = logging.getLogger("gmj")
@@ -34,6 +34,7 @@ class App:
         self.llm = LLM(settings)
         self.tax = Taxonomy(settings.keywords)
         self.profile = Profile(settings.profile, self.tax)
+        self.fit_prefs = fit_preferences(settings)
         self.approved_path = settings.data_dir / "approved_answers.json"
 
     # ------------------------------------------------------------------ ingest
@@ -84,10 +85,11 @@ class App:
             if hits:
                 self.tracker.add_flag(uid, "prompt-injection")
                 notes.append(f"posting contains AI-directed instructions (ignored): {hits[0][:90]}")
-            fit = heuristic(j["title"], j["description"], tier, self.profile, self.tax)
+            fit = heuristic(j["title"], j["description"], tier, self.profile, self.tax, self.fit_prefs)
             if self.llm.available and self.s.get("scoring.llm_rescore", True) and fit.total >= int(self.s.get("scoring.heuristic_prefilter", 45)):
                 try:
-                    lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"])
+                    lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"],
+                                   self.fit_prefs)
                     if el.status in ("LIKELY", "UNCLEAR") and lf.eligibility_verdict == "yes" and lf.eligibility_quote:
                         el.status, el.evidence = "ELIGIBLE", [f"quoted from posting: \"{lf.eligibility_quote[:160]}\""]
                     elif lf.eligibility_verdict == "no" and el.status != "ELIGIBLE":

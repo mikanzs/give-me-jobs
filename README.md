@@ -72,6 +72,9 @@ These locations live only on your machine and are git-ignored:
 shape; the tests run on it. It is never used as your Fact bank: without your own `profile/master_profile.yaml`,
 `gmj doctor` reports **onboarding needed** and preparing or applying refuses, so a made-up person's facts never reach
 an employer. Change shared defaults in `config/settings.yaml` only when the change is meant for every candidate.
+The Fit score follows your Preferences too: `scoring.fit.weights` (points per part of the score, scaled to add up to
+100 when they don't) and `scoring.fit.preferred_signals` (industries and signals you favour, e.g.
+`[Healthcare, Marketplace]`; empty by default, so no industry gets a bonus).
 
 ## Guardrails (built in, tested)
 - Fact bank = `profile/master_profile.yaml` (from your CV). Generated CVs/letters/answers are checked: any number, skill or tool not in the bank is reverted or rejected. Gaps are reported, never added.

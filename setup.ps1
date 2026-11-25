@@ -1,5 +1,6 @@
 # Windows setup (PowerShell):  powershell -ExecutionPolicy Bypass -File setup.ps1
-# Same steps as setup.sh. Safe to re-run at any time: it never overwrites personal files or local Preferences.
+# Same steps as setup.sh, plus the desktop shortcut to the Job board. Safe to re-run at any time: it never overwrites
+# personal files or local Preferences.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -65,6 +66,14 @@ if ($env:GMJ_SKIP_SCHEDULE -eq "1") {
 } else {
     # Re-running replaces the two tasks; they run this folder, so install from the checkout you keep
     Invoke-Step $schedule { uv run --no-sync gmj schedule install }
+}
+$shortcut = "Desktop shortcut: give-me-jobs opens the Job board"
+if ($env:GMJ_SKIP_SHORTCUT -eq "1") {
+    Write-Host "`n== $shortcut"
+    Write-Host "  skipped (GMJ_SKIP_SHORTCUT=1): desktop shortcut left as it is"
+} else {
+    # Re-running replaces the shortcut; it opens this folder's board, so create it from the checkout you keep
+    Invoke-Step $shortcut { uv run --no-sync python -m give_me_jobs.board.shortcut . }
 }
 Invoke-Step "gmj init: the tracker, the baseline ATS check of your CV (once you have a Fact bank), then gmj doctor" {
     uv run --no-sync gmj init

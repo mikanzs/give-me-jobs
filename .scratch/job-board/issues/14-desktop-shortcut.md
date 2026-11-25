@@ -7,6 +7,6 @@ board if it is already running. See spec: Job board (Delivery).
 
 **Status:** claimed
 
-- [ ] Setup creates the shortcut, and re-running setup doesn't duplicate it
-- [ ] Launching the shortcut opens the board; launching it again reuses the running board
-- [ ] No console window is left for the Candidate to manage
+- [x] Setup creates the shortcut, and re-running setup doesn't duplicate it
+- [x] Launching the shortcut opens the board; launching it again reuses the running board
+- [x] No console window is left for the Candidate to manage

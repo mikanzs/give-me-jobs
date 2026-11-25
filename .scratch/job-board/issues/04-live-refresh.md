@@ -6,8 +6,12 @@ spec: Job board (Runs).
 
 **Blocked by:** 03 (Read-only Kanban)
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] The interface exposes a cheap "what changed since X" view, or a version stamp, that the page polls
 - [x] Cards that changed column since the last poll are highlighted
 - [x] The header reflects a Run in progress, then its finished time and mode
+
+## Comments
+
+- Implemented in ticket commit f5e4f19; merged into `spec/job-board` in merge commit c8feeb3.

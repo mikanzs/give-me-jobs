@@ -412,6 +412,24 @@ def run_weekly():
     typer.echo(reports.weekly(a))
 
 
+# ---------------------------------------------------------------- the board
+@app.command()
+def ui():
+    """Open the Job board in your browser. It runs on this computer only; if it is already running, that one opens."""
+    from .board import server
+    url, served = server.launch(load_settings())
+    if served is None:
+        typer.echo(f"The board is already running: {url}")
+        return
+    typer.echo(f"The board is running at {url} (only this computer can open it). Press Ctrl+C to stop it.")
+    try:
+        served.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        served.server_close()
+
+
 # ---------------------------------------------------------------- scheduling
 @schedule_app.command("install")
 def schedule_install():

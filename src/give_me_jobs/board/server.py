@@ -1,0 +1,199 @@
+"""The board's HTTP layer: serves the page and its JSON interface on the loopback address only.
+
+Local security:
+- only requests naming this machine's own address and the board's port as their Host are answered, which also
+  defeats DNS rebinding (another site's name pointed at 127.0.0.1);
+- a request another site's page sends (an Origin other than the board's own) is refused;
+- every state-changing request must carry the per-launch token embedded in the served page and come from the
+  page's own origin;
+- no secret is ever sent: the interface reads the tracker, never the settings' keys or passwords."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import secrets
+import socket
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+
+from ..db import Tracker
+from . import model
+
+DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
+PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
+PROBE_SECONDS = 1.0  # how long `gmj ui` waits on a port to learn whether this workspace's board is there
+APP = "give-me-jobs board"
+LOOPBACK_NAMES = ("127.0.0.1", "localhost")
+TOKEN_HEADER = "X-Board-Token"
+SAFE_METHODS = ("GET", "HEAD")
+ONLY_HERE = "The board answers only from this computer, at its own address."
+ANOTHER_SITE = "Refused: this request came from another site."
+NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload the board and try again."
+
+PAGE_POLICY = ("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; "
+               "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+DATA_POLICY = "default-src 'none'; frame-ancestors 'none'"
+
+
+class BoardServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # on Windows it would let two servers share one port
+
+    def __init__(self, settings, port: int):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.settings = settings
+        self.token = secrets.token_urlsafe(32)  # per launch: embedded in the page, required on every change
+        self.clock = datetime.now  # what the board reads as now
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    @property
+    def port(self) -> int:
+        return self.server_address[1]
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/"
+
+
+def _template() -> str:
+    """The board's page (page.html), before its nonce and token are filled in."""
+    return resources.files(__package__).joinpath("page.html").read_text(encoding="utf-8")
+
+
+def fingerprint(settings) -> str:
+    """Which workspace a board serves, as a fingerprint of its folder (never the folder itself)."""
+    folder = os.path.normcase(str(settings.root.resolve()))
+    return hashlib.sha256(folder.encode("utf-8")).hexdigest()[:16]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: BoardServer
+    server_version = "give-me-jobs board"
+    sys_version = ""
+    READS = {"/": "_page", "/index.html": "_page", "/api/board": "_board", "/api/instance": "_instance"}
+
+    # ------------------------------------------------------------ the guard every request passes
+    def _refusal(self) -> str | None:
+        """Why the request is refused, or None when it may go on: a Host other than the board's own address, an
+        Origin other than the board's own page, or a change without the page's token and origin."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in {f"{name}:{self.server.port}" for name in LOOPBACK_NAMES}:
+            return ONLY_HERE
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() != f"http://{host}":
+            return ANOTHER_SITE
+        if self.command not in SAFE_METHODS:
+            token = self.headers.get(TOKEN_HEADER) or ""
+            if origin is None or not hmac.compare_digest(token.encode(), self.server.token.encode()):
+                return NO_TOKEN
+        return None
+
+    def _handle(self) -> None:
+        refusal = self._refusal()
+        if refusal:
+            self._json(403, {"error": refusal})
+            return
+        path = self.path.split("?", 1)[0]
+        if path not in self.READS:
+            self._json(404, {"error": "Not found"})
+        elif self.command not in SAFE_METHODS:
+            self._json(405, {"error": "The board can't be changed this way."})
+        else:
+            getattr(self, self.READS[path])()
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
+
+    # ------------------------------------------------------------ what it serves
+    def _instance(self) -> None:
+        """Which board this is, so `gmj ui` can tell this workspace's running board from anything else."""
+        self._json(200, {"app": APP, "workspace": fingerprint(self.server.settings)})
+
+    def _board(self) -> None:
+        self._json(200, self._read_board())
+
+    def _read_board(self) -> dict:
+        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
+        try:
+            return model.board(tracker, self.server.settings, self.server.clock())
+        finally:
+            tracker.conn.close()
+
+    def _page(self) -> None:
+        """The page, with this launch's token, and a fresh nonce its own script and style must carry to run."""
+        nonce = secrets.token_urlsafe(16)
+        html = _template().replace("{{nonce}}", nonce).replace("{{token}}", self.server.token)
+        self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", PAGE_POLICY.format(nonce=nonce))
+
+    def _json(self, status: int, body: dict) -> None:
+        self._send(status, json.dumps(body, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8",
+                   DATA_POLICY)
+
+    def _send(self, status: int, data: bytes, kind: str, policy: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Security-Policy", policy)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def log_message(self, format, *args):  # the terminal stays quiet while the board runs
+        pass
+
+
+def start(settings, ports: list[int]) -> BoardServer:
+    """The board, bound to the first free port of `ports` on the loopback address (0: any free port)."""
+    for port in ports:
+        try:
+            return BoardServer(settings, port)
+        except OSError:
+            continue
+    raise OSError("no free port for the board")
+
+
+def running(settings, ports: list[int]) -> str | None:
+    """The address of this workspace's board when one is already running on one of `ports`."""
+    mine = fingerprint(settings)
+    for port in ports:
+        if not port:
+            continue
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=PROBE_SECONDS)
+        try:
+            conn.request("GET", "/api/instance", headers={"Host": f"127.0.0.1:{port}"})
+            answer = conn.getresponse()
+            found = json.loads(answer.read() or b"{}") if answer.status == 200 else {}
+        except (OSError, ValueError, http.client.HTTPException):  # nothing there, or something else answering
+            continue
+        finally:
+            conn.close()
+        if found == {"app": APP, "workspace": mine}:
+            return f"http://127.0.0.1:{port}/"
+    return None
+
+
+def launch(settings, ports: list[int] | None = None) -> tuple[str, BoardServer | None]:
+    """`gmj ui`: opens this workspace's board in the browser, reusing the one already running, or starting it on
+    the first free port of `ports` (default: the fixed default port first). Returns the board's address and the
+    server it started (None when it reused one); the caller serves it."""
+    ports = PORTS if ports is None else ports
+    url = running(settings, ports)
+    if url:
+        webbrowser.open(url)
+        return url, None
+    served = start(settings, ports)
+    webbrowser.open(served.url)  # the page loads once the caller serves: the request waits in the socket's queue
+    return served.url, served

@@ -6,6 +6,8 @@ import platform
 import socket
 import subprocess
 import sys
+import threading
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -289,3 +291,59 @@ def posted(app, description: str, **job) -> dict:
     app.ingest([j])
     app.evaluate([j.uid])
     return ats_of(app.tracker.job(j.uid))
+
+
+# ------------------------------------------------- the board, driven the way its page drives it
+class BoardClient:
+    """Talks to a board served in-process on the loopback address, the way its page does: from the page's own
+    origin, with the page's token on every state-changing call."""
+
+    def __init__(self, server):
+        self.server = server
+        self.http = httpx.Client(base_url=server.url, trust_env=False, timeout=10)
+
+    def get(self, path: str, **kw) -> httpx.Response:
+        return self.http.get(path, **kw)
+
+    def board(self) -> dict:
+        response = self.get("/api/board")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def columns(self) -> dict[str, list[dict]]:
+        """Each column's cards, by the column's name as the Candidate reads it."""
+        return {c["name"]: c["cards"] for c in self.board()["columns"]}
+
+    def card(self, company: str) -> tuple[str, dict]:
+        """The column a company's Job is in, and its card; "hidden" when it sits behind the toggle."""
+        board = self.board()
+        places = [(c["name"], card) for c in board["columns"] for card in c["cards"]]
+        places += [("hidden", card) for card in board["hidden"]["cards"]]
+        found = [(column, card) for column, card in places if card["company"] == company]
+        assert len(found) == 1, f"{company}: {found}"
+        return found[0]
+
+    def later(self, **delta) -> None:
+        """The board reads the time as this much later than now (timedelta arguments)."""
+        from datetime import datetime, timedelta
+        self.server.clock = lambda: datetime.now() + timedelta(**delta)
+
+    def close(self) -> None:
+        self.http.close()
+
+
+@contextmanager
+def serving(workspace: Path, ports: tuple[int, ...] = (0,)):
+    """The workspace's board, served in-process on the loopback address (any free port by default) until the block
+    ends; a client driving it as its page does. No browser is opened."""
+    from give_me_jobs.board import server
+    from give_me_jobs.config import load_settings
+    served = server.start(load_settings(workspace), ports=list(ports))
+    threading.Thread(target=served.serve_forever, daemon=True).start()
+    client = BoardClient(served)
+    try:
+        yield client
+    finally:
+        client.close()
+        served.shutdown()
+        served.server_close()

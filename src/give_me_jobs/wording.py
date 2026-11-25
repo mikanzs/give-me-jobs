@@ -1,6 +1,6 @@
-"""How the tracker's stored codes read to the Candidate (the glossary's words): a Job's stage, its Eligibility, and
-the outcome of preparing its materials. The codes stay as they are for storage and the board; every Candidate-facing
-line uses these words instead."""
+"""How the tracker's stored codes read to the Candidate (the glossary's words): a Job's stage, its Eligibility, the
+outcome of preparing its materials, and a Run's Apply mode and status. The codes stay as they are for storage and the
+board; every Candidate-facing line uses these words instead."""
 from __future__ import annotations
 
 STAGES = {"new": "New (not scored yet)", "qualified": "Qualified", "review": "In the review queue",
@@ -11,6 +11,8 @@ ELIGIBILITY = {"ELIGIBLE": "Hires where you live", "LIKELY": "Likely hires where
                "INELIGIBLE": "Doesn't hire where you live"}
 PREPARED = {"prepared": "Ready", "closed": "Closed: the posting is no longer open", "blocked": "Blocked",
             "manual_review": "Needs your review", "onboarding_needed": "Onboarding needed"}  # App.prepare's outcomes
+APPLY_MODES = {"dry_run": "Dry run", "assisted": "Assisted", "auto": "Auto"}
+RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
 
 
 def stage(code: str | None) -> str:
@@ -32,3 +34,13 @@ def eligibility_evidence(code: str | None, evidence: str | None) -> str:
 def prepared(status: str) -> str:
     """The outcome of preparing a Job's materials in plain words."""
     return PREPARED.get(status, status.replace("_", " "))
+
+
+def apply_mode(code: str | None) -> str:
+    """An Apply mode in plain words."""
+    return APPLY_MODES.get(code or "", (code or "unknown").replace("_", " ").capitalize())
+
+
+def run_status(code: str | None) -> str:
+    """Whether a Run is in progress, finished or failed, in plain words."""
+    return RUN_STATUSES.get(code or "", (code or "unknown").replace("_", " ").capitalize())

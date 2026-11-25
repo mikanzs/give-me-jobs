@@ -18,6 +18,7 @@ import os
 import secrets
 import socket
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -25,7 +26,7 @@ from importlib import resources
 from .. import preferences
 from ..config import read_settings
 from ..db import Tracker
-from . import model
+from . import live, model
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
 PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
@@ -50,6 +51,8 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # on Windows it would let two servers share one port
 
     def __init__(self, settings, port: int):
+        # live refresh, the board's version: set first, as a port that can't be bound closes the server at once
+        self.changes = live.Changes(settings.data_dir / "tracker.db")
         super().__init__(("127.0.0.1", port), Handler)
         self.settings = settings
         self.token = secrets.token_urlsafe(32)  # per launch: embedded in the page, required on every change
@@ -65,6 +68,10 @@ class BoardServer(ThreadingHTTPServer):
         uses them from now on."""
         self.settings = read_settings(self.settings.root)
         return self.settings
+
+    def server_close(self):
+        super().server_close()
+        self.changes.close()
 
     @property
     def port(self) -> int:
@@ -204,6 +211,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):  # the terminal stays quiet while the board runs
         pass
 
+    # ------------------------------------------------------------ live refresh: what the open page polls
+    READS["/api/board/version"] = "_version"
+
+    def _version(self) -> None:
+        """The board's version: the page fetches the board again only when it differs from the last one it saw."""
+        self._json(200, {"version": self.server.changes.version(self.server.clock())})
+
 
 def start(settings, ports: list[int]) -> BoardServer:
     """The board, bound to the first free port of `ports` on the loopback address (0: any free port)."""
@@ -215,24 +229,27 @@ def start(settings, ports: list[int]) -> BoardServer:
     raise OSError("no free port for the board")
 
 
+def _instance_on(port: int) -> dict:
+    """What answers /api/instance on this loopback port; {} when nothing does, or something else answers."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=PROBE_SECONDS)
+    try:
+        conn.request("GET", "/api/instance", headers={"Host": f"127.0.0.1:{port}"})
+        answer = conn.getresponse()
+        return json.loads(answer.read() or b"{}") if answer.status == 200 else {}
+    except (OSError, ValueError, http.client.HTTPException):
+        return {}
+    finally:
+        conn.close()
+
+
 def running(settings, ports: list[int]) -> str | None:
-    """The address of this workspace's board when one is already running on one of `ports`."""
-    mine = fingerprint(settings)
-    for port in ports:
-        if not port:
-            continue
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=PROBE_SECONDS)
-        try:
-            conn.request("GET", "/api/instance", headers={"Host": f"127.0.0.1:{port}"})
-            answer = conn.getresponse()
-            found = json.loads(answer.read() or b"{}") if answer.status == 200 else {}
-        except (OSError, ValueError, http.client.HTTPException):  # nothing there, or something else answering
-            continue
-        finally:
-            conn.close()
-        if found == {"app": APP, "workspace": mine}:
-            return f"http://127.0.0.1:{port}/"
-    return None
+    """The address of this workspace's board when one is already running on one of `ports` (the first, in their
+    order). The ports are asked all at once: Windows takes about 2 s to refuse each one nothing listens on."""
+    mine = {"app": APP, "workspace": fingerprint(settings)}
+    ports = [port for port in ports if port]
+    with ThreadPoolExecutor(max_workers=len(ports) or 1) as pool:
+        found = list(pool.map(_instance_on, ports))
+    return next((f"http://127.0.0.1:{port}/" for port, answer in zip(ports, found) if answer == mine), None)
 
 
 def launch(settings, ports: list[int] | None = None) -> tuple[str, BoardServer | None]:

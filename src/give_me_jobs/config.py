@@ -126,6 +126,11 @@ class Settings:
 
     @cached_property
     def companies(self) -> list[dict]:
+        """The companies to watch: the Candidate's own list (Preferences `search.companies`, which the Job board's
+        Preferences page saves) when there is one, else the shared watchlist (config/companies.yaml)."""
+        own = self.get("search.companies")
+        if isinstance(own, list):
+            return [c for c in own if isinstance(c, dict)]
         return (_load_yaml(self.path("companies")) or {}).get("companies", []) or []
 
 

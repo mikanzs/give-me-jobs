@@ -18,6 +18,7 @@ from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
 from ..explanation import BANDS, GAP_WORDS, METHOD_WORDS, fit_of
 from ..profile import Profile, Taxonomy
+from . import questions
 from .model import _moment, card_key
 
 
@@ -311,6 +312,7 @@ def detail(tracker, settings, row, now) -> dict:
     fit = fit_of(row, settings.thresholds)
     if fit:
         out["fit"] = _fit(fit, {b.id: b.text for b in Profile(settings.profile, Taxonomy({})).bullets})
+    out["questions"] = questions.pending(tracker, settings, row)  # job-board 07: Pending questions, answered in place
     events = tracker.timeline(row["uid"])
     out["files"] = files(row, events, settings, now)
     out["timeline"] = timeline(events, now)

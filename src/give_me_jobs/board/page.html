@@ -66,10 +66,43 @@
   #problem { color: var(--bad); }
   [hidden] { display: none !important; }
 </style>
+<style nonce="{{nonce}}">
+  /* job-board 10: the Preferences page and the page switcher */
+  #views { display: flex; gap: 6px; }
+  #views button[aria-pressed="true"] { background: var(--accent); color: var(--card); border-color: var(--accent); }
+  #preferences-page { padding: 12px 16px 32px; max-width: 880px; }
+  .pref-section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0;
+  }
+  .pref-section h3 { margin: 0 0 8px; font-size: 16px; }
+  .pref-field { display: block; margin: 10px 0; font-weight: 600; }
+  .pref-field input[type="text"], .pref-field input[type="number"], .pref-field select, .pref-field textarea {
+    display: block; margin-top: 4px; font: inherit; font-weight: normal; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; max-width: 520px;
+  }
+  .pref-field input[type="number"] { max-width: 120px; }
+  fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 10px 0; padding: 6px 10px; }
+  legend { font-weight: 600; padding: 0 4px; }
+  fieldset label { display: inline-flex; gap: 4px; align-items: center; margin: 3px 14px 3px 0; font-weight: normal; }
+  fieldset label input[type="number"] { width: 70px; font: inherit; }
+  .points { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+  .help { color: var(--muted); font-size: 13px; font-weight: normal; margin: 2px 0; }
+  .field-problem, .problem { color: var(--bad); font-weight: 600; }
+  .companies { width: 100%; border-collapse: collapse; }
+  .companies td { padding: 3px 4px 3px 0; }
+  .companies input, .companies select { width: 100%; font: inherit; }
+  .status { margin: 8px 0 0; }
+  .status.good { color: var(--good); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+</style>
 </head>
 <body>
 <header>
   <h1>Job board</h1>
+  <nav id="views" aria-label="Pages">
+    <button type="button" data-view="board" aria-pressed="true">Board</button>
+    <button type="button" data-view="preferences" aria-pressed="false">Preferences</button>
+  </nav>
   <div id="run" aria-live="polite">Loading…</div>
 </header>
 <main>
@@ -88,6 +121,30 @@
     <div id="hidden-cards" hidden></div>
   </section>
 </main>
+<section id="preferences-page" aria-labelledby="preferences-title" hidden>
+  <h2 id="preferences-title">Preferences</h2>
+  <p class="line">Your choices are saved on this computer only, in your own Preferences. The shared defaults never
+    change.</p>
+  <p id="preferences-problem" class="problem" hidden></p>
+  <div id="preferences-sections"></div>
+  <section class="pref-section" id="board-view" aria-labelledby="board-view-title">
+    <h3 id="board-view-title">Board view</h3>
+    <p class="line" id="board-view-memory"></p>
+    <fieldset id="board-view-columns"><legend>Columns</legend></fieldset>
+    <label class="pref-field">Sort cards by
+      <select id="board-view-sort">
+        <option value="board">As the board orders them</option>
+        <option value="fit">Fit score, highest first</option>
+        <option value="company">Company, A to Z</option>
+      </select>
+    </label>
+  </section>
+  <section class="pref-section" id="secrets" aria-labelledby="secrets-title">
+    <h3 id="secrets-title">Secrets</h3>
+    <p class="line">The board never shows or changes a secret: only whether it is set. Put them in the .env file.</p>
+    <ul id="secrets-list"></ul>
+  </section>
+</section>
 <script nonce="{{nonce}}">
 "use strict";
 const TOKEN = document.querySelector('meta[name="board-token"]').content;
@@ -180,10 +237,11 @@ let latest = null;
 function render(data) {
   latest = data;
   renderHeader(data.header);
+  const columns = window.boardView ? window.boardView.apply(data.columns) : data.columns;  // job-board 10
   document.getElementById("before").replaceChildren(
-    ...data.columns.filter(c => c.side === "before").map(renderColumn));
+    ...columns.filter(c => c.side === "before").map(renderColumn));
   document.getElementById("after").replaceChildren(
-    ...data.columns.filter(c => c.side === "after").map(renderColumn));
+    ...columns.filter(c => c.side === "after").map(renderColumn));
   renderHidden(data.hidden);
 }
 
@@ -203,6 +261,365 @@ document.getElementById("toggle").addEventListener("click", () => {
   if (latest) renderHidden(latest.hidden);
 });
 load();
+</script>
+<script nonce="{{nonce}}">
+"use strict";
+/* job-board 10: the board view (hidden columns, sort order), remembered in this browser, and the Preferences page. */
+
+/* The board view lives in the browser's storage when it can. When the browser can't store anything (site data
+   blocked, a private window), the view still works, for this visit only. */
+window.boardView = (() => {
+  const KEY = "give-me-jobs.board-view";
+  const SORTS = {
+    board: null,
+    fit: (a, b) => (b.fit ? b.fit.score : -1) - (a.fit ? a.fit.score : -1),
+    company: (a, b) => a.company.localeCompare(b.company, undefined, {sensitivity: "base"}),
+  };
+  let view = null;
+  let remembered = true;
+
+  function read() {
+    if (view) return view;
+    view = {hidden: [], sort: "board"};
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(KEY) || "{}") || {};
+      if (Array.isArray(saved.hidden)) view.hidden = saved.hidden.filter(key => typeof key === "string");
+      if (Object.prototype.hasOwnProperty.call(SORTS, saved.sort)) view.sort = saved.sort;
+    } catch (error) {
+      remembered = false;
+    }
+    return view;
+  }
+
+  function write(next) {
+    view = next;
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify(next));
+      remembered = true;
+    } catch (error) {
+      remembered = false;
+    }
+  }
+
+  function apply(columns) {
+    const current = read();
+    const order = SORTS[current.sort];
+    return columns.filter(column => !current.hidden.includes(column.key))
+      .map(column => order ? Object.assign({}, column, {cards: [...column.cards].sort(order)}) : column);
+  }
+
+  return {read, write, apply, remembered: () => (read(), remembered)};
+})();
+
+(() => {
+  const boardPage = document.querySelector("main");
+  const preferencesPage = document.getElementById("preferences-page");
+
+  function show(which) {
+    boardPage.hidden = which !== "board";
+    preferencesPage.hidden = which !== "preferences";
+    for (const button of document.querySelectorAll("#views button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.view === which));
+    }
+    if (which === "preferences") {
+      renderBoardView();
+      loadPreferences();
+    } else if (latest) {
+      render(latest);
+    }
+  }
+
+  /* ---------------------------------------------------------------- the board view */
+  function memoryLine() {
+    document.getElementById("board-view-memory").textContent = window.boardView.remembered()
+      ? "Remembered in this browser."
+      : "This browser can't remember the board view, so it applies only until you close the board.";
+  }
+
+  function changeView(change) {
+    const now = window.boardView.read();
+    window.boardView.write(Object.assign({hidden: [...now.hidden], sort: now.sort}, change(now)));
+    memoryLine();
+  }
+
+  function renderBoardView() {
+    const view = window.boardView.read();
+    const set = document.getElementById("board-view-columns");
+    const boxes = (latest ? latest.columns : []).map(column => {
+      const label = el("label");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = !view.hidden.includes(column.key);
+      box.addEventListener("change", () => changeView(now => ({
+        hidden: now.hidden.filter(key => key !== column.key).concat(box.checked ? [] : [column.key])})));
+      label.append(box, ` Show ${column.name}`);
+      return label;
+    });
+    set.replaceChildren(set.querySelector("legend"), ...boxes);
+    document.getElementById("board-view-sort").value = view.sort;
+    memoryLine();
+  }
+
+  document.getElementById("board-view-sort").addEventListener("change", event => {
+    changeView(() => ({sort: event.target.value}));
+  });
+
+  /* ---------------------------------------------------------------- the Preferences */
+  function labelled(field, control) {
+    const label = el("label", "pref-field", field.label);
+    label.append(control);
+    return label;
+  }
+
+  function grouped(field) {
+    const set = el("fieldset");
+    set.append(el("legend", null, field.label));
+    return set;
+  }
+
+  function input(type, value, name) {
+    const node = el("input");
+    node.type = type;
+    node.value = value === null || value === undefined ? "" : String(value);
+    if (name) node.setAttribute("aria-label", name);
+    return node;
+  }
+
+  function checkbox(parent, text, checked) {
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = Boolean(checked);
+    label.append(box, ` ${text}`);
+    parent.append(label);
+    return box;
+  }
+
+  function chooser(options, value, name) {
+    const select = el("select");
+    for (const option of options) {
+      const node = el("option", null, option.label);
+      node.value = option.key;
+      select.append(node);
+    }
+    select.value = value;
+    if (name) select.setAttribute("aria-label", name);
+    return select;
+  }
+
+  const whole = node => node.value.trim() === "" ? "" : Number(node.value);
+
+  /* One editor per kind of field: what it shows, and how it reads the value back. */
+  const EDITORS = {
+    lines(field) {
+      const box = el("textarea");
+      box.rows = Math.min(8, Math.max(3, field.value.length + 1));
+      box.value = field.value.join("\n");
+      return {node: labelled(field, box), read: () => box.value.split("\n").map(s => s.trim()).filter(Boolean)};
+    },
+    number(field) {
+      const node = input("number", field.value);
+      node.min = field.min;
+      node.max = field.max;
+      node.step = 1;
+      return {node: labelled(field, node), read: () => whole(node)};
+    },
+    choice(field) {
+      const select = chooser(field.options, field.value);
+      return {node: labelled(field, select), read: () => select.value};
+    },
+    toggle(field) {
+      const label = el("label", "pref-field");
+      const box = checkbox(label, field.label, field.value);
+      return {node: label, read: () => box.checked};
+    },
+    text(field) {
+      const node = input("text", field.value);
+      return {node: labelled(field, node), read: () => node.value.trim()};
+    },
+    days(field) {
+      const set = grouped(field);
+      const boxes = field.options.map(option => [option.key, checkbox(set, option.label, field.value.includes(option.key))]);
+      return {node: set, read: () => boxes.filter(([, box]) => box.checked).map(([key]) => key)};
+    },
+    switches(field) {
+      const set = grouped(field);
+      const boxes = field.options.map(option => [option.key, checkbox(set, option.label, field.value[option.key])]);
+      return {node: set, read: () => Object.fromEntries(boxes.map(([key, box]) => [key, box.checked]))};
+    },
+    points(field) {
+      const set = grouped(field);
+      const grid = el("div", "points");
+      const total = el("p", "help");
+      const inputs = field.options.map(option => {
+        const node = input("number", field.value[option.key], option.label);
+        node.min = 0;
+        node.max = 100;
+        node.step = 1;
+        grid.append(el("span", null, option.label), node);
+        return [option.key, node];
+      });
+      const sum = () => {
+        total.textContent = `Together: ${inputs.reduce((n, [, node]) => n + (Number(node.value) || 0), 0)} of 100`;
+      };
+      grid.addEventListener("input", sum);
+      sum();
+      set.append(grid, total);
+      return {node: set, read: () => Object.fromEntries(inputs.map(([key, node]) => [key, whole(node)]))};
+    },
+    companies(field) {
+      const set = grouped(field);
+      const table = el("table", "companies");
+      const head = el("tr");
+      for (const title of ["Company", "Hiring system", "Board name", ""]) head.append(el("th", null, title));
+      const rows = el("tbody");
+      const add = company => {
+        const row = el("tr");
+        const name = input("text", company.name, "Company");
+        const ats = chooser(field.options, company.ats, "Hiring system");
+        const token = input("text", company.token, "Board name");
+        const remove = el("button", null, "Remove");
+        remove.type = "button";
+        remove.addEventListener("click", () => row.remove());
+        for (const node of [name, ats, token, remove]) {
+          const cell = el("td");
+          cell.append(node);
+          row.append(cell);
+        }
+        row.readCompany = () => ({name: name.value, ats: ats.value, token: token.value});
+        rows.append(row);
+      };
+      field.value.forEach(add);
+      const more = el("button", null, "Add a company");
+      more.type = "button";
+      more.addEventListener("click", () => add({name: "", ats: field.options[0].key, token: ""}));
+      const thead = el("thead");
+      thead.append(head);
+      table.append(thead, rows);
+      set.append(table, more);
+      return {node: set, read: () => [...rows.children].map(row => row.readCompany())};
+    },
+  };
+  EDITORS.time = EDITORS.zone = EDITORS.address = EDITORS.text;
+
+  /* What changed in a field since it was shown: groups send only the members that changed. */
+  function changeOf(field, editor) {
+    const now = editor.read();
+    if (field.kind === "switches" || field.kind === "points") {
+      const changed = Object.entries(now).filter(([key, value]) => value !== field.value[key]);
+      return changed.length ? Object.fromEntries(changed) : undefined;
+    }
+    return JSON.stringify(now) === JSON.stringify(field.value) ? undefined : now;
+  }
+
+  function say(status, text, kind) {
+    status.textContent = text;
+    status.className = `status ${kind || ""}`;
+  }
+
+  async function send(body) {
+    try {
+      const response = await fetch("/api/preferences", {
+        method: "POST", credentials: "same-origin", cache: "no-store", body: JSON.stringify(body),
+        headers: {"Accept": "application/json", "Content-Type": "application/json", "X-Board-Token": TOKEN}});
+      return {ok: response.ok, data: await response.json()};
+    } catch (error) {
+      return {ok: false, data: {error: `The board couldn't be reached: ${error.message}`}};
+    }
+  }
+
+  async function save(section, editors, status, actions, confirmAuto) {
+    const changes = {};
+    for (const {field, editor} of editors) {
+      const changed = changeOf(field, editor);
+      if (changed !== undefined) changes[field.key] = changed;
+    }
+    for (const {problem} of editors) problem.hidden = true;
+    for (const button of actions.querySelectorAll(".confirm")) button.remove();
+    if (!Object.keys(changes).length) {
+      say(status, "Nothing changed.");
+      return;
+    }
+    say(status, "Saving…");
+    const {ok, data} = await send({changes: {[section.key]: changes}, confirm_auto: confirmAuto === true});
+    if (ok) {
+      const fresh = renderSection(data.preferences.sections.find(s => s.key === section.key));
+      document.getElementById(`preferences-${section.key}`).replaceWith(fresh);
+      const notes = data.notes || [];
+      say(fresh.querySelector(".status"), notes.length && notes[0].startsWith("Saved")
+        ? notes.join(" ") : ["Saved.", ...notes].join(" "), "good");
+      load();  // the board uses the new Preferences at once
+      return;
+    }
+    say(status, data.error || "The board couldn't save this.", "problem");
+    if (data.confirm === "auto") {
+      const yes = el("button", "confirm", "Yes, switch to auto mode");
+      yes.type = "button";
+      yes.addEventListener("click", () => save(section, editors, status, actions, true));
+      actions.append(yes);
+      return;
+    }
+    for (const problem of data.problems || []) {
+      const item = editors.find(e => e.field.key === problem.key);
+      if (item) {
+        item.problem.textContent = problem.reason;
+        item.problem.hidden = false;
+      }
+    }
+  }
+
+  function renderSection(section) {
+    const box = el("section", "pref-section");
+    box.id = `preferences-${section.key}`;
+    box.append(el("h3", null, section.name));
+    const editors = [];
+    for (const field of section.fields) {
+      if (!EDITORS[field.kind]) continue;
+      const editor = EDITORS[field.kind](field);
+      const item = el("div", "pref-item");
+      item.append(editor.node);
+      if (field.help) item.append(el("p", "help", field.help));
+      const problem = el("p", "field-problem");
+      problem.hidden = true;
+      item.append(problem);
+      editors.push({field, editor, problem});
+      box.append(item);
+    }
+    const actions = el("div", "actions");
+    const button = el("button", null, `Save ${section.name}`);
+    button.type = "button";
+    actions.append(button);
+    const status = el("p", "status");
+    status.setAttribute("role", "status");
+    box.append(actions, status);
+    button.addEventListener("click", () => save(section, editors, status, actions, false));
+    return box;
+  }
+
+  async function loadPreferences() {
+    const problem = document.getElementById("preferences-problem");
+    let shown;
+    try {
+      shown = await api("/api/preferences");
+      problem.hidden = true;
+    } catch (error) {
+      problem.textContent = `The Preferences couldn't load: ${error.message}`;
+      problem.hidden = false;
+      return;
+    }
+    document.getElementById("preferences-sections").replaceChildren(...shown.sections.map(renderSection));
+    document.getElementById("secrets-list").replaceChildren(...shown.secrets.map(secret => {
+      const item = el("li", null, `${secret.name}: `);
+      item.append(el("strong", null, secret.state), el("span", "help", ` (${secret.where})`));
+      return item;
+    }));
+  }
+
+  for (const button of document.querySelectorAll("#views button")) {
+    button.addEventListener("click", () => show(button.dataset.view));
+  }
+  if (latest) render(latest);  // a board that loaded before this script ran gets the board view too
+})();
 </script>
 </body>
 </html>

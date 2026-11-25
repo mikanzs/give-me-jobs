@@ -6,7 +6,8 @@ Local security:
 - a request another site's page sends (an Origin other than the board's own) is refused;
 - every state-changing request must carry the per-launch token embedded in the served page and come from the
   page's own origin;
-- no secret is ever sent: the interface reads the tracker, never the settings' keys or passwords."""
+- no secret is ever sent: the interface reads the tracker, never the settings' keys or passwords, and the
+  Preferences say only whether each secret is set or missing."""
 from __future__ import annotations
 
 import hashlib
@@ -21,6 +22,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
+from .. import preferences
+from ..config import read_settings
 from ..db import Tracker
 from . import model
 
@@ -34,6 +37,8 @@ SAFE_METHODS = ("GET", "HEAD")
 ONLY_HERE = "The board answers only from this computer, at its own address."
 ANOTHER_SITE = "Refused: this request came from another site."
 NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload the board and try again."
+UNREADABLE = "The board couldn't read this change. Reload the board and try again."
+MAX_BODY = 256 * 1024  # the largest change the board reads, in bytes
 
 PAGE_POLICY = ("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; "
                "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -54,6 +59,12 @@ class BoardServer(ThreadingHTTPServer):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def reload(self):
+        """The Preferences read again from the workspace's files (they load once per launch otherwise); the board
+        uses them from now on."""
+        self.settings = read_settings(self.settings.root)
+        return self.settings
 
     @property
     def port(self) -> int:
@@ -80,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "give-me-jobs board"
     sys_version = ""
     READS = {"/": "_page", "/index.html": "_page", "/api/board": "_board", "/api/instance": "_instance"}
+    READS["/api/preferences"] = "_preferences"  # job-board 10: the Preferences page
+    WRITES = {("POST", "/api/preferences"): "_save_preferences"}  # (method, path) -> handler; past the guard only
 
     # ------------------------------------------------------------ the guard every request passes
     def _refusal(self) -> str | None:
@@ -103,7 +116,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": refusal})
             return
         path = self.path.split("?", 1)[0]
-        if path not in self.READS:
+        if (self.command, path) in self.WRITES:
+            getattr(self, self.WRITES[(self.command, path)])()
+        elif path not in self.READS:
             self._json(404, {"error": "Not found"})
         elif self.command not in SAFE_METHODS:
             self._json(405, {"error": "The board can't be changed this way."})
@@ -126,6 +141,41 @@ class Handler(BaseHTTPRequestHandler):
             return model.board(tracker, self.server.settings, self.server.clock())
         finally:
             tracker.conn.close()
+
+    # ------------------------------------------------------------ job-board 10: the Preferences page
+    def _preferences(self) -> None:
+        """The Preferences page: every field with its value as the files hold it now (the board reads them again),
+        and each secret only as set or missing."""
+        self._json(200, preferences.view(self.server.reload()))
+
+    def _save_preferences(self) -> None:
+        """A change from the Preferences page, checked, then saved to the Candidate's local Preferences only; the
+        board reads them again at once. A refused change is saved nowhere and says why."""
+        body = self._body()
+        if not isinstance(body, dict):
+            self._json(400, {"error": UNREADABLE})
+            return
+        try:
+            saved = preferences.save(self.server.reload(), body.get("changes"),
+                                     confirm_auto=body.get("confirm_auto") is True)
+        except preferences.Refused as refused:
+            self._json(400, refused.body())
+            return
+        self.server.settings = saved.settings
+        self._json(200, {"saved": True, "notes": saved.notes, "preferences": preferences.view(saved.settings)})
+
+    def _body(self):
+        """The request's JSON body, or None when it can't be read."""
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if not 0 < size <= MAX_BODY:
+            return None
+        try:
+            return json.loads(self.rfile.read(size).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
 
     def _page(self) -> None:
         """The page, with this launch's token, and a fresh nonce its own script and style must carry to run."""

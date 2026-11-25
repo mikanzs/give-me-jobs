@@ -17,9 +17,9 @@ as Preferences)
 
 **Status:** claimed
 
-- [ ] Saving writes only the local override; the shared defaults file is byte-for-byte unchanged
-- [ ] Invalid values are refused with a plain reason
-- [ ] Switching to auto requires an explicit confirmation
-- [ ] Schedule changes re-install the scheduled tasks
-- [ ] No secret value appears in any response
-- [ ] The board works when browser storage is unavailable
+- [x] Saving writes only the local override; the shared defaults file is byte-for-byte unchanged
+- [x] Invalid values are refused with a plain reason
+- [x] Switching to auto requires an explicit confirmation
+- [x] Schedule changes re-install the scheduled tasks
+- [x] No secret value appears in any response
+- [x] The board works when browser storage is unavailable

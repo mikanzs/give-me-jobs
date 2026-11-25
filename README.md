@@ -16,6 +16,9 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 `gmj ui` opens the Job board in your browser: every Job in a column before or after submitting, with its scores, what
 it needs from you and how long ago things happened. It runs on your computer only (http://127.0.0.1:5627/, or the next
 free port), loads nothing from the internet, and opens the board already running instead of starting another.
+Its Preferences page edits how the agent searches, applies and schedules, the AI option and the Fit weights, saving
+only to `config/settings.local.yaml` (a schedule change re-installs the scheduled tasks); secrets show only as set or
+missing. Hidden columns and the sort order are remembered in your browser.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
 

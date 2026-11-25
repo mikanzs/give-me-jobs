@@ -23,7 +23,7 @@ cross-site requests. See spec: Job board (Delivery, Local security, Board model)
 
 **Blocked by:** 02 (Runs are recorded), transparent-scores 01 (One explanation format)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `gmj ui` serves one page on the loopback address, reuses a running instance, and opens the browser
 - [ ] Requests with a foreign Host or Origin, or without the per-launch token on state-changing calls, are rejected

@@ -16,6 +16,7 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 `gmj ui` opens the Job board in your browser: every Job in a column before or after submitting, with its scores, what
 it needs from you and how long ago things happened. It runs on your computer only (http://127.0.0.1:5627/, or the next
 free port), loads nothing from the internet, and opens the board already running instead of starting another.
+On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
 
@@ -48,7 +49,11 @@ Setup is the same on Windows, macOS and Linux, and safe to re-run at any time (t
    found at install time on PATH (installed it later? run setup again) and logs to `data/logs/run-daily.log` and
    `data/logs/run-weekly.log`. The schedule always runs the folder it was installed from: in a second checkout or a
    git worktree, skip this step with `GMJ_SKIP_SCHEDULE=1`.
-7. Runs `gmj init`: it creates the tracker, writes the baseline ATS check of your CV once you have a Fact bank, and
+7. Windows only: puts a **give-me-jobs** shortcut on your Desktop (the one Windows shows, OneDrive's included). It
+   runs `gmj ui` with no console window, so it opens the board, or the one already running; re-running setup
+   replaces it. Like the schedule, it opens the folder setup ran in: in a second checkout or a git worktree, skip
+   this step with `GMJ_SKIP_SHORTCUT=1` (`GMJ_DESKTOP` puts it in another folder).
+8. Runs `gmj init`: it creates the tracker, writes the baseline ATS check of your CV once you have a Fact bank, and
    ends with `gmj doctor`, which also shows whether the schedule is installed for this folder and when the next Run is.
 
 Prefix commands with `uv run`, or activate the environment once per terminal (`source .venv/bin/activate`; Windows:

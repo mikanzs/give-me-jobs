@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # macOS / Linux setup:  ./setup.sh
-# Same steps as setup.ps1. Safe to re-run at any time: it never overwrites personal files or local Preferences.
+# Same steps as setup.ps1, except the desktop shortcut (Windows only). Safe to re-run at any time: it never
+# overwrites personal files or local Preferences.
 set -euo pipefail
 cd "$(dirname "$0")"
 

@@ -191,6 +191,15 @@ class FakeScheduler:
         self._save(state)
 
 
+@pytest.fixture(autouse=True)
+def desktop_folder(tmp_path_factory, monkeypatch):
+    """Where every desktop shortcut made during a test goes, it and the programs it starts included: a folder the
+    test owns, never the Candidate's real Desktop."""
+    folder = tmp_path_factory.mktemp("desktop")
+    monkeypatch.setenv("GMJ_DESKTOP", str(folder))
+    return folder
+
+
 @pytest.fixture()
 def scheduler(tmp_path_factory):
     return FakeScheduler(tmp_path_factory.mktemp("scheduler") / "bin")

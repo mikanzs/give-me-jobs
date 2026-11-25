@@ -17,6 +17,7 @@ import os
 import secrets
 import socket
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -199,24 +200,27 @@ def start(settings, ports: list[int]) -> BoardServer:
     raise OSError("no free port for the board")
 
 
+def _instance_on(port: int) -> dict:
+    """What answers /api/instance on this loopback port; {} when nothing does, or something else answers."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=PROBE_SECONDS)
+    try:
+        conn.request("GET", "/api/instance", headers={"Host": f"127.0.0.1:{port}"})
+        answer = conn.getresponse()
+        return json.loads(answer.read() or b"{}") if answer.status == 200 else {}
+    except (OSError, ValueError, http.client.HTTPException):
+        return {}
+    finally:
+        conn.close()
+
+
 def running(settings, ports: list[int]) -> str | None:
-    """The address of this workspace's board when one is already running on one of `ports`."""
-    mine = fingerprint(settings)
-    for port in ports:
-        if not port:
-            continue
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=PROBE_SECONDS)
-        try:
-            conn.request("GET", "/api/instance", headers={"Host": f"127.0.0.1:{port}"})
-            answer = conn.getresponse()
-            found = json.loads(answer.read() or b"{}") if answer.status == 200 else {}
-        except (OSError, ValueError, http.client.HTTPException):  # nothing there, or something else answering
-            continue
-        finally:
-            conn.close()
-        if found == {"app": APP, "workspace": mine}:
-            return f"http://127.0.0.1:{port}/"
-    return None
+    """The address of this workspace's board when one is already running on one of `ports` (the first, in their
+    order). The ports are asked all at once: Windows takes about 2 s to refuse each one nothing listens on."""
+    mine = {"app": APP, "workspace": fingerprint(settings)}
+    ports = [port for port in ports if port]
+    with ThreadPoolExecutor(max_workers=len(ports) or 1) as pool:
+        found = list(pool.map(_instance_on, ports))
+    return next((f"http://127.0.0.1:{port}/" for port, answer in zip(ports, found) if answer == mine), None)
 
 
 def launch(settings, ports: list[int] | None = None) -> tuple[str, BoardServer | None]:

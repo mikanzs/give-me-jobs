@@ -34,6 +34,8 @@ SAFE_METHODS = ("GET", "HEAD")
 ONLY_HERE = "The board answers only from this computer, at its own address."
 ANOTHER_SITE = "Refused: this request came from another site."
 NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload the board and try again."
+UNREADABLE = "The board couldn't read this change. Reload the board and try again."
+MAX_BODY = 64 * 1024  # the most a change from the page can hold
 
 PAGE_POLICY = ("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; "
                "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -80,6 +82,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "give-me-jobs board"
     sys_version = ""
     READS = {"/": "_page", "/index.html": "_page", "/api/board": "_board", "/api/instance": "_instance"}
+    WRITES = {"/api/move": "_move"}  # state changes (POST): they reach here only past the page's token and origin
 
     # ------------------------------------------------------------ the guard every request passes
     def _refusal(self) -> str | None:
@@ -103,7 +106,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": refusal})
             return
         path = self.path.split("?", 1)[0]
-        if path not in self.READS:
+        if self.command == "POST" and path in self.WRITES:
+            getattr(self, self.WRITES[path])()
+        elif path not in self.READS:
             self._json(404, {"error": "Not found"})
         elif self.command not in SAFE_METHODS:
             self._json(405, {"error": "The board can't be changed this way."})
@@ -126,6 +131,22 @@ class Handler(BaseHTTPRequestHandler):
             return model.board(tracker, self.server.settings, self.server.clock())
         finally:
             tracker.conn.close()
+
+    # ------------------------------------------------------------ changes the page sends
+    def _sent_body(self) -> dict | None:
+        """The JSON object the page sent with a change, or None when there is none to read."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"null") if 0 < length <= MAX_BODY else None
+        except ValueError:
+            return None
+        return body if isinstance(body, dict) else None
+
+    def _move(self) -> None:
+        """A card dragged to another column (see `moves.request`)."""
+        from . import moves
+        body = self._sent_body()
+        self._json(*moves.request(self.server.settings, body) if body is not None else (400, {"error": UNREADABLE}))
 
     def _page(self) -> None:
         """The page, with this launch's token, and a fresh nonce its own script and style must carry to run."""

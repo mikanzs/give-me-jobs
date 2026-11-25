@@ -64,6 +64,21 @@
     align-items: start;
   }
   #problem { color: var(--bad); }
+  .lane .card[draggable="true"] { cursor: grab; }
+  .column.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  #notice { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; }
+  dialog {
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
+    width: min(460px, calc(100vw - 32px)); padding: 16px;
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #ask-title { font-weight: 600; margin: 0 0 6px; }
+  #ask-question { margin: 0 0 10px; }
+  #ask-text {
+    width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; margin-top: 4px;
+  }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   [hidden] { display: none !important; }
   /* card detail (job-board 05) */
   .card { cursor: pointer; }
@@ -144,6 +159,7 @@
 </header>
 <main>
   <p id="problem" hidden></p>
+  <p id="notice" role="alert" hidden></p>
   <section aria-labelledby="before-title">
     <h2 id="before-title">Before submitting</h2>
     <div class="lane" id="before"></div>
@@ -158,6 +174,19 @@
     <div id="hidden-cards" hidden></div>
   </section>
 </main>
+<dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-question">
+  <p id="ask-title"></p>
+  <p id="ask-question"></p>
+  <div id="ask-typed" hidden>
+    <label for="ask-text">What confirms it</label>
+    <input id="ask-text" type="text" autocomplete="off">
+  </div>
+  <div class="choices" id="ask-choices"></div>
+  <div class="choices">
+    <button id="ask-send" type="button">Move</button>
+    <button id="ask-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
 <dialog id="detail" aria-labelledby="detail-title">
   <div class="head">
     <div id="detail-title"></div>
@@ -204,7 +233,7 @@ async function api(path, options = {}) {
   const response = await fetch(path, {method, headers, body: options.body, credentials: "same-origin",
                                       cache: "no-store"});
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || response.statusText);
+  if (!response.ok) throw Object.assign(new Error(data.error || response.statusText), {data});
   return data;
 }
 
@@ -247,11 +276,12 @@ function renderCard(card) {
 function renderColumn(column) {
   const node = el("section", "column");
   node.dataset.column = column.key;
+  node.setAttribute("aria-label", column.name);
   const title = el("h3", null, column.name);
   title.append(el("span", "count", String(column.cards.length)));
   node.append(title);
   if (!column.cards.length) node.append(el("p", "empty", "Nothing here"));
-  for (const card of column.cards) node.append(renderCard(card));
+  for (const card of column.cards) node.append(Object.assign(renderCard(card), {draggable: true}));
   return node;
 }
 
@@ -442,6 +472,98 @@ document.getElementById("toggle").addEventListener("click", () => {
   showHidden = !showHidden;
   if (latest) renderHidden(latest.hidden);
 });
+/* Updates by dragging: a card dropped on another column asks the board to record the move. When the move needs one
+   more thing (what confirms a submission, which Response it is, how it ended), the board says what, and the page
+   asks; a move the board refuses is explained, and nothing changes. */
+let dragged = null;  // the card being dragged: its key and the column it came from
+
+function dropColumn(event) {
+  const column = event.target.closest && event.target.closest(".lane .column");
+  return dragged && column && column.dataset.column !== dragged.from ? column : null;
+}
+
+function clearTargets() {
+  for (const column of document.querySelectorAll(".drop-target")) column.classList.remove("drop-target");
+}
+
+document.addEventListener("dragstart", event => {
+  const card = event.target.closest && event.target.closest(".lane .card");
+  if (!card) return;
+  dragged = {key: card.dataset.key, from: card.closest(".column").dataset.column};
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", card.querySelector(".company").textContent);
+});
+document.addEventListener("dragend", () => { dragged = null; clearTargets(); });
+document.addEventListener("dragover", event => {
+  const column = dropColumn(event);
+  if (!column) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  clearTargets();
+  column.classList.add("drop-target");
+});
+document.addEventListener("drop", event => {
+  const column = dropColumn(event);
+  if (!column) return;
+  event.preventDefault();
+  const card = latest.columns.flatMap(c => c.cards).find(c => c.key === dragged.key);
+  const to = latest.columns.find(c => c.key === column.dataset.column);
+  dragged = null;
+  clearTargets();
+  if (!card || !to) return load();  // the board changed under the drag: show it as it is now
+  move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
+});
+
+const ask = document.getElementById("ask");
+let asking = null;  // the move waiting on the Candidate's answer, and its title
+
+async function move(change, title) {
+  const notice = document.getElementById("notice");
+  notice.hidden = true;  // only once the card is dropped: hiding it mid-drag would shift the columns under it
+  try {
+    await api("/api/move", {method: "POST", body: JSON.stringify(change)});
+    asking = null;
+    if (ask.open) ask.close();
+    await load();
+  } catch (error) {
+    const said = error.data || {};
+    if (said.needs) return askFor(change, title, said);
+    asking = null;
+    if (ask.open) ask.close();
+    notice.textContent = `Not moved: ${error.message}`;
+    notice.hidden = false;
+  }
+}
+
+function askFor(change, title, said) {
+  asking = {change, title, field: said.needs};
+  document.getElementById("ask-title").textContent = title;
+  document.getElementById("ask-question").textContent = said.error;
+  const typed = !said.choices;
+  document.getElementById("ask-typed").hidden = !typed;
+  document.getElementById("ask-send").hidden = !typed;
+  document.getElementById("ask-choices").replaceChildren(...(said.choices || []).map(choice => {
+    const button = el("button", null, choice.label);
+    button.type = "button";
+    button.addEventListener("click", () => move(Object.assign({}, change, {[said.needs]: choice.key}), title));
+    return button;
+  }));
+  if (!ask.open) ask.showModal();
+  if (typed) document.getElementById("ask-text").focus();
+}
+
+function sendTyped() {
+  if (!asking) return;
+  const text = document.getElementById("ask-text").value;
+  move(Object.assign({}, asking.change, {[asking.field]: text}), asking.title);
+}
+
+document.getElementById("ask-send").addEventListener("click", sendTyped);
+document.getElementById("ask-text").addEventListener("keydown", event => {
+  if (event.key === "Enter") { event.preventDefault(); sendTyped(); }
+});
+document.getElementById("ask-cancel").addEventListener("click", () => ask.close());
+ask.addEventListener("close", () => { asking = null; document.getElementById("ask-text").value = ""; });
 load();
 </script>
 <script nonce="{{nonce}}">

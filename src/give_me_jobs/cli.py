@@ -395,45 +395,12 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
                                              help="Started by the schedule: nobody is at the screen, so assisted "
                                                   "mode works as dry run")):
     """One Run: discover → evaluate (and rescore what is stale) → prepare → apply → monitor → export → report."""
-    from . import reports
-    from .export import export
-    from .scheduler import scheduled_apply_mode
-    from .sources import discover as disc, load_fixture
-    a = _app()
-    this_run = {}
-    jobs_, this_run["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
-    this_run["ingest"] = a.ingest(jobs_)
-    this_run["evaluate"] = a.evaluate()
-    if _refused(this_run["evaluate"]):  # nothing to prepare or apply yet; the Run still ends cleanly, with its report
-        export(a)
-        typer.echo(f"report: {reports.daily(a, this_run)}")
-        return
-    this_run["rescore"] = a.rescore()  # the Jobs scored from a Fact bank, answers or Preferences since changed
-    mode = mode or a.s.get("apply.mode", "dry_run")
-    if scheduled:
-        mode, this_run["apply_mode_note"] = scheduled_apply_mode(mode)
-    results = []
-    for j in a.apply_queue(mode):
-        if mode == "auto" and a.tracker.applications_today() >= int(a.s.get("apply.max_per_day", 5)):
-            break
-        try:
-            prep = a.prepare(j["uid"], check_live=not bool(from_file)) if not j["cv_version"] else {"status": "prepared"}
-            if prep["status"] != "prepared":
-                results.append((j, prep))
-                continue
-            if from_file:
-                a.tracker.update_job(j["uid"], stage="prepared", notes="materials ready (offline run: not applied)")
-                results.append((j, {"status": "prepared", "detail": "offline run: materials ready, not applied"}))
-            else:
-                results.append((j, a.apply(j["uid"], mode=mode)))
-        except Exception as e:
-            results.append((j, {"status": "failed", "detail": f"{type(e).__name__}: {e}"}))
-    this_run["monitor"] = a.monitor() if not from_file else {}
-    export(a)
-    path = reports.daily(a, this_run)
-    for j, r in results:
+    from . import runs
+    this_run = runs.daily(_app(), from_file, mode, scheduled)
+    _refused(this_run["evaluate"])  # nothing was prepared or applied; the Run still ends cleanly, with its report
+    for j, r in this_run["results"]:
         typer.echo(f"  {j['company'][:22]:<22} {j['title'][:45]:<45} → {r['status']}: {str(r.get('detail', ''))[:80]}")
-    typer.echo(f"report: {path}")
+    typer.echo(f"report: {this_run['report']}")
 
 
 @app.command("run-weekly")

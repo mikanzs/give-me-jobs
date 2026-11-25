@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   cover_letter TEXT,
   flags TEXT,                        -- json list (e.g. prompt-injection, duplicate-of)
   is_active INTEGER DEFAULT 1, active_checked_at TEXT,
-  notes TEXT
+  notes TEXT,
+  found_in_run INTEGER               -- the Run that first found it (runs.id); none when found outside a Run
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs(dedupe_key);
 CREATE TABLE IF NOT EXISTS applications (
@@ -59,12 +60,25 @@ CREATE TABLE IF NOT EXISTS emails (
   msg_id TEXT PRIMARY KEY, received_at TEXT, sender TEXT, subject TEXT,
   classification TEXT, job_uid TEXT, processed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at TEXT, ended_at TEXT,
+  apply_mode TEXT,                   -- the mode the Run used: dry_run | assisted | auto
+  status TEXT,                       -- in_progress | finished | failed
+  counts TEXT,                       -- json: found, new, evaluated, qualified, ... and the apply outcomes
+  detail TEXT                        -- why it failed, or what held it back (e.g. onboarding needed)
+);
 """
 
-ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT"}}
+ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", "found_in_run": "INTEGER"}}
 """Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
+
+
+def _run(row: sqlite3.Row) -> dict:
+    """A Run record as callers read it: its counts decoded."""
+    return {**dict(row), "counts": json.loads(row["counts"] or "{}")}
 
 
 class Tracker:
@@ -84,8 +98,9 @@ class Tracker:
         self.conn.commit()
 
     # ---------- jobs ----------
-    def upsert_job(self, job: Job) -> tuple[str, str]:
-        """Insert a job. Returns (uid, outcome) where outcome is new | known | duplicate."""
+    def upsert_job(self, job: Job, run: int | None = None) -> tuple[str, str]:
+        """Insert a job, found in `run` when a Run found it. Returns (uid, outcome) where outcome is
+        new | known | duplicate; a Job seen again keeps the Run that first found it."""
         c = self.conn
         if c.execute("SELECT 1 FROM jobs WHERE uid=?", (job.uid,)).fetchone():
             return job.uid, "known"
@@ -101,11 +116,11 @@ class Tracker:
         d = job.to_dict()
         c.execute(
             """INSERT INTO jobs (uid, source, external_id, company, title, url, apply_url, location, workplace,
-               published_at, discovered_at, ats, description, tags, salary, dedupe_key, flags)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               published_at, discovered_at, ats, description, tags, salary, dedupe_key, flags, found_in_run)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (d["uid"], d["source"], d["external_id"], d["company"], d["title"], d["url"], d["apply_url"] or d["url"],
              d["location"], d["workplace"], d["published_at"], today(), d["ats"], d["description"],
-             json.dumps(d["tags"]), d["salary"], d["dedupe_key"], "[]"),
+             json.dumps(d["tags"]), d["salary"], d["dedupe_key"], "[]", run),
         )
         self.event(job.uid, "discovered", f"{job.source}: {job.url}")
         c.commit()
@@ -220,6 +235,30 @@ class Tracker:
         self.conn.execute("INSERT OR REPLACE INTO requirement_analyses VALUES (?,?,?)",
                           (posting_hash, json.dumps(requirements, ensure_ascii=False), now_iso()))
         self.conn.commit()
+
+    # ---------- runs (one pass of the agent's routine; see GLOSSARY.md, Run) ----------
+    def start_run(self, apply_mode: str) -> int:
+        """Records a Run starting now, in progress; its id."""
+        cur = self.conn.execute("INSERT INTO runs (started_at, apply_mode, status, counts) VALUES (?,?,?,?)",
+                                (now_iso(), apply_mode, "in_progress", "{}"))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def end_run(self, run_id: int, status: str, counts: dict, detail: str = "") -> None:
+        """Records the Run ending now: finished or failed, with what it counted and, if anything, why."""
+        self.conn.execute("UPDATE runs SET ended_at=?, status=?, counts=?, detail=? WHERE id=?",
+                          (now_iso(), status, json.dumps(counts, ensure_ascii=False), detail, run_id))
+        self.conn.commit()
+
+    def runs(self, limit: int | None = None) -> list[dict]:
+        """Every Run (or the `limit` most recent), newest first."""
+        rows = self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (-1 if limit is None else limit,))
+        return [_run(r) for r in rows]
+
+    def latest_run(self) -> dict | None:
+        """The most recent Run (the current one while it is in progress), or None before the first."""
+        latest = self.runs(limit=1)
+        return latest[0] if latest else None
 
     def email_seen(self, msg_id: str) -> bool:
         return bool(self.conn.execute("SELECT 1 FROM emails WHERE msg_id=?", (msg_id,)).fetchone())

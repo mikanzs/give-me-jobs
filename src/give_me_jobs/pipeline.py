@@ -42,13 +42,14 @@ class App:
         self.approved_path = settings.data_dir / "approved_answers.json"
 
     # ------------------------------------------------------------------ ingest
-    def ingest(self, jobs: list[Job]) -> dict:
+    def ingest(self, jobs: list[Job], run: int | None = None) -> dict:
+        """Tracks the Jobs given; those new to the tracker record `run` as the Run that first found them."""
         stats = {"new": 0, "known": 0, "duplicate": 0}
         new_uids = []
         for j in jobs:
             if not j.title or not j.company:
                 continue
-            uid, outcome = self.tracker.upsert_job(j)
+            uid, outcome = self.tracker.upsert_job(j, run)
             stats[outcome] += 1
             if outcome == "new":
                 new_uids.append(uid)

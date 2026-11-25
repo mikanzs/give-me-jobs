@@ -65,6 +65,36 @@
   }
   #problem { color: var(--bad); }
   [hidden] { display: none !important; }
+  /* card detail (job-board 05) */
+  .card { cursor: pointer; }
+  .card:hover { border-color: var(--accent); }
+  .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #detail {
+    width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--text);
+  }
+  #detail::backdrop { background: rgba(0, 0, 0, .45); }
+  #detail .head {
+    position: sticky; top: 0; display: flex; justify-content: space-between; align-items: start; gap: 12px;
+    padding: 14px 16px; background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  #detail .head .company { font-size: 17px; }
+  #detail .body { padding: 4px 16px 18px; }
+  #detail h4 { margin: 18px 0 6px; font-size: 15px; }
+  #detail h5 { margin: 10px 0 4px; font-size: 13px; }
+  .quote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--line); color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 4px 0 8px; font-size: 13px; }
+  .pair .who { color: var(--muted); font-size: 12px; }
+  .component { border-top: 1px solid var(--line); padding: 6px 0; }
+  .component .row { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+  .timeline { list-style: none; padding: 0; }
+  .timeline li { display: grid; grid-template-columns: 170px 1fr; gap: 8px; padding: 3px 0; }
+  .timeline .when { color: var(--muted); }
+  .files li, .links li { margin: 3px 0; }
+  a { color: var(--accent); }
+  @media (max-width: 600px) {
+    .pair, .timeline li { grid-template-columns: 1fr; }
+  }
 </style>
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
@@ -95,6 +125,13 @@
     <div id="hidden-cards" hidden></div>
   </section>
 </main>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="head">
+    <div id="detail-title"></div>
+    <button id="detail-close" type="button">Close</button>
+  </div>
+  <div class="body" id="detail-body"></div>
+</dialog>
 <script nonce="{{nonce}}">
 "use strict";
 const TOKEN = document.querySelector('meta[name="board-token"]').content;
@@ -130,6 +167,7 @@ function list(items, className) {
 function renderCard(card) {
   const node = el("article", "card");
   node.dataset.key = card.key;
+  node.tabIndex = 0;  // opens its detail with Enter, like a click
   node.append(el("div", "company", card.company), el("div", "title", card.title));
   const scores = el("div", "scores");
   if (card.fit) scores.append(el("span", "score", `Fit score ${card.fit.score} · ${card.fit.word}`));
@@ -207,6 +245,140 @@ async function load() {
     problem.hidden = false;
   }
 }
+
+/* ------------------------------------------------ card detail (job-board 05): what opening a card shows */
+function part(title) {
+  const node = el("section");
+  node.append(el("h4", null, title));
+  return node;
+}
+
+function pairs(evidence) {  /* the posting's words next to the Fact bank bullet proving them */
+  const box = el("div");
+  for (const pair of evidence || []) {
+    const row = el("div", "pair");
+    const said = el("div");
+    said.append(el("div", "who", "The posting says"), el("div", null, pair.posting));
+    const proof = el("div");
+    proof.append(el("div", "who", "Your Fact bank"), el("div", null, pair.fact_bank));
+    row.append(said, proof);
+    box.append(row);
+  }
+  return box;
+}
+
+function renderEligibility(eligibility) {
+  const node = part("Eligibility");
+  node.append(el("div", "score", eligibility.verdict));
+  if (eligibility.evidence.length) {
+    node.append(el("h5", null, "In the posting's own words"));
+    for (const words of eligibility.evidence) node.append(el("blockquote", "quote", words));
+  }
+  return node;
+}
+
+function renderFit(fit) {
+  const node = part("Fit score breakdown");
+  node.append(el("div", "score", `Fit score ${fit.score} · ${fit.word}`), el("div", "line", fit.method));
+  if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
+  if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
+  node.append(el("h5", null, "Every part of the score"));
+  for (const c of fit.components) {
+    const box = el("div", "component");
+    const row = el("div", "row");
+    row.append(el("span", null, c.label), el("span", null, `${c.points} of ${c.weight} points`));
+    box.append(row);
+    if (c.found.length) box.append(list(c.found, "strength"));
+    if (c.lacking.length) box.append(list(c.lacking, "lacking"));
+    box.append(pairs(c.evidence));
+    node.append(box);
+  }
+  for (const gap of fit.gaps) node.append(el("h5", null, gap.kind), el("div", "line", gap.terms.join(", ")));
+  if (fit.caveats.length) node.append(el("h5", null, "What this score can't know"), list(fit.caveats));
+  return node;
+}
+
+function opener(label, href) {  /* a link opening in its own tab, telling the other site nothing about the board */
+  const a = el("a", null, label);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
+function renderFiles(files) {
+  const node = part("Files");
+  if (!files.length) node.append(el("p", "empty", "No files yet"));
+  const ul = el("ul", "files");
+  for (const file of files) {
+    const li = el("li");
+    li.append(file.open ? opener(file.label, file.open) : el("span", null, file.label));
+    if (file.when) li.append(el("span", "line", ` · ${file.when}`));
+    if (file.note) li.append(el("div", "line", file.note));
+    ul.append(li);
+  }
+  node.append(ul);
+  return node;
+}
+
+function renderTimeline(timeline) {
+  const node = part("Timeline");
+  const ol = el("ol", "timeline");
+  for (const event of timeline) {
+    const li = el("li");
+    li.append(el("span", "when", event.when), el("span", null, event.what));
+    ol.append(li);
+  }
+  node.append(ol);
+  return node;
+}
+
+function renderLinks(links) {
+  const node = part("Links");
+  if (!links.length) node.append(el("p", "empty", "No web address was recorded"));
+  const ul = el("ul", "links");
+  for (const link of links) {
+    const li = el("li");
+    li.append(opener(link.label, link.url));
+    ul.append(li);
+  }
+  node.append(ul);
+  return node;
+}
+
+function renderDetail(detail) {
+  const title = document.getElementById("detail-title");
+  title.replaceChildren(el("div", "company", detail.company), el("div", "title", detail.title));
+  const parts = [renderEligibility(detail.eligibility)];
+  parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
+  parts.push(renderFiles(detail.files), renderTimeline(detail.timeline), renderLinks(detail.links));
+  document.getElementById("detail-body").replaceChildren(...parts);
+}
+
+async function openDetail(key) {
+  const dialog = document.getElementById("detail");
+  document.getElementById("detail-title").replaceChildren();
+  document.getElementById("detail-body").replaceChildren(el("p", "empty", "Loading…"));
+  if (!dialog.open) dialog.showModal();
+  try {
+    renderDetail(await api(`/api/cards/${encodeURIComponent(key)}`));
+  } catch (error) {
+    document.getElementById("detail-body").replaceChildren(el("p", "reason", error.message));
+  }
+}
+
+document.querySelector("main").addEventListener("click", event => {
+  const card = event.target.closest(".card");
+  if (card && card.dataset.key) openDetail(card.dataset.key);
+});
+document.querySelector("main").addEventListener("keydown", event => {
+  const card = event.target.closest(".card");
+  if (card && card.dataset.key && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    openDetail(card.dataset.key);
+  }
+});
+document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
 
 document.getElementById("toggle").addEventListener("click", () => {
   showHidden = !showHidden;

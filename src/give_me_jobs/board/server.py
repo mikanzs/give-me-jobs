@@ -14,6 +14,7 @@ import hmac
 import http.client
 import json
 import os
+import re
 import secrets
 import socket
 import webbrowser
@@ -21,9 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from urllib.parse import quote
 
 from ..db import Tracker
-from . import live, model
+from . import detail, live, model
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
 PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
@@ -35,10 +37,13 @@ SAFE_METHODS = ("GET", "HEAD")
 ONLY_HERE = "The board answers only from this computer, at its own address."
 ANOTHER_SITE = "Refused: this request came from another site."
 NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload the board and try again."
+GONE = "This Job isn't on the board any more. Reload the board."
+NO_FILE = "That file can't be opened from the board."
 
 PAGE_POLICY = ("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; "
                "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 DATA_POLICY = "default-src 'none'; frame-ancestors 'none'"
+FILE_POLICY = "default-src 'none'; img-src 'self'; frame-ancestors 'none'"  # a picture may show in its own tab
 
 
 class BoardServer(ThreadingHTTPServer):
@@ -87,6 +92,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "give-me-jobs board"
     sys_version = ""
     READS = {"/": "_page", "/index.html": "_page", "/api/board": "_board", "/api/instance": "_instance"}
+    PATTERNS = [  # reads naming a card (and one of its files) by opaque key: the path's parts are their arguments
+        (re.compile(r"/api/cards/([0-9a-f]{16})"), "_card_detail"),
+        (re.compile(r"/api/cards/([0-9a-f]{16})/files/([0-9a-f]{16})"), "_card_file"),
+    ]
 
     # ------------------------------------------------------------ the guard every request passes
     def _refusal(self) -> str | None:
@@ -110,12 +119,23 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": refusal})
             return
         path = self.path.split("?", 1)[0]
-        if path not in self.READS:
+        read, args = self._read(path)
+        if read is None:
             self._json(404, {"error": "Not found"})
         elif self.command not in SAFE_METHODS:
             self._json(405, {"error": "The board can't be changed this way."})
         else:
-            getattr(self, self.READS[path])()
+            getattr(self, read)(*args)
+
+    def _read(self, path: str) -> tuple[str | None, tuple]:
+        """The read serving this path and its arguments, or (None, ()) when there is none."""
+        if path in self.READS:
+            return self.READS[path], ()
+        for pattern, read in self.PATTERNS:
+            match = pattern.fullmatch(path)
+            if match:
+                return read, match.groups()
+        return None, ()
 
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
@@ -134,6 +154,37 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             tracker.conn.close()
 
+    # ------------------------------------------------------------ card detail (job-board 05)
+    def _card_detail(self, key: str) -> None:
+        """What opening a card shows."""
+        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
+        try:
+            row = detail.job(tracker, key)
+            if row is None:
+                self._json(404, {"error": GONE})
+                return
+            self._json(200, detail.detail(tracker, self.server.settings, row, self.server.clock()))
+        finally:
+            tracker.conn.close()
+
+    def _card_file(self, key: str, fkey: str) -> None:
+        """One of a card's files, opened from its detail: only a file recorded on that Job and really inside the
+        data folder (see detail.servable), and never for another site's page."""
+        if (self.headers.get("Sec-Fetch-Site") or "same-origin").lower() not in ("same-origin", "none"):
+            self._json(403, {"error": ANOTHER_SITE})
+            return
+        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
+        try:
+            found = detail.file(tracker, self.server.settings, key, fkey)
+        finally:
+            tracker.conn.close()
+        if found is None:
+            self._json(404, {"error": NO_FILE})
+            return
+        path, kind, outside = found
+        disposition = f"attachment; filename*=UTF-8''{quote(path.name)}" if outside else "inline"
+        self._send(200, path.read_bytes(), kind, FILE_POLICY, {"Content-Disposition": disposition})
+
     def _page(self) -> None:
         """The page, with this launch's token, and a fresh nonce its own script and style must carry to run."""
         nonce = secrets.token_urlsafe(16)
@@ -144,8 +195,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(body, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8",
                    DATA_POLICY)
 
-    def _send(self, status: int, data: bytes, kind: str, policy: str) -> None:
+    def _send(self, status: int, data: bytes, kind: str, policy: str, extra: dict | None = None) -> None:
         self.send_response(status)
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Content-Security-Policy", policy)

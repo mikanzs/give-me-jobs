@@ -15,7 +15,7 @@ submit one. CLI commands offer approve, rewrite and drop too. See spec: Job boar
 
 **Blocked by:** 05 (Card detail)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The letter states are: not needed, draft, approved, dropped, required-but-missing; prepare produces a draft
 - [ ] Assisted and auto apply refuse to submit with a draft; dry run proceeds

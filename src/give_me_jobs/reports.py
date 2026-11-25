@@ -167,4 +167,5 @@ def schedule_note(settings) -> str:
     if not f.exists():
         return "no recurring schedule installed (`gmj schedule install`)"
     info = json.loads(f.read_text(encoding="utf-8"))
-    return f"{info.get('method')} — weekdays {info.get('daily')} and {info.get('weekly')} ({info.get('timezone')})"
+    from .scheduler import WEEKDAYS, days_words
+    return f"{info.get('method')} — {days_words(info.get('days') or WEEKDAYS)} {info.get('daily')} and {info.get('weekly')} ({info.get('timezone')})"

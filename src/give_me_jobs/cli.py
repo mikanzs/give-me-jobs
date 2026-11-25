@@ -126,7 +126,8 @@ def _schedule_status(s) -> str:
 
 @sources_app.command("check")
 def sources_check():
-    """Ping every company board in config/companies.yaml and every enabled job board."""
+    """Ping every company board to watch (Preferences search.companies, else config/companies.yaml) and every
+    enabled job board."""
     from .sources import discover
     s = load_settings()
     _, report = discover(s)

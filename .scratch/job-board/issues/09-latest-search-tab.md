@@ -12,7 +12,7 @@ same detail as its card. See spec: Job board (Runs, Latest search).
 
 **Blocked by:** 02 (Runs are recorded), 05 (Card detail)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The interface returns a Run's Jobs ranked by Fit score, with filtered-out Jobs separated and carrying their reasons
 - [ ] Earlier Runs are selectable, newest first

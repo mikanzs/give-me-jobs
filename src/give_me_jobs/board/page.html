@@ -177,6 +177,8 @@ function renderCard(card) {
     scores.append(ats);
   }
   if (scores.childElementCount) node.append(scores);
+  if (card.ats && card.ats.native) node.append(el("div", "line", card.ats.native));  /* job-board 13 */
+  if (card.ats && card.ats.tailoring) node.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
   if (card.reason) node.append(el("div", "reason", card.reason));
   if (card.response) node.append(el("div", "line", `Response: ${card.response}`));
   if (card.sent) node.append(el("div", "line", card.sent));
@@ -351,6 +353,7 @@ function renderDetail(detail) {
   title.replaceChildren(el("div", "company", detail.company), el("div", "title", detail.title));
   const parts = [renderEligibility(detail.eligibility)];
   parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
+  if (detail.ats) parts.push(renderAts(detail.ats));  /* job-board 13: nothing until a match has been calculated */
   parts.push(renderFiles(detail.files), renderTimeline(detail.timeline), renderLinks(detail.links));
   document.getElementById("detail-body").replaceChildren(...parts);
 }
@@ -462,5 +465,98 @@ document.addEventListener("visibilitychange", liveRefresh);
 document.getElementById("toggle").addEventListener("click", liveHighlight);  /* after the hidden cards are drawn */
 </script>
 <!-- /live-refresh -->
+<!-- ats-match (job-board 13) -->
+<style nonce="{{nonce}}">
+  .tone-good { color: var(--good); }
+  .tone-partial, .tone-unknown { color: var(--warn); }
+  .tone-bad { color: var(--bad); }
+  .requirement, .check { border-top: 1px solid var(--line); padding: 6px 0; }
+  .requirement .row, .check .row { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+  .evidence { font-size: 13px; margin: 2px 0; }
+  .evidence .who { color: var(--muted); }
+</style>
+<script nonce="{{nonce}}">
+"use strict";
+/* The ATS match breakdown in the card detail: the number with its "up to" range, tier and the employer's system's
+   own words; before -> after tailoring; every requirement with the posting's words, its rating and the evidence;
+   the three separate checks; the employer's system with its notes and tips; and what the estimate is not. */
+function atsRow(name, status, tone) {
+  const row = el("div", "row");
+  row.append(el("span", null, name), el("span", `tone-${tone}`, status));
+  return row;
+}
+
+function atsLines(node, ...lines) {
+  for (const line of lines) if (line) node.append(el("div", "line", line));
+}
+
+function atsTailoring(tailoring) {
+  const box = el("div");
+  box.append(el("h5", null, "Before → after tailoring"));
+  atsLines(box, tailoring.before_after && `ATS match ${tailoring.before_after}`, tailoring.note);
+  if (tailoring.changed && tailoring.changed.length) {
+    box.append(el("div", "line", "Reads differently on the Tailored CV:"), list(tailoring.changed));
+  }
+  box.append(el("div", null, `Tailoring decision: ${tailoring.decision}`));
+  if (tailoring.reasons.length) box.append(list(tailoring.reasons));
+  return box;
+}
+
+function atsRequirement(item) {
+  const box = el("div", "requirement");
+  box.append(atsRow(item.skill, item.rating, item.tone));
+  if (item.quote) box.append(el("blockquote", "quote", item.quote));
+  if (item.note) box.append(el("div", "line", item.note));
+  for (const proof of item.evidence) {
+    const line = el("div", "evidence");
+    line.append(el("span", "who", `${proof.from}: `), el("span", null, proof.text));
+    box.append(line);
+  }
+  return box;
+}
+
+function atsCheck(check) {
+  const box = el("div", "check");
+  box.append(atsRow(check.name, check.status, check.tone));
+  atsLines(box, check.summary, check.detail, check.limits);
+  for (const item of check.items || []) {
+    const line = el("div", "evidence");
+    line.append(el("span", `tone-${item.tone}`, `${item.label} (${item.status}): `), el("span", null, item.detail));
+    box.append(line);
+    if (item.quote) box.append(el("blockquote", "quote", item.quote));
+    if (item.eligibility) box.append(el("div", "line", `Eligibility: ${item.eligibility}`));
+    if (item.answer) box.append(el("div", "line", `Your answer: ${item.answer}`));
+  }
+  return box;
+}
+
+function renderAts(ats) {
+  const node = part("ATS match breakdown");
+  const score = el("div", "score", `ATS match ${ats.percent}% `);
+  score.append(el("span", "estimate", ats.label));
+  node.append(score);
+  atsLines(node, ats.up_to, ats.tier, ats.native);
+  if (ats.tailoring) node.append(atsTailoring(ats.tailoring));
+  for (const group of ats.requirements) {
+    node.append(el("h5", null, `${group.name} (${group.met})`), ...group.items.map(atsRequirement));
+  }
+  node.append(el("h5", null, "How it's calculated"), el("div", "line", ats.how));
+  if (ats.checks) {
+    const {knockout, title, readability} = ats.checks;
+    node.append(el("h5", null, "Separate checks (never averaged into the percent)"),
+                atsCheck(knockout), atsCheck(title), atsCheck(readability));
+  }
+  if (ats.system) {
+    const system = ats.system;
+    node.append(el("h5", null, "Employer's system"), el("div", null, system.headline));
+    atsLines(node, system.note, system.scoring, system.reads);
+    if (system.tips.length) node.append(el("div", "line", "Tips:"), list(system.tips));
+    atsLines(node, ...system.verification);
+  }
+  node.append(el("h5", null, "Keep in mind"), list(ats.caveats));
+  return node;
+}
+</script>
+<!-- /ats-match -->
 </body>
 </html>

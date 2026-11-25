@@ -10,6 +10,7 @@ from datetime import date, datetime
 from .. import wording
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
+from . import ats as board_ats
 
 COLUMNS = [  # (key, name, side): the key is the page's handle on a column, the name what the Candidate reads
     ("qualified", "Qualified", "before"), ("review", "Review", "before"), ("ready", "Ready", "before"),
@@ -261,7 +262,7 @@ def _card(row, settings) -> dict:
         card["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
         card["strengths"] = [s["text"] for s in fit["strengths"]]
         card["lacking"] = [x["text"] for x in fit["lacking"]]
-    ats = ats_of(row)
+    ats = board_ats.summary(ats_of(row))  # job-board 13
     if ats:
-        card["ats"] = {"percent": ats["percent"], "label": ats["label"]}
+        card["ats"] = ats
     return card

@@ -225,3 +225,11 @@ def resolve(f: Field, ctx: Context) -> Resolution:
     if f.required:
         return Resolution(BLOCK, None, "unrecognised required question")
     return Resolution(SKIP, None, "optional, unrecognised")
+
+
+def sensitive(question: str, field_type: str = "", options: list[str] | None = None) -> bool:
+    """Whether a form question is sensitive (work authorization, compensation, relocation, nationality, demographics,
+    criminal history, attestations and the like), by the same classification that decides what to put in a field."""
+    blank = Context(answers={}, contact={}, years_pm=0, cv_path="", cover_path=None, source="", approved={})
+    tag = "select" if options else "textarea" if field_type == "textarea" else "input"
+    return resolve(Field("", tag, field_type, question, True, list(options or [])), blank).sensitive

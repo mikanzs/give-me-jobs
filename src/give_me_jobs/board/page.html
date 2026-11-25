@@ -140,6 +140,20 @@
   .status.good { color: var(--good); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 </style>
+<style nonce="{{nonce}}">
+  /* job-board 07: Pending questions, answered on the card */
+  .question { border-top: 1px solid var(--line); padding: 8px 0; }
+  .question label.asked { display: block; font-weight: 600; }
+  .question textarea, .question select {
+    display: block; width: 100%; max-width: 560px; margin-top: 6px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+  }
+  .question .reuse { display: flex; gap: 6px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .sensitive {
+    display: inline-block; background: var(--warn-bg); color: var(--warn); border-radius: 4px; padding: 2px 6px;
+    margin: 4px 0; font-size: 13px; font-weight: 600;
+  }
+</style>
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
   #run.failed { color: var(--bad); }
@@ -438,9 +452,74 @@ function renderDetail(detail) {
   const title = document.getElementById("detail-title");
   title.replaceChildren(el("div", "company", detail.company), el("div", "title", detail.title));
   const parts = [renderEligibility(detail.eligibility)];
+  if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
   parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
   parts.push(renderFiles(detail.files), renderTimeline(detail.timeline), renderLinks(detail.links));
   document.getElementById("detail-body").replaceChildren(...parts);
+}
+
+/* ------------------------------------------------ Pending questions (job-board 07): answered on the card */
+function renderQuestions(detail) {
+  const node = part("Pending questions");
+  node.append(el("p", "line", "The agent never guesses these. Once every question is answered, the Job goes back " +
+                              "to Qualified and the next Run picks it up."));
+  for (const question of detail.questions) node.append(renderQuestion(detail.key, question));
+  return node;
+}
+
+function renderQuestion(card, q) {
+  const box = el("div", "question");
+  const label = el("label", "asked", q.question);
+  label.htmlFor = `question-${q.key}`;
+  box.append(label);
+  if (q.sensitive) box.append(el("div", "sensitive", "Sensitive: only you decide this answer, and it's never " +
+                                                     "filled in for you"));
+  box.append(el("div", "help", q.why));
+  if (!q.sensitive && q.suggested) box.append(el("div", "help", "Filled in with the answer you chose to reuse: " +
+                                                                "check it, then save"));
+  let input;
+  if (q.options.length) {
+    input = el("select");
+    input.append(el("option", null, "Choose an answer"));
+    input.firstChild.value = "";
+    for (const option of q.options) {
+      const choice = el("option", null, option);
+      choice.value = option;
+      choice.selected = !q.sensitive && q.suggested === option;
+      input.append(choice);
+    }
+  } else {
+    input = el("textarea");
+    input.rows = 2;
+    input.value = q.sensitive ? "" : (q.suggested || "");
+  }
+  input.id = label.htmlFor;
+  input.autocomplete = "off";
+  const reuse = el("input");
+  reuse.type = "checkbox";
+  const reuseLabel = el("label", "reuse");
+  reuseLabel.append(reuse, el("span", null, "Reuse this answer when another application asks the same question"));
+  const save = el("button", null, "Save answer");
+  save.type = "button";
+  const status = el("p", "status");
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      const result = await api("/api/questions/answer", {method: "POST", body: JSON.stringify(
+        {card, question: q.key, answer: input.value, reuse: reuse.checked})});
+      renderDetail(result.detail);
+      document.getElementById("detail-body").prepend(el("p", "status good", result.unblocked
+        ? "Every Pending question is answered: the Job is back in Qualified, and the next Run picks it up."
+        : "Answer saved."));
+      load();
+    } catch (error) {
+      status.textContent = error.message;
+      status.className = "status problem";
+      save.disabled = false;
+    }
+  });
+  box.append(input, reuseLabel, save, status);
+  return box;
 }
 
 async function openDetail(key) {

@@ -214,12 +214,15 @@ def _moment(at: datetime, now: datetime) -> str:
 
 
 def header(run: dict | None, now: datetime) -> dict:
-    """The header: when the latest Run started, its Apply mode, and whether it is in progress, finished or failed
-    (None before the first Run)."""
+    """The header: when the latest Run started, its Apply mode, whether it is in progress, finished or failed, and
+    once over, when it ended (None before the first Run)."""
     if run is None:
         return {"run": None}
-    return {"run": {"when": _moment(datetime.fromisoformat(run["started_at"]), now),
-                    "mode": wording.apply_mode(run["apply_mode"]), "status": wording.run_status(run["status"])}}
+    shown = {"when": _moment(datetime.fromisoformat(run["started_at"]), now),
+             "mode": wording.apply_mode(run["apply_mode"]), "status": wording.run_status(run["status"])}
+    if run["ended_at"]:
+        shown["ended"] = _moment(datetime.fromisoformat(run["ended_at"]), now)
+    return {"run": shown}
 
 
 def board(tracker, settings, now: datetime) -> dict:

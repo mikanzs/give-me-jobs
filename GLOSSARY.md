@@ -128,7 +128,8 @@ _Avoid_: feedback
 An employment offer received for an Application.
 
 **Closed**:
-A Job that has ended: rejected, withdrawn by the candidate, or the posting was taken down.
+A Job that has ended: rejected, withdrawn by the candidate, dismissed by the candidate as **not interested**
+(never applied to), or the posting was taken down.
 
 ## Operating modes
 

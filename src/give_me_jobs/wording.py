@@ -36,6 +36,22 @@ def prepared(status: str) -> str:
     return PREPARED.get(status, status.replace("_", " "))
 
 
+SUBMISSIONS = {"Submitted": "Submitted", "Pending": "Unconfirmed", "Failed": "Not sent (the attempt failed)"}
+APPLICATION_STATUSES = {"Applied": "no Response yet", "In Review": "Response: In review",
+                        "Assessment": "Response: Assessment", "Interview": "Response: Interview",
+                        "Info Requested": "Response: Information requested", "Offer": "Offer",
+                        "Rejected": "Closed: Rejected", "Withdrawn": "Closed: Withdrawn by you"}
+
+
+def application(row) -> str:
+    """A Job's Application in plain words: whether its submission was confirmed (and by what), then where it stands."""
+    said = SUBMISSIONS.get(row["submission_status"], "Not sent")
+    if row["confirmation_evidence"]:
+        said += f" ({row['confirmation_evidence']})"
+    status = APPLICATION_STATUSES.get(row["current_status"] or "")
+    return f"Application: {said}" + (f" · {status}" if status else "")
+
+
 def apply_mode(code: str | None) -> str:
     """An Apply mode in plain words."""
     return APPLY_MODES.get(code or "", (code or "unknown").replace("_", " ").capitalize())

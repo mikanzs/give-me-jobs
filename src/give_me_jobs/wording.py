@@ -11,6 +11,11 @@ ELIGIBILITY = {"ELIGIBLE": "Hires where you live", "LIKELY": "Likely hires where
                "INELIGIBLE": "Doesn't hire where you live"}
 PREPARED = {"prepared": "Ready", "closed": "Closed: the posting is no longer open", "blocked": "Blocked",
             "manual_review": "Needs your review", "onboarding_needed": "Onboarding needed"}  # App.prepare's outcomes
+COVER_LETTERS = {"not_needed": "No Cover letter: this Job doesn't need one",
+                 "draft": "Draft: waiting for your approval (only an approved letter is ever sent)",
+                 "approved": "Approved: this letter is sent with the application",
+                 "dropped": "Dropped: this Job is applied to without a Cover letter",
+                 "missing": "The application form requires a Cover letter, and none could be written"}
 APPLY_MODES = {"dry_run": "Dry run", "assisted": "Assisted", "auto": "Auto"}
 RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
 
@@ -50,6 +55,11 @@ def application(row) -> str:
         said += f" ({row['confirmation_evidence']})"
     status = APPLICATION_STATUSES.get(row["current_status"] or "")
     return f"Application: {said}" + (f" · {status}" if status else "")
+
+
+def cover_letter(code: str) -> str:
+    """Where a Job's Cover letter stands, in plain words."""
+    return COVER_LETTERS[code]
 
 
 def apply_mode(code: str | None) -> str:

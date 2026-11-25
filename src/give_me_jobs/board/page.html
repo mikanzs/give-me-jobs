@@ -81,6 +81,13 @@
   .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   [hidden] { display: none !important; }
 </style>
+<!-- live-refresh -->
+<style nonce="{{nonce}}">
+  #run.failed { color: var(--bad); }
+  .card.moved { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .moved-note { color: var(--accent); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+</style>
+<!-- /live-refresh -->
 </head>
 <body>
 <header>
@@ -190,8 +197,11 @@ function renderHeader(header) {
     run.className = "";
     return;
   }
-  run.textContent = `Last Run: ${header.run.when} · Apply mode: ${header.run.mode} · ${header.run.status}`;
-  run.className = header.run.status === "In progress" ? "in-progress" : "";
+  const {when, ended, mode, status} = header.run;  /* "Last Run finished today at 10:45", "... failed ..." */
+  const said = status === "In progress" ? `Run in progress · started ${when}`
+                                        : `Last Run ${status.toLowerCase()} ${ended || when}`;
+  run.textContent = `${said} · Apply mode: ${mode}`;
+  run.className = {"In progress": "in-progress", "Failed": "failed"}[status] || "";
 }
 
 let showHidden = false;
@@ -326,5 +336,81 @@ document.getElementById("ask-cancel").addEventListener("click", () => ask.close(
 ask.addEventListener("close", () => { asking = null; document.getElementById("ask-text").value = ""; });
 load();
 </script>
+<!-- live-refresh -->
+<script nonce="{{nonce}}">
+"use strict";
+/* While the board is open it asks every few seconds whether anything it shows may have changed (the board's
+   version), and fetches the board again only then. A card that changed place since the board was last drawn, or
+   that just appeared, is highlighted for a while. Nothing is asked while the tab is hidden. */
+const LIVE_EVERY_MS = 3000;
+const LIVE_HIGHLIGHT_MS = 15000;
+let liveVersion = null;
+const liveMoves = new Map();  /* card key -> {at, note} */
+
+function livePlaces(data) {
+  const places = new Map();
+  for (const column of data.columns) for (const card of column.cards) places.set(card.key, column.key);
+  for (const card of data.hidden.cards) places.set(card.key, "hidden");
+  return places;
+}
+
+function liveHighlight() {
+  const now = Date.now();
+  for (const [key, move] of liveMoves) if (now - move.at > LIVE_HIGHLIGHT_MS) liveMoves.delete(key);
+  for (const node of document.querySelectorAll(".card")) {
+    const move = liveMoves.get(node.dataset.key);
+    node.classList.toggle("moved", Boolean(move));
+    const note = node.querySelector(".moved-note");
+    if (move && !note) node.prepend(el("div", "moved-note", move.note));
+    if (!move && note) note.remove();
+  }
+}
+
+/* Every redraw of the board (this refresh, or any change made on the page) notes which cards moved. */
+const liveDrawBoard = render;
+render = function (data) {
+  if (latest) {
+    const before = livePlaces(latest);
+    for (const [key, where] of livePlaces(data)) {
+      if (before.get(key) !== where) {
+        liveMoves.set(key, {at: Date.now(), note: before.has(key) ? "Just moved here" : "Just found"});
+      }
+    }
+  }
+  liveDrawBoard(data);
+  liveHighlight();
+};
+
+let livePolling = false;
+let liveFailing = false;  /* the problem shown is this refresh's own: it clears it once the board answers again */
+
+async function liveRefresh() {
+  if (livePolling || document.hidden) return;
+  livePolling = true;
+  const problem = document.getElementById("problem");
+  const loaded = Boolean(latest);
+  try {
+    const {version} = await api("/api/board/version");
+    if (version !== liveVersion) {
+      render(await api("/api/board"));  /* the version was read first: a change made meanwhile shows next time */
+      liveVersion = version;
+    }
+    if (liveFailing || !loaded) problem.hidden = true;  /* another message on the page stays until it's done */
+    liveFailing = false;
+  } catch (error) {
+    problem.textContent = `The board isn't answering, so what you see may be out of date: ${error.message}`;
+    problem.hidden = false;
+    liveFailing = true;
+  } finally {
+    livePolling = false;
+  }
+  liveHighlight();
+}
+
+setInterval(liveRefresh, LIVE_EVERY_MS);
+document.addEventListener("visibilitychange", liveRefresh);
+document.getElementById("toggle").addEventListener("click", liveHighlight);  /* after the hidden cards are drawn */
+</script>
+<!-- /live-refresh -->
 </body>
 </html>

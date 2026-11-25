@@ -323,7 +323,7 @@ def test_the_header_says_when_the_last_run_happened_and_its_apply_mode(app, boar
     started = datetime.fromisoformat(app.tracker.latest_run()["started_at"])
 
     assert board.board()["header"]["run"] == {"when": f"yesterday at {started:%H:%M}", "mode": "Assisted",
-                                              "status": "Finished"}
+                                              "status": "Finished", "ended": f"yesterday at {started:%H:%M}"}
     board.later(days=-1)
     assert board.board()["header"]["run"]["when"] == f"today at {started:%H:%M}"
     board.later(days=5)

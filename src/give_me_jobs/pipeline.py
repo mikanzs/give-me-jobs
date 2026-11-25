@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from . import ats_match, freshness, wording
+from .actions import Actions
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -40,6 +41,7 @@ class App:
         self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
         self.assessment = Assessment(settings, self.tracker, self.profile, self.tax, self.inputs)
         self.approved_path = settings.data_dir / "approved_answers.json"
+        self.actions = Actions(settings, self.tracker, self.approved_path)  # the Candidate's own updates
 
     # ------------------------------------------------------------------ ingest
     def ingest(self, jobs: list[Job], run: int | None = None) -> dict:
@@ -228,8 +230,7 @@ class App:
     # ------------------------------------------------------------------- apply
     def _approved(self, uid: str) -> dict:
         approved = {fold(k): v for k, v in (self.s.answers.get("approved_answers") or {}).items()}
-        if self.approved_path.exists():
-            approved.update({fold(k): v for k, v in json.loads(self.approved_path.read_text(encoding="utf-8")).items()})
+        approved.update({fold(k): v for k, v in self.actions.reused().items()})
         approved.update({fold(k): v for k, v in self.tracker.answered(uid).items()})
         return approved
 

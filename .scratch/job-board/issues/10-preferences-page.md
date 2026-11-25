@@ -15,7 +15,7 @@ Secrets show only "set" or "missing". See spec: Job board (Preferences).
 as the default AI), foundation 09 (Weekday schedule in dry run), transparent-scores 02 (Fit weights and industries
 as Preferences)
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Saving writes only the local override; the shared defaults file is byte-for-byte unchanged
 - [x] Invalid values are refused with a plain reason
@@ -23,3 +23,7 @@ as Preferences)
 - [x] Schedule changes re-install the scheduled tasks
 - [x] No secret value appears in any response
 - [x] The board works when browser storage is unavailable
+
+## Comments
+
+- Implemented in ticket commit adad7f6; merged into `spec/job-board` in merge commit 6ec119b.

@@ -24,7 +24,7 @@ from importlib import resources
 from urllib.parse import quote
 
 from ..db import Tracker
-from . import detail, model
+from . import detail, live, model
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
 PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
@@ -50,6 +50,8 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # on Windows it would let two servers share one port
 
     def __init__(self, settings, port: int):
+        # live refresh, the board's version: set first, as a port that can't be bound closes the server at once
+        self.changes = live.Changes(settings.data_dir / "tracker.db")
         super().__init__(("127.0.0.1", port), Handler)
         self.settings = settings
         self.token = secrets.token_urlsafe(32)  # per launch: embedded in the page, required on every change
@@ -59,6 +61,10 @@ class BoardServer(ThreadingHTTPServer):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def server_close(self):
+        super().server_close()
+        self.changes.close()
 
     @property
     def port(self) -> int:
@@ -206,6 +212,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):  # the terminal stays quiet while the board runs
         pass
+
+    # ------------------------------------------------------------ live refresh: what the open page polls
+    READS["/api/board/version"] = "_version"
+
+    def _version(self) -> None:
+        """The board's version: the page fetches the board again only when it differs from the last one it saw."""
+        self._json(200, {"version": self.server.changes.version(self.server.clock())})
 
 
 def start(settings, ports: list[int]) -> BoardServer:

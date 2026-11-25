@@ -111,6 +111,7 @@ class Handler(BaseHTTPRequestHandler):
     ]
     READS["/api/preferences"] = "_preferences"  # job-board 10: the Preferences page
     WRITES = {("POST", "/api/preferences"): "_save_preferences"}  # (method, path) -> handler; past the guard only
+    WRITES[("POST", "/api/move")] = "_move"  # job-board 06: updates by dragging
 
     # ------------------------------------------------------------ the guard every request passes
     def _refusal(self) -> str | None:
@@ -171,6 +172,16 @@ class Handler(BaseHTTPRequestHandler):
             return model.board(tracker, self.server.settings, self.server.clock())
         finally:
             tracker.conn.close()
+
+    # ------------------------------------------------------------ job-board 06: updates by dragging
+    def _move(self) -> None:
+        """A card dragged to another column (see `moves.request`)."""
+        from . import moves
+        body = self._body()
+        if not isinstance(body, dict):
+            self._json(400, {"error": UNREADABLE})
+            return
+        self._json(*moves.request(self.server.settings, body))
 
     # ------------------------------------------------------------ card detail (job-board 05)
     def _card_detail(self, key: str) -> None:

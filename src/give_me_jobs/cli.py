@@ -227,6 +227,9 @@ def show(uid: str):
     typer.echo(f"\n{j['company']} — {j['title']}  [{j['uid'][:8]}]\n{j['url']}\napply: {j['apply_url']}  (ATS: {j['ats'] or 'unknown'})")
     from . import wording
     typer.echo(f"{wording.stage(j['stage'])} · published: {j['published_at']} · location: {j['location']}")
+    application = a.tracker.application(j["uid"])
+    if application:
+        typer.echo(wording.application(application))
     typer.echo(f"Eligibility: {wording.eligibility_evidence(j['eligibility'], j['eligibility_evidence'])}")
     from .freshness import out_of_date
     stale = out_of_date(j, a.stale(j))

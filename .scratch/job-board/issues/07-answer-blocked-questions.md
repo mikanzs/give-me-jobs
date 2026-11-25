@@ -10,7 +10,7 @@ Once the last question is answered, the Job leaves Blocked. See spec: Job board 
 
 **Blocked by:** 01 (Shared actions), 05 (Card detail)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Answering through the board equals answering through `gmj answer`, including the reuse option
 - [ ] Sensitive questions are flagged and have no suggested value

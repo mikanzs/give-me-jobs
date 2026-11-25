@@ -11,8 +11,12 @@ See spec: Job board (Card detail).
 
 **Blocked by:** 03 (Read-only Kanban)
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Detail includes the Eligibility evidence, the Fit explanation, the timeline events in order, and the posting and application links
 - [x] Files open from the board, and only files belonging to that Job inside the data folder can be served
 - [x] No internal ids or codes appear in the detail
+
+## Comments
+
+- Implemented in ticket commit 45fea13; merged into `spec/job-board` in merge commit 820698d.

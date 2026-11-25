@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 MARK = "# give-me-jobs"
 DAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
+DAY_NAMES = {"MON": "Monday", "TUE": "Tuesday", "WED": "Wednesday", "THU": "Thursday", "FRI": "Friday",
+             "SAT": "Saturday", "SUN": "Sunday"}
 WEEKDAYS = "MON,TUE,WED,THU,FRI"
 INSTALL_HINT = "run setup again (or: uv run gmj schedule install)"
 
@@ -58,6 +60,24 @@ def scheduled_apply_mode(mode: str) -> tuple[str, str | None]:
     return mode, None
 
 
+def run_days(settings) -> str:
+    """The days of the weekday Run (Preferences `schedule.days`), in week order, as Task Scheduler names them;
+    weekdays when none are set."""
+    chosen = settings.get("schedule.days") or []
+    chosen = {str(d).upper() for d in chosen} if isinstance(chosen, list) else set()
+    return ",".join(d for d in DAYS if d in chosen) or WEEKDAYS
+
+
+def days_words(days: str) -> str:
+    """Days as the Candidate reads them: "weekdays", "every day", or the days named ("Monday and Friday")."""
+    if days == WEEKDAYS:
+        return "weekdays"
+    if days == ",".join(DAYS):
+        return "every day"
+    names = [DAY_NAMES[d] for d in days.split(",")]
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+
+
 def _local_hm(hhmm: str, tz: str) -> tuple[int, int, int]:
     """Convert HH:MM in the configured zone to this machine's local time (returns hour, minute, day shift)."""
     h, m = map(int, hhmm.split(":"))
@@ -71,11 +91,11 @@ def commands(settings) -> dict:
     root, py = settings.root, sys.executable
     tz = settings.get("schedule.timezone", "America/Sao_Paulo")
     daily, weekly = settings.get("schedule.daily_time", "09:00"), settings.get("schedule.weekly_time", "08:30")
-    wday = settings.get("schedule.weekly_day", "MON")
-    when = {"daily": (WEEKDAYS, *_local_hm(daily, tz)), "weekly": (wday, *_local_hm(weekly, tz))}
+    wday, days = settings.get("schedule.weekly_day", "MON"), run_days(settings)
+    when = {"daily": (days, *_local_hm(daily, tz)), "weekly": (wday, *_local_hm(weekly, tz))}
     claude = shutil.which("claude")  # a scheduled task starts without the terminal's PATH: keep what works now
     claude_dir = str(Path(claude).parent) if claude else None
-    summary = {"daily": f"{daily}", "weekly": f"{wday} {weekly}", "timezone": tz}
+    summary = {"daily": f"{daily}", "days": days, "weekly": f"{wday} {weekly}", "timezone": tz}
     if platform.system() == "Windows":
         # small .cmd wrappers avoid schtasks quoting problems with spaces in paths. They are saved as UTF-8:
         # code page 65001 lets cmd read accented paths in them, and UTF-8 mode keeps Python's log readable
@@ -127,9 +147,9 @@ def install(settings) -> str:
         for cmd in c["install"]:
             _run(cmd, check=True)
         msg = f"Windows scheduled tasks {' and '.join(repr(task.name) for task in TASKS)} created."
-    (settings.data_dir / "schedule.json").write_text(json.dumps({k: c[k] for k in ("method", "daily", "weekly", "timezone")}), encoding="utf-8")
+    (settings.data_dir / "schedule.json").write_text(json.dumps({k: c[k] for k in ("method", "daily", "days", "weekly", "timezone")}), encoding="utf-8")
     mode, why = scheduled_apply_mode(settings.get("apply.mode", "dry_run"))
-    return (f"{msg}\nWhen: weekdays at {c['daily']}, weekly review {c['weekly']} ({c['timezone']})"
+    return (f"{msg}\nWhen: {days_words(c['days'])} at {c['daily']}, weekly review {c['weekly']} ({c['timezone']})"
             f"\nApply mode for scheduled Runs: {mode} (Preferences: apply.mode"
             + (f"; Preferences say assisted, which needs you at the screen)" if why else ")")
             + "\nThe computer must be on (not asleep) at those times; missed runs are not replayed.")
@@ -219,11 +239,13 @@ def daemon(settings, run_daily, run_weekly, poll_s: int = 30) -> None:
     tz = ZoneInfo(settings.get("schedule.timezone", "America/Sao_Paulo"))
     daily = settings.get("schedule.daily_time", "09:00")
     wday, weekly = settings.get("schedule.weekly_day", "MON"), settings.get("schedule.weekly_time", "08:30")
+    days = run_days(settings)
+    run_on = {DAYS[d] for d in days.split(",")}
     state_f = settings.data_dir / "daemon_state.json"
     state = json.loads(state_f.read_text()) if state_f.exists() else {}
-    (settings.data_dir / "schedule.json").write_text(json.dumps({"method": "gmj daemon", "daily": daily,
+    (settings.data_dir / "schedule.json").write_text(json.dumps({"method": "gmj daemon", "daily": daily, "days": days,
                                                                       "weekly": f"{wday} {weekly}", "timezone": str(tz)}))
-    print(f"gmj daemon running — weekdays {daily}, weekly {wday} {weekly} ({tz}). Ctrl+C to stop.")
+    print(f"gmj daemon running — {days_words(days)} {daily}, weekly {wday} {weekly} ({tz}). Ctrl+C to stop.")
     while True:
         now = datetime.now(tz)
         day = now.date().isoformat()
@@ -231,7 +253,7 @@ def daemon(settings, run_daily, run_weekly, poll_s: int = 30) -> None:
             state["weekly"] = day
             state_f.write_text(json.dumps(state))
             _safe(run_weekly)
-        if now.weekday() < 5 and now.strftime("%H:%M") >= daily and state.get("daily") != day:
+        if now.weekday() in run_on and now.strftime("%H:%M") >= daily and state.get("daily") != day:
             state["daily"] = day
             state_f.write_text(json.dumps(state))
             _safe(run_daily)

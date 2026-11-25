@@ -8,6 +8,6 @@ Candidate's personal answers file. See spec: Job board (Preferences).
 
 **Status:** claimed
 
-- [ ] Every Application answer field can be read and set; unknown stays unknown until the Candidate types a value
-- [ ] Sensitive fields are marked and have no default or suggestion
-- [ ] Saving writes only the personal answers file
+- [x] Every Application answer field can be read and set; unknown stays unknown until the Candidate types a value
+- [x] Sensitive fields are marked and have no default or suggestion
+- [x] Saving writes only the personal answers file

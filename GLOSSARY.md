@@ -21,6 +21,11 @@ Answers the candidate has given for recurring form questions (eligibility, compe
 An unanswered one is unknown, never guessed.
 _Avoid_: defaults, form data
 
+**Sensitive** (answer or question):
+One only the candidate decides: work authorization, visa sponsorship, nationality, relocation, contract type,
+compensation, consents and legal attestations, demographics, criminal history. The agent never answers it on its own
+and never pre-fills or suggests a value; it is marked wherever the candidate is asked.
+
 **Preferences**:
 How the candidate wants the agent to search, apply, schedule and display things.
 _Avoid_: settings (when the candidate's choices are meant), config

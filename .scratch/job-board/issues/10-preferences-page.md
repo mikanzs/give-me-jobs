@@ -15,7 +15,7 @@ Secrets show only "set" or "missing". See spec: Job board (Preferences).
 as the default AI), foundation 09 (Weekday schedule in dry run), transparent-scores 02 (Fit weights and industries
 as Preferences)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Saving writes only the local override; the shared defaults file is byte-for-byte unchanged
 - [ ] Invalid values are refused with a plain reason

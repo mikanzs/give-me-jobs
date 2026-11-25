@@ -11,7 +11,7 @@ See spec: Job board (Card detail).
 
 **Blocked by:** 03 (Read-only Kanban)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Detail includes the Eligibility evidence, the Fit explanation, the timeline events in order, and the posting and application links
 - [ ] Files open from the board, and only files belonging to that Job inside the data folder can be served

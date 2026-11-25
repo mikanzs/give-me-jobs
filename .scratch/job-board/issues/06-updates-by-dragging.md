@@ -11,7 +11,7 @@ board (Updates).
 
 **Blocked by:** 01 (Shared actions), 03 (Read-only Kanban)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Allowed moves succeed and are visible in the CLI and the reports afterwards
 - [ ] Moving into Submitted without evidence is refused; with evidence, the evidence is stored as confirmed by the Candidate

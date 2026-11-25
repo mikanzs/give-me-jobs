@@ -6,7 +6,7 @@ spec: Job board (Runs).
 
 **Blocked by:** 03 (Read-only Kanban)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The interface exposes a cheap "what changed since X" view, or a version stamp, that the page polls
 - [ ] Cards that changed column since the last poll are highlighted

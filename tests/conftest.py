@@ -251,3 +251,27 @@ def sample_jobs():
         else:
             d["published_at"] = (date.today() - timedelta(days=2)).isoformat()
     return [Job(**d) for d in data]
+
+
+@pytest.fixture(autouse=True)
+def browser_opened(monkeypatch):
+    """Every page a test asked the machine's browser to open, recorded instead: no test opens a real browser."""
+    import webbrowser
+    opened: list[str] = []
+
+    def record(url, *args, **kwargs):
+        opened.append(url)
+        return True
+
+    for name in ("open", "open_new", "open_new_tab"):
+        monkeypatch.setattr(webbrowser, name, record)
+    return opened
+
+
+@pytest.fixture()
+def board(workspace):
+    """The board for the workspace, served in-process on a free loopback port; a client driving it as the page
+    does. No browser is opened."""
+    from helpers import serving
+    with serving(workspace) as client:
+        yield client

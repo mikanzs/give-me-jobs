@@ -29,6 +29,9 @@ gmj = "give_me_jobs.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+give_me_jobs = ["board/*.html"]  # the board's page, served by `gmj ui`
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

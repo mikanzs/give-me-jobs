@@ -130,3 +130,17 @@ A Job that has ended: rejected, withdrawn by the candidate, or the posting was t
 **Apply mode**:
 How far the agent may go when applying: **dry run** (fill and capture, never submit), **assisted** (the candidate
 confirms each submit) or **auto** (submits when every guard passes).
+
+## The board
+
+**Job board**:
+The page, served on the candidate's own computer only, that shows every Job in a column before or after submitting.
+_Avoid_: dashboard, UI
+
+**Needs you**:
+The board's column of Jobs waiting on the candidate: Blocked, Manual, or with a draft Cover letter to approve, each
+saying what it needs.
+
+**In process**:
+The board's column of Applications with a Response that is neither an Offer nor a rejection: in review, assessment,
+interview, or information requested.

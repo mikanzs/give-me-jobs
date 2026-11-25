@@ -334,33 +334,32 @@ def pending():
 @app.command()
 def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Reuse for the same question on other applications")):
     """Answer a blocked question (then re-run `gmj apply <job>`)."""
+    from .actions import Refused
     a = _app()
-    row = a.tracker.conn.execute("SELECT * FROM pending_questions WHERE id=?", (qid,)).fetchone()
-    if not row:
-        typer.echo("question not found")
+    try:
+        a.actions.answer(qid, text, remember=remember)
+    except Refused as e:
+        typer.echo(str(e))
         raise typer.Exit(1)
-    a.tracker.answer_question(qid, text)
-    if remember:
-        data = json.loads(a.approved_path.read_text(encoding="utf-8")) if a.approved_path.exists() else {}
-        data[row["question"]] = text
-        a.approved_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    if not a.tracker.open_questions(row["job_uid"]):
-        a.tracker.update_job(row["job_uid"], stage="qualified")
     typer.echo("saved")
 
 
 @app.command()
-def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Interview|Assessment|Rejected|Offer|Withdrawn"),
-           note: str = "", submitted: bool = typer.Option(False, help="Mark a pending/manual application as confirmed submitted")):
+def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Assessment|Interview|Info Requested|Offer|Rejected|Withdrawn"),
+           note: str = "", submitted: bool = typer.Option(False, help="Mark a pending/manual application as confirmed "
+                                                                      "submitted (--note says what confirms it)")):
     """Record a status change you learned about (calls, portal updates, manual applications)."""
-    from .textutil import today
+    from .actions import Refused
     a = _app()
     j = _job(a, uid)
-    if submitted:
-        a.tracker.record_application(j["uid"], submission_status="Submitted", application_date=today(), confirmation_evidence=f"confirmed by you: {note}",
-                                     application_url=j["apply_url"], current_status=new_status, cv_version=Path(j["cv_version"]).name if j["cv_version"] else "master")
-        a.tracker.update_job(j["uid"], stage="applied")
-    a.tracker.set_status(j["uid"], new_status, note)
+    try:
+        if submitted:
+            a.actions.confirm_submission(j["uid"], note, new_status)
+        else:
+            a.actions.record_status(j["uid"], new_status, note)
+    except Refused as e:
+        typer.echo(f"{e} (give it with --note)" if submitted and not note.strip() else str(e))
+        raise typer.Exit(1)
     typer.echo("updated")
 
 

@@ -76,16 +76,25 @@ ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
 
 
+LOCK_WAIT_SECONDS = 10.0
+"""How long a write waits for another writer to finish (SQLite retries the lock in short steps until then)."""
+
+
 def _run(row: sqlite3.Row) -> dict:
     """A Run record as callers read it: its counts decoded."""
     return {**dict(row), "counts": json.loads(row["counts"] or "{}")}
 
 
 class Tracker:
+    """Two writers may share the tracker at once (a scheduled Run and the board). Write-ahead logging lets reads and a
+    write go on together; a write meeting another one retries for a few seconds instead of failing; and every write
+    commits at once, so no lock is held while the agent does slow work (the AI, the browser)."""
+
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(path))
+        self.conn = sqlite3.connect(str(path), timeout=LOCK_WAIT_SECONDS)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")  # kept in the file: every later connection uses it too
         self.conn.executescript(SCHEMA)
         self._add_missing_columns()
 
@@ -174,6 +183,10 @@ class Tracker:
         n = self.conn.execute("SELECT COUNT(*) FROM applications WHERE app_id LIKE ?", (prefix + "%",)).fetchone()[0]
         return f"{prefix}{n + 1:03d}"
 
+    def application(self, job_uid: str) -> sqlite3.Row | None:
+        """The Job's Application, if it has one (a Job has at most one)."""
+        return self.conn.execute("SELECT * FROM applications WHERE job_uid=?", (job_uid,)).fetchone()
+
     def record_application(self, job_uid: str, **fields) -> str:
         row = self.conn.execute("SELECT app_id FROM applications WHERE job_uid=?", (job_uid,)).fetchone()
         fields["updated_at"] = now_iso()
@@ -206,6 +219,11 @@ class Tracker:
     # ---------- events / questions / emails ----------
     def event(self, job_uid: str, kind: str, detail: str = "") -> None:
         self.conn.execute("INSERT INTO events (job_uid, at, kind, detail) VALUES (?,?,?,?)", (job_uid, now_iso(), kind, detail))
+        self.conn.commit()  # never left open while the Run goes on: it would hold up every other writer
+
+    def timeline(self, job_uid: str) -> list[sqlite3.Row]:
+        """Everything that happened to the Job, oldest first: each event's time, kind and detail."""
+        return self.conn.execute("SELECT at, kind, detail FROM events WHERE job_uid=? ORDER BY id", (job_uid,)).fetchall()
 
     def add_question(self, job_uid: str, question: str, field_type: str, options: list | None, reason: str) -> None:
         self.conn.execute(
@@ -214,8 +232,14 @@ class Tracker:
         self.conn.commit()
 
     def open_questions(self, job_uid: str | None = None) -> list[sqlite3.Row]:
-        q = "SELECT * FROM pending_questions WHERE answer IS NULL"
-        return self.conn.execute(q + (" AND job_uid=?" if job_uid else ""), (job_uid,) if job_uid else ()).fetchall()
+        """The unanswered Pending questions (of one Job, or of every Job). A Closed Job's questions wait on nobody."""
+        q = ("SELECT q.* FROM pending_questions q JOIN jobs j ON j.uid=q.job_uid "
+             "WHERE q.answer IS NULL AND j.stage != 'closed'")
+        return self.conn.execute(q + (" AND q.job_uid=?" if job_uid else "") + " ORDER BY q.id",
+                                 (job_uid,) if job_uid else ()).fetchall()
+
+    def question(self, qid: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM pending_questions WHERE id=?", (qid,)).fetchone()
 
     def answer_question(self, qid: int, answer: str) -> None:
         self.conn.execute("UPDATE pending_questions SET answer=?, answered_at=? WHERE id=?", (answer, now_iso(), qid))

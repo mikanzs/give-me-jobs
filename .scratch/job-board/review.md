@@ -138,3 +138,30 @@ ADR-0001 and CLAUDE.md hard rules: no violation. No personal files are in the di
 - **Standards:** 4 hard findings plus about 10 smells. The worst is copied test helpers and restated setting defaults.
 - **Spec:** 3 missing, 3 not asked for, 7 wrong, plus 3 follow-ups. The worst is that `GET /api/setup` lets any website
   spend the Candidate's Claude Code usage, followed by the two answer stores.
+
+## Resolution
+
+All **Fix** items applied on `ticket/job-board-review` (e62418f spec fixes, bd43cd5 standards fixes) and merged as
+14607b3. Suite: 718 passed (671 before), run twice by the implementer and once by the orchestrator.
+
+Decisions the implementer made where the review left a detail open:
+- **c1 required answers:** country, state, city, time zone, current company and current title. Everything else is
+  optional, and sensitive answers are never required.
+- **c4:** on first load, the AI and browser items say "Not checked" and count as not done. So a set-up Candidate sees
+  the checklist once per board launch until they press Check again. An AI option that can't work at all (not
+  installed, no key, no address) is still caught without calling it.
+- **c3:** a letter on a Job that already has an Application shows a new state, "Sent with the application".
+- **c6:** when the timeline can't tell how long a card has been in Needs you, the card shows no time.
+- **Wording:** one Application status wording everywhere, e.g. "No Response yet" and "Closed: Rejected".
+- **Startup errors:** they are logged to `data/logs/board.log`. Under `pythonw`, a message box says "The Job board
+  couldn't start: <why>…".
+- **New modules:** `processes.py` (`NO_WINDOW`) and `records.py` (the stored-text formats, each writer next to its
+  parser).
+
+Fixed beyond the review:
+- `gmj show` printed bullet ids in the Fit explanation too.
+- `gmj pending` used the _Avoid_ word "defaults".
+- `reports.py` restated the 65 threshold.
+- The move "card gone" message now matches the board's wording.
+
+Not verified: no console window flashes on a real desktop (c7). Only the console-Python install path has a test.

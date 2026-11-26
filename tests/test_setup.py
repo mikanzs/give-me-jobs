@@ -62,7 +62,7 @@ def run_setup(script: str, folder: Path, replies: dict | None = None,
     else:
         command = [_posix_shell(), str(folder / script)]
         path.insert(1, str(Path(command[0]).parent))  # the shell's own tools (dirname), after the fakes
-    env = {k: v for k, v in os.environ.items() if k != "GMJ_SKIP_SCHEDULE"}
+    env = {k: v for k, v in os.environ.items() if k not in ("GMJ_SKIP_SCHEDULE", "GMJ_SKIP_SHORTCUT")}
     env = offline({**env, **env_vars, "PATH": os.pathsep.join(path)})
     done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
     calls = [" ".join(json.loads(line)) for line in log.read_text(encoding="utf-8").splitlines()]
@@ -101,6 +101,37 @@ def test_setup_leaves_the_schedule_alone_when_told_to_skip_it(script, tmp_path):
     assert not any("schedule" in call for call in calls)
     assert INIT in calls
     assert "GMJ_SKIP_SCHEDULE" in done.stdout
+
+
+SHORTCUT = "uv run --no-sync python -m give_me_jobs.board.shortcut ."  # the desktop shortcut to the Job board
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell setup")
+def test_setup_on_windows_puts_the_board_shortcut_on_the_desktop_before_gmj_init(tmp_path):
+    done, calls = run_setup("setup.ps1", tmp_path)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert calls.index("uv run --no-sync gmj schedule install") < calls.index(SHORTCUT) < calls.index(INIT)
+    assert calls.count(SHORTCUT) == 1
+
+
+@pytest.mark.skipif(not _posix_shell(), reason="no POSIX shell")
+def test_setup_on_macos_and_linux_makes_no_desktop_shortcut(tmp_path):
+    done, calls = run_setup("setup.sh", tmp_path)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not any("shortcut" in call for call in calls)  # `gmj ui` opens the board there
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell setup")
+def test_setup_leaves_the_shortcut_alone_when_told_to_skip_it(tmp_path):
+    """A second checkout or a git worktree keeps the shortcut opening the folder the Candidate uses."""
+    done, calls = run_setup("setup.ps1", tmp_path, GMJ_SKIP_SHORTCUT="1")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not any("shortcut" in call for call in calls)
+    assert INIT in calls
+    assert "GMJ_SKIP_SHORTCUT" in done.stdout
 
 
 NO_IDENTITY = {"git config --local user.name": {"exit": 1}, "git config --local user.email": {"exit": 1}}

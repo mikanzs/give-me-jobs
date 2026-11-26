@@ -1,11 +1,14 @@
-"""Helpers shared by the test modules: sample job files, fake job boards, fake executables, and `gmj` driven
-in-process or run as a real program."""
+"""Helpers shared by the test modules: sample job files, fake job boards, fake executables (Claude Code among them),
+`gmj` driven in-process or run as a real program, tracked Jobs, and the board driven the way its page drives it."""
+import functools
 import json
 import os
 import platform
 import socket
 import subprocess
 import sys
+import threading
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -28,6 +31,65 @@ def fake_executable(folder: Path, name: str, script: Path, *args, shell: str | N
         command = " ".join(f'"{Path(w).as_posix()}"' for w in words)
         (folder / name).write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8", newline="\n")
         (folder / name).chmod(0o755)
+
+
+# ------------------------------------------------- a fake Claude Code, first on PATH
+FAKE_CLAUDE = r'''
+import json, os, sys, time
+from pathlib import Path
+
+LOG, REPLIES = Path(sys.argv[1]), Path(sys.argv[2])
+args = sys.argv[3:]
+system = None
+if "--system-prompt-file" in args:
+    system = Path(args[args.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
+elif "--system-prompt" in args:
+    system = args[args.index("--system-prompt") + 1]
+call = {"args": args, "stdin": sys.stdin.buffer.read().decode("utf-8"), "system": system,
+        "cwd": os.getcwd(), "cwd_entries": os.listdir("."), "api_key_seen": "ANTHROPIC_API_KEY" in os.environ}
+calls = LOG.read_text(encoding="utf-8").splitlines() if LOG.exists() else []
+with LOG.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps(call) + "\n")
+canned = json.loads(REPLIES.read_text(encoding="utf-8"))
+replies = canned["replies"]
+reply = replies[min(len(calls) - canned["after"], len(replies) - 1)]
+time.sleep(reply.get("sleep", 0))
+sys.stdout.write(reply.get("stdout", ""))
+sys.stderr.write(reply.get("stderr", ""))
+sys.exit(reply.get("exit", 0))
+'''
+
+
+def result(text: str) -> dict:
+    """What `claude -p --output-format json` prints when the call succeeds."""
+    return {"stdout": json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text,
+                                  "session_id": "fake", "num_turns": 1})}
+
+
+USAGE_LIMIT = {"stdout": json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                                     "result": "Claude AI usage limit reached|1764000000"}), "exit": 1}
+NOT_SIGNED_IN = {"stdout": json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                                       "result": "Invalid API key · Please run /login"}), "exit": 1}
+
+class FakeClaude:
+    """A fake `claude` executable first on PATH. `calls` lists what each invocation received."""
+
+    def __init__(self, folder: Path, monkeypatch):
+        folder.mkdir()
+        self.log, self.replies_file = folder / "calls.jsonl", folder / "replies.json"
+        script = folder / "fake_claude.py"
+        script.write_text(FAKE_CLAUDE, encoding="utf-8")
+        fake_executable(folder, "claude", script, self.log, self.replies_file)
+        monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+        self.reply(result("OK"))
+
+    def reply(self, *replies: dict) -> None:
+        """Canned replies for the next calls, one per call in order; the last one repeats."""
+        self.replies_file.write_text(json.dumps({"after": len(self.calls), "replies": list(replies)}), encoding="utf-8")
+
+    @property
+    def calls(self) -> list[dict]:
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
 
 
 def _dead_loopback_port() -> int:
@@ -117,10 +179,29 @@ def gmj_in_process(*args: str):
     return CliRunner().invoke(app, list(args))
 
 
-# ------------------------------------------------- scoring tests: tracked Jobs, the fake AI and its payloads
+@functools.cache
+def chromium_ok() -> bool:
+    """Whether Playwright's Chromium starts on this machine (asked once per test session)."""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pw.chromium.launch().close()
+        return True
+    except Exception:
+        return False
+
+
+# ------------------------------------------------- tracked Jobs, the fake AI and its payloads
 def job_of(app, company: str):
     """The tracked Job of this company (its tracker row)."""
     return next(r for r in app.tracker.jobs(where="company=?", params=(company,)))
+
+
+def tracked(app, sample_jobs, company: str = "Acme AI") -> str:
+    """This company's sample Job found and evaluated; its uid."""
+    app.ingest([j for j in sample_jobs if j.company == company])
+    app.evaluate()
+    return job_of(app, company)["uid"]
 
 
 class FakeAI:
@@ -245,6 +326,15 @@ def answering(workspace: Path, section: str = "work_eligibility", **answers):
     return reloaded(workspace)
 
 
+def remembered(workspace: Path) -> dict[str, str]:
+    """The answers to specific questions among the Application answers, as the Preferences page shows them."""
+    from give_me_jobs import preferences
+    from give_me_jobs.config import read_settings
+    [field] = [f for section in preferences.view(read_settings(workspace))["sections"] for f in section["fields"]
+               if f["key"] == "approved_answers"]
+    return {row["question"]: row["answer"] for row in field["value"]}
+
+
 def cv_at(workspace: Path, name: str):
     """The agent, with its master CV at profile/<name>."""
     (workspace / "config" / "settings.local.yaml").write_text(f"paths:\n  master_cv: profile/{name}\n",
@@ -289,3 +379,82 @@ def posted(app, description: str, **job) -> dict:
     app.ingest([j])
     app.evaluate([j.uid])
     return ats_of(app.tracker.job(j.uid))
+
+
+# ------------------------------------------------- the board, driven the way its page drives it
+class BoardClient:
+    """Talks to a board served in-process on the loopback address, the way its page does: from the page's own
+    origin, with the page's token on every state-changing call."""
+
+    def __init__(self, server):
+        self.server = server
+        self.http = httpx.Client(base_url=server.url, trust_env=False, timeout=10)
+
+    def get(self, path: str, **kw) -> httpx.Response:
+        return self.http.get(path, **kw)
+
+    def token(self) -> str:
+        """The per-launch token, as the page reads it: embedded in the served page."""
+        import re
+        return re.search(r'<meta name="board-token" content="([^"]+)">', self.get("/").text).group(1)
+
+    def own(self) -> dict[str, str]:
+        """The headers of a change the page sends: its own origin, and its token."""
+        return {"Origin": self.server.url.rstrip("/"), "X-Board-Token": self.token()}
+
+    def change(self, path: str, body: dict) -> httpx.Response:
+        """A change, sent as the page sends it."""
+        return self.http.post(path, json=body, headers=self.own())
+
+    def board(self) -> dict:
+        response = self.get("/api/board")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def columns(self) -> dict[str, list[dict]]:
+        """Each column's cards, by the column's name as the Candidate reads it."""
+        return {c["name"]: c["cards"] for c in self.board()["columns"]}
+
+    def card(self, company: str) -> tuple[str, dict]:
+        """The column a company's Job is in, and its card; "hidden" when it sits behind the toggle."""
+        board = self.board()
+        places = [(c["name"], card) for c in board["columns"] for card in c["cards"]]
+        places += [("hidden", card) for card in board["hidden"]["cards"]]
+        found = [(column, card) for column, card in places if card["company"] == company]
+        assert len(found) == 1, f"{company}: {found}"
+        return found[0]
+
+    def later(self, **delta) -> None:
+        """The board reads the time as this much later than now (timedelta arguments)."""
+        from datetime import datetime, timedelta
+        self.server.clock = lambda: datetime.now() + timedelta(**delta)
+
+    def close(self) -> None:
+        self.http.close()
+
+
+def texts(node, skip: tuple[str, ...] = ("key",)) -> list[str]:
+    """Every text a response holds, as the Candidate could read it: its values, but those under the `skip` keys
+    (the page's opaque handles)."""
+    if isinstance(node, dict):
+        return [t for k, v in node.items() if k not in skip for t in texts(v, skip)]
+    if isinstance(node, list):
+        return [t for v in node for t in texts(v, skip)]
+    return [str(node)]
+
+
+@contextmanager
+def serving(workspace: Path, ports: tuple[int, ...] = (0,)):
+    """The workspace's board, served in-process on the loopback address (any free port by default) until the block
+    ends; a client driving it as its page does. No browser is opened."""
+    from give_me_jobs.board import server
+    from give_me_jobs.config import load_settings
+    served = server.start(load_settings(workspace), ports=list(ports))
+    threading.Thread(target=served.serve_forever, daemon=True).start()
+    client = BoardClient(served)
+    try:
+        yield client
+    finally:
+        client.close()
+        served.shutdown()
+        served.server_close()

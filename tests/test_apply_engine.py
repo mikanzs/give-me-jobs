@@ -1,4 +1,5 @@
 """Runs the real Playwright engine against a local Greenhouse-style form (skipped if Chromium isn't installed)."""
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -6,20 +7,12 @@ import pytest
 from give_me_jobs.apply import engine
 from give_me_jobs.apply.fields import Context
 
+from helpers import chromium_ok
+
 FORM = (Path(__file__).parent / "fixtures" / "form.html").resolve().as_uri()
 
 
-def _chromium_ok():
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        return True
-    except Exception:
-        return False
-
-
-pytestmark = pytest.mark.skipif(not _chromium_ok(), reason="playwright chromium not installed")
+pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
 
 
 def _ctx(app, tmp_path, **answers):
@@ -80,9 +73,9 @@ def test_full_pipeline_block_answer_submit(app, sample_jobs):
     assert r1["status"] == "blocked"
     qs = app.tracker.open_questions(uid)
     assert {q["reason"].split(" —")[0] for q in qs} >= {"visa sponsorship"}
-    for q in qs:  # the Candidate answers in the CLI: gmj answer <id> "..."
-        app.tracker.answer_question(q["id"], "No" if "sponsorship" in q["question"].lower() else "Yes")
-    app.tracker.update_job(uid, stage="qualified")
+    for q in qs:  # the Candidate answers in the CLI (gmj answer <id> "...") or on the board
+        app.actions.answer(q["id"], "No" if "sponsorship" in q["question"].lower() else "Yes")
+    assert app.tracker.job(uid)["stage"] == "qualified"  # the last answer unblocked it
 
     r2 = app.apply(uid, mode="auto")
     assert r2["status"] == "submitted", r2
@@ -90,6 +83,22 @@ def test_full_pipeline_block_answer_submit(app, sample_jobs):
     assert rec["submission_status"] == "Submitted" and rec["employer_app_id"] == "GH-48213"
     assert rec["cv_version"].endswith(".docx") and rec["follow_up_date"]
     assert app.apply(uid, mode="auto")["status"] == "skipped"   # never twice
+
+
+def test_an_answer_you_reuse_fills_the_same_question_on_another_application(app, sample_jobs):
+    first = sample_jobs[0]
+    second = replace(first, external_id="acme-robotics-1", company="Acme Robotics")  # the same form, another employer
+    first.apply_url = second.apply_url = FORM
+    app.ingest([first, second])
+    app.evaluate()
+    assert app.apply(first.uid, mode="auto")["status"] == "blocked"
+    for q in app.tracker.open_questions(first.uid):  # gmj answer <id> "..." --remember
+        app.actions.answer(q["id"], "No" if "sponsorship" in q["question"].lower() else "Yes", remember=True)
+
+    r = app.apply(second.uid, mode="auto")
+
+    assert r["status"] == "submitted", r
+    assert not app.tracker.open_questions(second.uid)
 
 
 def test_account_portals_go_to_manual_queue(app, sample_jobs):

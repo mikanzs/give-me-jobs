@@ -13,9 +13,14 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .config import WEEK
+from .processes import NO_WINDOW
+
 MARK = "# give-me-jobs"
-DAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
-WEEKDAYS = "MON,TUE,WED,THU,FRI"
+DAYS = {day: i for i, day in enumerate(WEEK)}
+DAY_NAMES = {"MON": "Monday", "TUE": "Tuesday", "WED": "Wednesday", "THU": "Thursday", "FRI": "Friday",
+             "SAT": "Saturday", "SUN": "Sunday"}
+WEEKDAYS = ",".join(WEEK[:5])
 INSTALL_HINT = "run setup again (or: uv run gmj schedule install)"
 
 
@@ -58,6 +63,22 @@ def scheduled_apply_mode(mode: str) -> tuple[str, str | None]:
     return mode, None
 
 
+def run_days(settings) -> str:
+    """The days of the weekday Run (Preferences `schedule.days`), in week order, as Task Scheduler names them;
+    weekdays when none are set."""
+    return ",".join(settings.schedule.days)
+
+
+def days_words(days: str) -> str:
+    """Days as the Candidate reads them: "weekdays", "every day", or the days named ("Monday and Friday")."""
+    if days == WEEKDAYS:
+        return "weekdays"
+    if days == ",".join(DAYS):
+        return "every day"
+    names = [DAY_NAMES[d] for d in days.split(",")]
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+
+
 def _local_hm(hhmm: str, tz: str) -> tuple[int, int, int]:
     """Convert HH:MM in the configured zone to this machine's local time (returns hour, minute, day shift)."""
     h, m = map(int, hhmm.split(":"))
@@ -67,15 +88,22 @@ def _local_hm(hhmm: str, tz: str) -> tuple[int, int, int]:
     return local.hour, local.minute, (local.date() - target.date()).days
 
 
+def console_python() -> str:
+    """The Python the scheduled tasks run: the console one, as setup installs them, even from the board started
+    without a console (windowless pythonw.exe), so a Run's output goes to its log."""
+    exe = Path(sys.executable)
+    console = exe.with_name("python.exe")
+    return str(console) if exe.name.lower() == "pythonw.exe" and console.exists() else sys.executable
+
+
 def commands(settings) -> dict:
-    root, py = settings.root, sys.executable
-    tz = settings.get("schedule.timezone", "America/Sao_Paulo")
-    daily, weekly = settings.get("schedule.daily_time", "09:00"), settings.get("schedule.weekly_time", "08:30")
-    wday = settings.get("schedule.weekly_day", "MON")
-    when = {"daily": (WEEKDAYS, *_local_hm(daily, tz)), "weekly": (wday, *_local_hm(weekly, tz))}
+    root, py, when = settings.root, console_python(), settings.schedule
+    tz, daily, weekly, wday = when.timezone, when.daily_time, when.weekly_time, when.weekly_day
+    days = run_days(settings)
+    when = {"daily": (days, *_local_hm(daily, tz)), "weekly": (wday, *_local_hm(weekly, tz))}
     claude = shutil.which("claude")  # a scheduled task starts without the terminal's PATH: keep what works now
     claude_dir = str(Path(claude).parent) if claude else None
-    summary = {"daily": f"{daily}", "weekly": f"{wday} {weekly}", "timezone": tz}
+    summary = {"daily": f"{daily}", "days": days, "weekly": f"{wday} {weekly}", "timezone": tz}
     if platform.system() == "Windows":
         # small .cmd wrappers avoid schtasks quoting problems with spaces in paths. They are saved as UTF-8:
         # code page 65001 lets cmd read accented paths in them, and UTF-8 mode keeps Python's log readable
@@ -107,7 +135,7 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"{cmd[0]} not found on PATH")
-    return subprocess.run([exe, *cmd[1:]], **kw)
+    return subprocess.run([exe, *cmd[1:]], **NO_WINDOW, **kw)
 
 
 def install(settings) -> str:
@@ -127,19 +155,20 @@ def install(settings) -> str:
         for cmd in c["install"]:
             _run(cmd, check=True)
         msg = f"Windows scheduled tasks {' and '.join(repr(task.name) for task in TASKS)} created."
-    (settings.data_dir / "schedule.json").write_text(json.dumps({k: c[k] for k in ("method", "daily", "weekly", "timezone")}), encoding="utf-8")
+    (settings.data_dir / "schedule.json").write_text(json.dumps({k: c[k] for k in ("method", "daily", "days", "weekly", "timezone")}), encoding="utf-8")
     mode, why = scheduled_apply_mode(settings.get("apply.mode", "dry_run"))
-    return (f"{msg}\nWhen: weekdays at {c['daily']}, weekly review {c['weekly']} ({c['timezone']})"
+    return (f"{msg}\nWhen: {days_words(c['days'])} at {c['daily']}, weekly review {c['weekly']} ({c['timezone']})"
             f"\nApply mode for scheduled Runs: {mode} (Preferences: apply.mode"
             + (f"; Preferences say assisted, which needs you at the screen)" if why else ")")
             + "\nThe computer must be on (not asleep) at those times; missed runs are not replayed.")
 
 
-def status(settings) -> str:
-    """The doctor's schedule line: is it installed, for this folder, and when is the next Run? Only reads."""
+def check(settings) -> tuple[bool, str]:
+    """The doctor's schedule check: is it installed, both its tasks, for this folder (the verdict), and when is the
+    next Run (its line)? Only reads."""
     if platform.system() == "Windows":
         if not shutil.which("schtasks"):
-            return "Task Scheduler not available (schtasks not found) → use `gmj daemon` instead"
+            return False, "Task Scheduler not available (schtasks not found) → use `gmj daemon` instead"
         method, found = "Task Scheduler", {}
         for task in TASKS:
             row = _task(task.name)
@@ -150,7 +179,7 @@ def status(settings) -> str:
                                     "runs": runs.group(0) if runs else row}
     else:
         if not shutil.which("crontab"):
-            return "crontab not found → use `gmj daemon` instead (or Docker)"
+            return False, "crontab not found → use `gmj daemon` instead (or Docker)"
         method, found = "cron", {}
         for kind, line in _cron_entries().items():
             if line:
@@ -158,15 +187,16 @@ def status(settings) -> str:
                 found[kind] = {"next": _cron_next(line), "here": f"cd '{settings.root}'" in line,
                                "runs": runs.group(1) if runs else line}
     if not found:
-        return f"not installed → {INSTALL_HINT}"
+        return False, f"not installed → {INSTALL_HINT}"
     elsewhere = [f["runs"] for f in found.values() if not f["here"]]
     if elsewhere:
-        return (f"installed for another folder ({elsewhere[0]}) → run `uv run gmj schedule install` here to "
-                "point it at this one")
+        return False, (f"installed for another folder ({elsewhere[0]}) → run `uv run gmj schedule install` here "
+                       "to point it at this one")
     missing = [task.label for task in TASKS if task.kind not in found]
     if missing:
-        return f"incomplete (no {' and no '.join(missing)}) → {INSTALL_HINT}"
-    return f"installed ({method}): next Run {found['daily']['next']}, next weekly review {found['weekly']['next']}"
+        return False, f"incomplete (no {' and no '.join(missing)}) → {INSTALL_HINT}"
+    return True, (f"installed ({method}): next Run {found['daily']['next']}, "
+                  f"next weekly review {found['weekly']['next']}")
 
 
 def _csv_fields(row: str) -> list[str]:
@@ -216,14 +246,15 @@ def uninstall(settings) -> str:
 
 def daemon(settings, run_daily, run_weekly, poll_s: int = 30) -> None:
     """Foreground loop for Docker/servers. Catches up a missed daily run if started late the same day."""
-    tz = ZoneInfo(settings.get("schedule.timezone", "America/Sao_Paulo"))
-    daily = settings.get("schedule.daily_time", "09:00")
-    wday, weekly = settings.get("schedule.weekly_day", "MON"), settings.get("schedule.weekly_time", "08:30")
+    when = settings.schedule
+    tz, daily, wday, weekly = ZoneInfo(when.timezone), when.daily_time, when.weekly_day, when.weekly_time
+    days = run_days(settings)
+    run_on = {DAYS[d] for d in days.split(",")}
     state_f = settings.data_dir / "daemon_state.json"
     state = json.loads(state_f.read_text()) if state_f.exists() else {}
-    (settings.data_dir / "schedule.json").write_text(json.dumps({"method": "gmj daemon", "daily": daily,
+    (settings.data_dir / "schedule.json").write_text(json.dumps({"method": "gmj daemon", "daily": daily, "days": days,
                                                                       "weekly": f"{wday} {weekly}", "timezone": str(tz)}))
-    print(f"gmj daemon running — weekdays {daily}, weekly {wday} {weekly} ({tz}). Ctrl+C to stop.")
+    print(f"gmj daemon running — {days_words(days)} {daily}, weekly {wday} {weekly} ({tz}). Ctrl+C to stop.")
     while True:
         now = datetime.now(tz)
         day = now.date().isoformat()
@@ -231,7 +262,7 @@ def daemon(settings, run_daily, run_weekly, poll_s: int = 30) -> None:
             state["weekly"] = day
             state_f.write_text(json.dumps(state))
             _safe(run_weekly)
-        if now.weekday() < 5 and now.strftime("%H:%M") >= daily and state.get("daily") != day:
+        if now.weekday() in run_on and now.strftime("%H:%M") >= daily and state.get("daily") != day:
             state["daily"] = day
             state_f.write_text(json.dumps(state))
             _safe(run_daily)

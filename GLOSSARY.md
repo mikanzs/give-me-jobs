@@ -21,6 +21,11 @@ Answers the candidate has given for recurring form questions (eligibility, compe
 An unanswered one is unknown, never guessed.
 _Avoid_: defaults, form data
 
+**Sensitive** (answer or question):
+One only the candidate decides: work authorization, visa sponsorship, nationality, relocation, contract type,
+compensation, consents and legal attestations, demographics, criminal history. The agent never answers it on its own
+and never pre-fills or suggests a value; it is marked wherever the candidate is asked.
+
 **Preferences**:
 How the candidate wants the agent to search, apply, schedule and display things.
 _Avoid_: settings (when the candidate's choices are meant), config
@@ -123,10 +128,31 @@ _Avoid_: feedback
 An employment offer received for an Application.
 
 **Closed**:
-A Job that has ended: rejected, withdrawn by the candidate, or the posting was taken down.
+A Job that has ended: rejected, withdrawn by the candidate, dismissed by the candidate as **not interested**
+(never applied to), or the posting was taken down.
 
 ## Operating modes
 
 **Apply mode**:
 How far the agent may go when applying: **dry run** (fill and capture, never submit), **assisted** (the candidate
 confirms each submit) or **auto** (submits when every guard passes).
+
+## The board
+
+**Job board**:
+The page, served on the candidate's own computer only, that shows every Job in a column before or after submitting.
+_Avoid_: dashboard, UI
+
+**Needs you**:
+The board's column of Jobs waiting on the candidate: Blocked, Manual, or with a draft Cover letter to approve, each
+saying what it needs.
+
+**In process**:
+The board's column of Applications with a Response that is neither an Offer nor a rejection: in review, assessment,
+interview, or information requested.
+
+**Finish setup checklist**:
+The board's list of what the candidate still has to set up: their Fact bank, Application answers, an AI option, the
+browser the agent applies with, the schedule and, optionally, the email monitor, each with how to fix it. It uses the
+same checks as `gmj doctor` and goes away once every required item is done.
+_Avoid_: onboarding (that is making the Fact bank), wizard

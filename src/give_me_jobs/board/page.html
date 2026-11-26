@@ -1,0 +1,1651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="board-token" content="{{token}}">
+<link rel="icon" href="data:,">
+<title>Job board</title>
+<style nonce="{{nonce}}">
+  :root {
+    --bg: #f4f5f7; --panel: #e9ebef; --card: #ffffff; --text: #1d2330; --muted: #5b6475; --line: #d5d9e0;
+    --accent: #2f5bd3; --good: #1f7a4d; --warn: #9a5b00; --warn-bg: #fff3dc; --bad: #a3322b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181e; --panel: #1d2129; --card: #262b35; --text: #e7eaf0; --muted: #a2aab8; --line: #353b47;
+      --accent: #8fb0ff; --good: #6fd19c; --warn: #f0b860; --warn-bg: #3a2f1c; --bad: #f08b84;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between;
+    padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card);
+  }
+  h1 { margin: 0; font-size: 20px; }
+  #run { color: var(--muted); }
+  #run.in-progress { color: var(--accent); font-weight: 600; }
+  main { padding: 12px 16px 32px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
+  .lane {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px;
+    overflow-x: auto; padding-bottom: 6px;
+  }
+  .column { background: var(--panel); border-radius: 8px; padding: 8px; min-height: 80px; }
+  .column h3 { margin: 2px 4px 8px; font-size: 15px; display: flex; justify-content: space-between; }
+  .count { color: var(--muted); font-weight: normal; }
+  .empty { color: var(--muted); font-style: italic; margin: 4px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;
+  }
+  .company { font-weight: 600; }
+  .title { margin-bottom: 4px; }
+  .scores { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
+  .score { font-weight: 600; }
+  .estimate { color: var(--muted); }
+  .reason { background: var(--warn-bg); color: var(--warn); border-radius: 4px; padding: 2px 6px; margin: 4px 0; }
+  .line { color: var(--muted); font-size: 13px; }
+  .due { color: var(--bad); font-weight: 600; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  li { font-size: 13px; }
+  li.strength::marker { content: "+  "; color: var(--good); }
+  li.lacking::marker { content: "\2212  "; color: var(--bad); }
+  button {
+    font: inherit; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 10px; cursor: pointer;
+  }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #hidden-cards {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px;
+    align-items: start;
+  }
+  #problem { color: var(--bad); }
+  .lane .card[draggable="true"] { cursor: grab; }
+  .column.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  #notice { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; }
+  dialog {
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
+    width: min(460px, calc(100vw - 32px)); padding: 16px;
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #ask-title { font-weight: 600; margin: 0 0 6px; }
+  #ask-question { margin: 0 0 10px; }
+  #ask-text {
+    width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; margin-top: 4px;
+  }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  [hidden] { display: none !important; }
+  /* card detail (job-board 05) */
+  .card { cursor: pointer; }
+  .card:hover { border-color: var(--accent); }
+  .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #detail {
+    width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--text);
+  }
+  #detail::backdrop { background: rgba(0, 0, 0, .45); }
+  #detail .head {
+    position: sticky; top: 0; display: flex; justify-content: space-between; align-items: start; gap: 12px;
+    padding: 14px 16px; background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  #detail .head .company { font-size: 17px; }
+  #detail .body { padding: 4px 16px 18px; }
+  #detail h4 { margin: 18px 0 6px; font-size: 15px; }
+  #detail h5 { margin: 10px 0 4px; font-size: 13px; }
+  .quote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--line); color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 4px 0 8px; font-size: 13px; }
+  .pair .who { color: var(--muted); font-size: 12px; }
+  .component { border-top: 1px solid var(--line); padding: 6px 0; }
+  .component .row { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+  .timeline { list-style: none; padding: 0; }
+  .timeline li { display: grid; grid-template-columns: 170px 1fr; gap: 8px; padding: 3px 0; }
+  .timeline .when { color: var(--muted); }
+  .files li, .links li { margin: 3px 0; }
+  a { color: var(--accent); }
+  @media (max-width: 600px) {
+    .pair, .timeline li { grid-template-columns: 1fr; }
+  }
+</style>
+<style nonce="{{nonce}}">
+  /* job-board 10: the Preferences page and the page switcher */
+  #views { display: flex; gap: 6px; }
+  #views button[aria-pressed="true"] { background: var(--accent); color: var(--card); border-color: var(--accent); }
+  #preferences-page { padding: 12px 16px 32px; max-width: 880px; }
+  .pref-section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0;
+  }
+  .pref-section h3 { margin: 0 0 8px; font-size: 16px; }
+  .pref-field { display: block; margin: 10px 0; font-weight: 600; }
+  .pref-field input[type="text"], .pref-field input[type="number"], .pref-field select, .pref-field textarea {
+    display: block; margin-top: 4px; font: inherit; font-weight: normal; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; max-width: 520px;
+  }
+  .pref-field input[type="number"] { max-width: 120px; }
+  fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 10px 0; padding: 6px 10px; }
+  legend { font-weight: 600; padding: 0 4px; }
+  fieldset label { display: inline-flex; gap: 4px; align-items: center; margin: 3px 14px 3px 0; font-weight: normal; }
+  fieldset label input[type="number"] { width: 70px; font: inherit; }
+  .points { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+  .help { color: var(--muted); font-size: 13px; font-weight: normal; margin: 2px 0; }
+  .field-problem, .problem { color: var(--bad); font-weight: 600; }
+  .companies { width: 100%; border-collapse: collapse; }
+  .companies td { padding: 3px 4px 3px 0; }
+  .companies input, .companies select { width: 100%; font: inherit; }
+  .status { margin: 8px 0 0; }
+  .status.good { color: var(--good); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+</style>
+<style nonce="{{nonce}}">
+  /* job-board 12: the Finish setup checklist */
+  #setup {
+    background: var(--card); border: 1px solid var(--warn); border-radius: 8px; padding: 4px 14px 12px; margin: 6px 0;
+    max-width: 880px;
+  }
+  .setup-items { list-style: none; padding: 0; margin: 6px 0 10px; }
+  .setup-item { border-top: 1px solid var(--line); padding: 8px 0; font-size: 14px; }
+  .setup-item .setup-mark {
+    display: inline-block; min-width: 64px; margin-right: 6px; border-radius: 4px; padding: 1px 6px; font-size: 12px;
+    font-weight: 600; text-align: center;
+  }
+  .setup-item.done .setup-mark { color: var(--good); border: 1px solid var(--good); }
+  .setup-item.todo .setup-mark { color: var(--warn); background: var(--warn-bg); }
+  .setup-item.optional .setup-mark, .setup-item.unchecked .setup-mark {
+    color: var(--muted); border: 1px solid var(--line);
+  }
+  .setup-item.done .setup-says { color: var(--muted); }
+  .setup-item .setup-how { margin: 4px 0; }
+  .setup-item details { margin: 4px 0; font-size: 13px; }
+  .setup-item summary { cursor: pointer; color: var(--accent); }
+</style>
+<style nonce="{{nonce}}">
+  /* job-board 07: Pending questions, answered on the card */
+  .question { border-top: 1px solid var(--line); padding: 8px 0; }
+  .question label.asked { display: block; font-weight: 600; }
+  .question textarea, .question select {
+    display: block; width: 100%; max-width: 560px; margin-top: 6px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+  }
+  .question .reuse { display: flex; gap: 6px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .sensitive {
+    display: inline-block; background: var(--warn-bg); color: var(--warn); border-radius: 4px; padding: 2px 6px;
+    margin: 4px 0; font-size: 13px; font-weight: 600;
+  }
+  /* job-board 11: the Application answers on the Preferences page */
+  .answer-group { margin: 16px 0 4px; font-size: 14px; color: var(--muted); }
+  .pref-item.sensitive-answer { border-left: 3px solid var(--warn); padding-left: 8px; }
+  .answer-row .sensitive { align-self: center; margin: 0; }  /* the Sensitive badge of job-board 07 */
+  .answer-rows { display: grid; gap: 6px; margin: 4px 0 8px; }
+  .answer-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+  .answer-row input, .answer-row select, .answer-row textarea {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 4px 6px; flex: 1 1 200px; min-width: 0;
+  }
+  .answer-row textarea { flex-basis: 280px; }
+</style>
+<!-- cover-letter -->
+<style nonce="{{nonce}}">
+  /* Cover letter approval (job-board 08) */
+  .letter {
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 2px 12px; margin: 6px 0;
+    max-height: 360px; overflow-y: auto;
+  }
+  .letter p { margin: 8px 0; }
+  .letter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .letter-guidance { display: grid; gap: 6px; margin: 6px 0; }
+  .letter-guidance textarea {
+    width: 100%; min-height: 64px; font: inherit; color: var(--text); background: var(--card);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
+  }
+  #cover-letter button:disabled, #cover-letter textarea:disabled { opacity: .6; cursor: default; }
+</style>
+<!-- /cover-letter -->
+<!-- live-refresh -->
+<style nonce="{{nonce}}">
+  #run.failed { color: var(--bad); }
+  .card.moved { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .moved-note { color: var(--accent); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+</style>
+<!-- /live-refresh -->
+<!-- latest-search -->
+<style nonce="{{nonce}}">
+  #latest-page { padding: 12px 16px 32px; }
+  .latest-pick { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0 12px; }
+  .latest-pick select {
+    font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 8px; max-width: 100%;
+  }
+  .latest-table-box { overflow-x: auto; }
+  .latest-table { width: 100%; border-collapse: collapse; background: var(--card); }
+  .latest-table th, .latest-table td {
+    text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line);
+  }
+  .latest-table th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .latest-table tbody tr { cursor: pointer; }
+  .latest-table tbody tr:hover { background: var(--panel); }
+  .latest-table tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .latest-table .score { white-space: nowrap; }
+  #latest-filtered { margin-top: 18px; }
+  #latest-filtered summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+</style>
+<!-- /latest-search -->
+</head>
+<body>
+<header>
+  <h1>Job board</h1>
+  <nav id="views" aria-label="Pages">
+    <button type="button" data-view="board" aria-pressed="true">Board</button>
+    <button type="button" data-view="latest" aria-pressed="false">Latest search</button>  <!-- job-board 09 -->
+    <button type="button" data-view="preferences" aria-pressed="false">Preferences</button>
+  </nav>
+  <div id="run" aria-live="polite">Loading…</div>
+</header>
+<main>
+  <p id="problem" hidden></p>
+  <p id="notice" role="alert" hidden></p>
+  <section aria-labelledby="before-title">
+    <h2 id="before-title">Before submitting</h2>
+    <div class="lane" id="before"></div>
+  </section>
+  <section aria-labelledby="after-title">
+    <h2 id="after-title">After submitting</h2>
+    <div class="lane" id="after"></div>
+  </section>
+  <section>
+    <h2>Not on the board</h2>
+    <button id="toggle" type="button" aria-expanded="false" aria-controls="hidden-cards"></button>
+    <div id="hidden-cards" hidden></div>
+  </section>
+</main>
+<!-- latest-search -->
+<section id="latest-page" aria-labelledby="latest-title" hidden>
+  <h2 id="latest-title">Latest search</h2>
+  <p class="line">Every Job first found in a Run, ranked by Fit score. Open a row to see its card.</p>
+  <div class="latest-pick">
+    <label for="latest-run">Run</label>
+    <select id="latest-run"></select>
+  </div>
+  <p id="latest-problem" class="problem" hidden></p>
+  <div id="latest-jobs"></div>
+  <details id="latest-filtered" hidden>
+    <summary></summary>
+    <div id="latest-filtered-jobs"></div>
+  </details>
+</section>
+<!-- /latest-search -->
+<dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-question">
+  <p id="ask-title"></p>
+  <p id="ask-question"></p>
+  <div id="ask-typed" hidden>
+    <label for="ask-text">What confirms it</label>
+    <input id="ask-text" type="text" autocomplete="off">
+  </div>
+  <div class="choices" id="ask-choices"></div>
+  <div class="choices">
+    <button id="ask-send" type="button">Move</button>
+    <button id="ask-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="head">
+    <div id="detail-title"></div>
+    <button id="detail-close" type="button">Close</button>
+  </div>
+  <div class="body" id="detail-body"></div>
+</dialog>
+<section id="preferences-page" aria-labelledby="preferences-title" hidden>
+  <h2 id="preferences-title">Preferences</h2>
+  <p class="line">Your choices are saved on this computer only, in your own Preferences. The shared defaults never
+    change.</p>
+  <p id="preferences-problem" class="problem" hidden></p>
+  <div id="preferences-sections"></div>
+  <section class="pref-section" id="board-view" aria-labelledby="board-view-title">
+    <h3 id="board-view-title">Board view</h3>
+    <p class="line" id="board-view-memory"></p>
+    <fieldset id="board-view-columns"><legend>Columns</legend></fieldset>
+    <label class="pref-field">Sort cards by
+      <select id="board-view-sort">
+        <option value="board">As the board orders them</option>
+        <option value="fit">Fit score, highest first</option>
+        <option value="company">Company, A to Z</option>
+      </select>
+    </label>
+  </section>
+  <section class="pref-section" id="secrets" aria-labelledby="secrets-title">
+    <h3 id="secrets-title">Secrets</h3>
+    <p class="line">The board never shows or changes a secret: only whether it is set. Put them in the .env file.</p>
+    <ul id="secrets-list"></ul>
+  </section>
+</section>
+<script nonce="{{nonce}}">
+"use strict";
+const TOKEN = document.querySelector('meta[name="board-token"]').content;
+
+/* Every call the page makes to the board. Changes carry the page's token; reads need none. */
+async function api(path, options = {}) {
+  const method = (options.method || "GET").toUpperCase();
+  const headers = Object.assign({"Accept": "application/json"}, options.headers || {});
+  if (method !== "GET" && method !== "HEAD") {
+    headers["X-Board-Token"] = TOKEN;
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(path, {method, headers, body: options.body, credentials: "same-origin",
+                                      cache: "no-store"});
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error || response.statusText), {data});
+  return data;
+}
+
+/* The page's views: one shows at a time, switched from the #views buttons. A part of the page that must act when a
+   view shows (load its data, redraw) registers with onView; nothing else wires the buttons. */
+const VIEWS = {board: document.querySelector("main"), latest: document.getElementById("latest-page"),
+               preferences: document.getElementById("preferences-page")};
+const viewShown = [];
+
+function onView(callback) {
+  viewShown.push(callback);
+}
+
+function showView(which) {
+  for (const [name, node] of Object.entries(VIEWS)) node.hidden = name !== which;
+  for (const button of document.querySelectorAll("#views button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === which));
+  }
+  for (const callback of viewShown) callback(which);
+}
+
+for (const button of document.querySelectorAll("#views button")) {
+  button.addEventListener("click", () => showView(button.dataset.view));
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+function list(items, className) {
+  const ul = el("ul");
+  for (const item of items || []) ul.append(el("li", className, item));
+  return ul;
+}
+
+function renderCard(card) {
+  const node = el("article", "card");
+  node.dataset.key = card.key;
+  node.tabIndex = 0;  // opens its detail with Enter, like a click
+  node.append(el("div", "company", card.company), el("div", "title", card.title));
+  const scores = el("div", "scores");
+  if (card.fit) scores.append(el("span", "score", `Fit score ${card.fit.score} · ${card.fit.word}`));
+  if (card.ats) {
+    const ats = el("span", "score", `ATS match ${card.ats.percent}% `);
+    ats.append(el("span", "estimate", card.ats.label));
+    scores.append(ats);
+  }
+  if (scores.childElementCount) node.append(scores);
+  if (card.ats && card.ats.native) node.append(el("div", "line", card.ats.native));  /* job-board 13 */
+  if (card.ats && card.ats.tailoring) node.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
+  if (card.reason) node.append(el("div", "reason", card.reason));
+  if (card.response) node.append(el("div", "line", `Response: ${card.response}`));
+  if (card.sent) node.append(el("div", "line", card.sent));
+  if (card.follow_up) node.append(el("div", card.follow_up.due ? "line due" : "line", card.follow_up.text));
+  if (card.strengths && card.strengths.length) node.append(list(card.strengths, "strength"));
+  if (card.lacking && card.lacking.length) node.append(list(card.lacking, "lacking"));
+  if (card.in_column) node.append(el("div", "line", card.in_column));
+  return node;
+}
+
+function renderColumn(column) {
+  const node = el("section", "column");
+  node.dataset.column = column.key;
+  node.setAttribute("aria-label", column.name);
+  const title = el("h3", null, column.name);
+  title.append(el("span", "count", String(column.cards.length)));
+  node.append(title);
+  if (!column.cards.length) node.append(el("p", "empty", "Nothing here"));
+  for (const card of column.cards) node.append(Object.assign(renderCard(card), {draggable: true}));
+  return node;
+}
+
+function renderHeader(header) {
+  const run = document.getElementById("run");
+  if (!header.run) {
+    run.textContent = "No Run yet";
+    run.className = "";
+    return;
+  }
+  const {when, ended, mode, status} = header.run;  /* "Last Run finished today at 10:45", "... failed ..." */
+  const said = status === "In progress" ? `Run in progress · started ${when}`
+                                        : `Last Run ${status.toLowerCase()} ${ended || when}`;
+  run.textContent = `${said} · Apply mode: ${mode}`;
+  run.className = {"In progress": "in-progress", "Failed": "failed"}[status] || "";
+}
+
+let showHidden = false;
+
+function renderHidden(hidden) {
+  const toggle = document.getElementById("toggle");
+  const box = document.getElementById("hidden-cards");
+  toggle.textContent = `${showHidden ? "Hide" : "Show"} ${hidden.name.toLowerCase()} (${hidden.cards.length})`;
+  toggle.setAttribute("aria-expanded", String(showHidden));
+  box.hidden = !showHidden;
+  box.replaceChildren(...hidden.cards.map(renderCard));
+}
+
+let latest = null;
+
+function render(data) {
+  latest = data;
+  renderHeader(data.header);
+  const columns = window.boardView ? window.boardView.apply(data.columns) : data.columns;  // job-board 10
+  document.getElementById("before").replaceChildren(
+    ...columns.filter(c => c.side === "before").map(renderColumn));
+  document.getElementById("after").replaceChildren(
+    ...columns.filter(c => c.side === "after").map(renderColumn));
+  renderHidden(data.hidden);
+}
+
+async function load() {
+  const problem = document.getElementById("problem");
+  try {
+    render(await api("/api/board"));
+    problem.hidden = true;
+  } catch (error) {
+    problem.textContent = `The board couldn't load: ${error.message}`;
+    problem.hidden = false;
+  }
+}
+
+/* ------------------------------------------------ card detail (job-board 05): what opening a card shows */
+function part(title) {
+  const node = el("section");
+  node.append(el("h4", null, title));
+  return node;
+}
+
+function pairs(evidence) {  /* the posting's words next to the Fact bank bullet proving them */
+  const box = el("div");
+  for (const pair of evidence || []) {
+    const row = el("div", "pair");
+    const said = el("div");
+    said.append(el("div", "who", "The posting says"), el("div", null, pair.posting));
+    const proof = el("div");
+    proof.append(el("div", "who", "Your Fact bank"), el("div", null, pair.fact_bank));
+    row.append(said, proof);
+    box.append(row);
+  }
+  return box;
+}
+
+function renderEligibility(eligibility) {
+  const node = part("Eligibility");
+  node.append(el("div", "score", eligibility.verdict));
+  if (eligibility.evidence.length) {
+    node.append(el("h5", null, "In the posting's own words"));
+    for (const words of eligibility.evidence) node.append(el("blockquote", "quote", words));
+  }
+  return node;
+}
+
+function renderFit(fit) {
+  const node = part("Fit score breakdown");
+  node.append(el("div", "score", `Fit score ${fit.score} · ${fit.word}`), el("div", "line", fit.method));
+  if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
+  if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
+  node.append(el("h5", null, "Every part of the score"));
+  for (const c of fit.components) {
+    const box = el("div", "component");
+    const row = el("div", "row");
+    row.append(el("span", null, c.label), el("span", null, `${c.points} of ${c.weight} points`));
+    box.append(row);
+    if (c.found.length) box.append(list(c.found, "strength"));
+    if (c.lacking.length) box.append(list(c.lacking, "lacking"));
+    box.append(pairs(c.evidence));
+    node.append(box);
+  }
+  for (const gap of fit.gaps) node.append(el("h5", null, gap.kind), el("div", "line", gap.terms.join(", ")));
+  if (fit.caveats.length) node.append(el("h5", null, "What this score can't know"), list(fit.caveats));
+  return node;
+}
+
+function opener(label, href) {  /* a link opening in its own tab, telling the other site nothing about the board */
+  const a = el("a", null, label);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
+function renderFiles(files) {
+  const node = part("Files");
+  if (!files.length) node.append(el("p", "empty", "No files yet"));
+  const ul = el("ul", "files");
+  for (const file of files) {
+    const li = el("li");
+    li.append(file.open ? opener(file.label, file.open) : el("span", null, file.label));
+    if (file.when) li.append(el("span", "line", ` · ${file.when}`));
+    if (file.note) li.append(el("div", "line", file.note));
+    ul.append(li);
+  }
+  node.append(ul);
+  return node;
+}
+
+function renderTimeline(timeline) {
+  const node = part("Timeline");
+  const ol = el("ol", "timeline");
+  for (const event of timeline) {
+    const li = el("li");
+    li.append(el("span", "when", event.when), el("span", null, event.what));
+    ol.append(li);
+  }
+  node.append(ol);
+  return node;
+}
+
+function renderLinks(links) {
+  const node = part("Links");
+  if (!links.length) node.append(el("p", "empty", "No web address was recorded"));
+  const ul = el("ul", "links");
+  for (const link of links) {
+    const li = el("li");
+    li.append(opener(link.label, link.url));
+    ul.append(li);
+  }
+  node.append(ul);
+  return node;
+}
+
+function renderDetail(detail) {
+  const title = document.getElementById("detail-title");
+  title.replaceChildren(el("div", "company", detail.company), el("div", "title", detail.title));
+  const parts = [renderEligibility(detail.eligibility)];
+  if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
+  parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
+  if (detail.ats) parts.push(renderAts(detail.ats));  /* job-board 13: nothing until a match has been calculated */
+  parts.push(renderFiles(detail.files), renderTimeline(detail.timeline), renderLinks(detail.links));
+  document.getElementById("detail-body").replaceChildren(...parts);
+}
+
+/* ------------------------------------------------ Pending questions (job-board 07): answered on the card */
+function renderQuestions(detail) {
+  const node = part("Pending questions");
+  node.append(el("p", "line", "The agent never guesses these. Once every question is answered, the Job goes back " +
+                              "to Qualified and the next Run picks it up."));
+  for (const question of detail.questions) node.append(renderQuestion(detail.key, question));
+  return node;
+}
+
+function renderQuestion(card, q) {
+  const box = el("div", "question");
+  const label = el("label", "asked", q.question);
+  label.htmlFor = `question-${q.key}`;
+  box.append(label);
+  if (q.sensitive) box.append(el("div", "sensitive", "Sensitive: only you decide this answer, and it's never " +
+                                                     "filled in for you"));
+  box.append(el("div", "help", q.why));
+  if (!q.sensitive && q.suggested) box.append(el("div", "help", "Filled in with the answer you chose to reuse: " +
+                                                                "check it, then save"));
+  let input;
+  if (q.options.length) {
+    input = el("select");
+    input.append(el("option", null, "Choose an answer"));
+    input.firstChild.value = "";
+    for (const option of q.options) {
+      const choice = el("option", null, option);
+      choice.value = option;
+      choice.selected = !q.sensitive && q.suggested === option;
+      input.append(choice);
+    }
+  } else {
+    input = el("textarea");
+    input.rows = 2;
+    input.value = q.sensitive ? "" : (q.suggested || "");
+  }
+  input.id = label.htmlFor;
+  input.autocomplete = "off";
+  const reuse = el("input");
+  reuse.type = "checkbox";
+  const reuseLabel = el("label", "reuse");
+  reuseLabel.append(reuse, el("span", null, "Reuse this answer when another application asks the same question"));
+  const save = el("button", null, "Save answer");
+  save.type = "button";
+  const status = el("p", "status");
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      const result = await api("/api/questions/answer", {method: "POST", body: JSON.stringify(
+        {card, question: q.key, answer: input.value, reuse: reuse.checked})});
+      renderDetail(result.detail);
+      document.getElementById("detail-body").prepend(el("p", "status good", result.unblocked
+        ? "Every Pending question is answered: the Job is back in Qualified, and the next Run picks it up."
+        : "Answer saved."));
+      load();
+    } catch (error) {
+      status.textContent = error.message;
+      status.className = "status problem";
+      save.disabled = false;
+    }
+  });
+  box.append(input, reuseLabel, save, status);
+  return box;
+}
+
+async function openDetail(key) {
+  const dialog = document.getElementById("detail");
+  document.getElementById("detail-title").replaceChildren();
+  document.getElementById("detail-body").replaceChildren(el("p", "empty", "Loading…"));
+  if (!dialog.open) dialog.showModal();
+  try {
+    renderDetail(await api(`/api/cards/${encodeURIComponent(key)}`));
+  } catch (error) {
+    document.getElementById("detail-body").replaceChildren(el("p", "reason", error.message));
+  }
+}
+
+document.querySelector("main").addEventListener("click", event => {
+  const card = event.target.closest(".card");
+  if (card && card.dataset.key) openDetail(card.dataset.key);
+});
+document.querySelector("main").addEventListener("keydown", event => {
+  const card = event.target.closest(".card");
+  if (card && card.dataset.key && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    openDetail(card.dataset.key);
+  }
+});
+document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
+
+document.getElementById("toggle").addEventListener("click", () => {
+  showHidden = !showHidden;
+  if (latest) renderHidden(latest.hidden);
+});
+/* Updates by dragging: a card dropped on another column asks the board to record the move. When the move needs one
+   more thing (what confirms a submission, which Response it is, how it ended), the board says what, and the page
+   asks; a move the board refuses is explained, and nothing changes. */
+let dragged = null;  // the card being dragged: its key and the column it came from
+
+function dropColumn(event) {
+  const column = event.target.closest && event.target.closest(".lane .column");
+  return dragged && column && column.dataset.column !== dragged.from ? column : null;
+}
+
+function clearTargets() {
+  for (const column of document.querySelectorAll(".drop-target")) column.classList.remove("drop-target");
+}
+
+document.addEventListener("dragstart", event => {
+  const card = event.target.closest && event.target.closest(".lane .card");
+  if (!card) return;
+  dragged = {key: card.dataset.key, from: card.closest(".column").dataset.column};
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", card.querySelector(".company").textContent);
+});
+document.addEventListener("dragend", () => { dragged = null; clearTargets(); });
+document.addEventListener("dragover", event => {
+  const column = dropColumn(event);
+  if (!column) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  clearTargets();
+  column.classList.add("drop-target");
+});
+document.addEventListener("drop", event => {
+  const column = dropColumn(event);
+  if (!column) return;
+  event.preventDefault();
+  const card = latest.columns.flatMap(c => c.cards).find(c => c.key === dragged.key);
+  const to = latest.columns.find(c => c.key === column.dataset.column);
+  dragged = null;
+  clearTargets();
+  if (!card || !to) return load();  // the board changed under the drag: show it as it is now
+  move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
+});
+
+const ask = document.getElementById("ask");
+let asking = null;  // the move waiting on the Candidate's answer, and its title
+
+async function move(change, title) {
+  const notice = document.getElementById("notice");
+  notice.hidden = true;  // only once the card is dropped: hiding it mid-drag would shift the columns under it
+  try {
+    await api("/api/move", {method: "POST", body: JSON.stringify(change)});
+    asking = null;
+    if (ask.open) ask.close();
+    await load();
+  } catch (error) {
+    const said = error.data || {};
+    if (said.needs) return askFor(change, title, said);
+    asking = null;
+    if (ask.open) ask.close();
+    notice.textContent = `Not moved: ${error.message}`;
+    notice.hidden = false;
+  }
+}
+
+function askFor(change, title, said) {
+  asking = {change, title, field: said.needs};
+  document.getElementById("ask-title").textContent = title;
+  document.getElementById("ask-question").textContent = said.error;
+  const typed = !said.choices;
+  document.getElementById("ask-typed").hidden = !typed;
+  document.getElementById("ask-send").hidden = !typed;
+  document.getElementById("ask-choices").replaceChildren(...(said.choices || []).map(choice => {
+    const button = el("button", null, choice.label);
+    button.type = "button";
+    button.addEventListener("click", () => move(Object.assign({}, change, {[said.needs]: choice.key}), title));
+    return button;
+  }));
+  if (!ask.open) ask.showModal();
+  if (typed) document.getElementById("ask-text").focus();
+}
+
+function sendTyped() {
+  if (!asking) return;
+  const text = document.getElementById("ask-text").value;
+  move(Object.assign({}, asking.change, {[asking.field]: text}), asking.title);
+}
+
+document.getElementById("ask-send").addEventListener("click", sendTyped);
+document.getElementById("ask-text").addEventListener("keydown", event => {
+  if (event.key === "Enter") { event.preventDefault(); sendTyped(); }
+});
+document.getElementById("ask-cancel").addEventListener("click", () => ask.close());
+ask.addEventListener("close", () => { asking = null; document.getElementById("ask-text").value = ""; });
+load();
+</script>
+<script nonce="{{nonce}}">
+"use strict";
+/* job-board 10: the board view (hidden columns, sort order), remembered in this browser, and the Preferences page. */
+
+/* The board view lives in the browser's storage when it can. When the browser can't store anything (site data
+   blocked, a private window), the view still works, for this visit only. */
+window.boardView = (() => {
+  const KEY = "give-me-jobs.board-view";
+  const SORTS = {
+    board: null,
+    fit: (a, b) => (b.fit ? b.fit.score : -1) - (a.fit ? a.fit.score : -1),
+    company: (a, b) => a.company.localeCompare(b.company, undefined, {sensitivity: "base"}),
+  };
+  let view = null;
+  let remembered = true;
+
+  function read() {
+    if (view) return view;
+    view = {hidden: [], sort: "board"};
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(KEY) || "{}") || {};
+      if (Array.isArray(saved.hidden)) view.hidden = saved.hidden.filter(key => typeof key === "string");
+      if (Object.prototype.hasOwnProperty.call(SORTS, saved.sort)) view.sort = saved.sort;
+    } catch (error) {
+      remembered = false;
+    }
+    return view;
+  }
+
+  function write(next) {
+    view = next;
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify(next));
+      remembered = true;
+    } catch (error) {
+      remembered = false;
+    }
+  }
+
+  function apply(columns) {
+    const current = read();
+    const order = SORTS[current.sort];
+    return columns.filter(column => !current.hidden.includes(column.key))
+      .map(column => order ? Object.assign({}, column, {cards: [...column.cards].sort(order)}) : column);
+  }
+
+  return {read, write, apply, remembered: () => (read(), remembered)};
+})();
+
+(() => {
+  onView(which => {
+    if (which === "preferences") {
+      renderBoardView();
+      loadPreferences();
+    } else if (which === "board" && latest) {
+      render(latest);  /* with the board view as the Preferences left it */
+    }
+  });
+
+  /* ---------------------------------------------------------------- the board view */
+  function memoryLine() {
+    document.getElementById("board-view-memory").textContent = window.boardView.remembered()
+      ? "Remembered in this browser."
+      : "This browser can't remember the board view, so it applies only until you close the board.";
+  }
+
+  function changeView(change) {
+    const now = window.boardView.read();
+    window.boardView.write(Object.assign({hidden: [...now.hidden], sort: now.sort}, change(now)));
+    memoryLine();
+  }
+
+  function renderBoardView() {
+    const view = window.boardView.read();
+    const set = document.getElementById("board-view-columns");
+    const boxes = (latest ? latest.columns : []).map(column => {
+      const label = el("label");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = !view.hidden.includes(column.key);
+      box.addEventListener("change", () => changeView(now => ({
+        hidden: now.hidden.filter(key => key !== column.key).concat(box.checked ? [] : [column.key])})));
+      label.append(box, ` Show ${column.name}`);
+      return label;
+    });
+    set.replaceChildren(set.querySelector("legend"), ...boxes);
+    document.getElementById("board-view-sort").value = view.sort;
+    memoryLine();
+  }
+
+  document.getElementById("board-view-sort").addEventListener("change", event => {
+    changeView(() => ({sort: event.target.value}));
+  });
+
+  /* ---------------------------------------------------------------- the Preferences */
+  function labelled(field, control) {
+    const label = el("label", "pref-field", field.label);
+    label.append(control);
+    return label;
+  }
+
+  function grouped(field) {
+    const set = el("fieldset");
+    set.append(el("legend", null, field.label));
+    return set;
+  }
+
+  function input(type, value, name) {
+    const node = el("input");
+    node.type = type;
+    node.value = value === null || value === undefined ? "" : String(value);
+    if (name) node.setAttribute("aria-label", name);
+    return node;
+  }
+
+  function checkbox(parent, text, checked) {
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = Boolean(checked);
+    label.append(box, ` ${text}`);
+    parent.append(label);
+    return box;
+  }
+
+  function chooser(options, value, name) {
+    const select = el("select");
+    for (const option of options) {
+      const node = el("option", null, option.label);
+      node.value = option.key;
+      select.append(node);
+    }
+    select.value = value;
+    if (name) select.setAttribute("aria-label", name);
+    return select;
+  }
+
+  const whole = node => node.value.trim() === "" ? "" : Number(node.value);
+
+  /* One editor per kind of field: what it shows, and how it reads the value back. */
+  const EDITORS = {
+    lines(field) {
+      const box = el("textarea");
+      box.rows = Math.min(8, Math.max(3, field.value.length + 1));
+      box.value = field.value.join("\n");
+      return {node: labelled(field, box), read: () => box.value.split("\n").map(s => s.trim()).filter(Boolean)};
+    },
+    number(field) {
+      const node = input("number", field.value);
+      node.min = field.min;
+      node.max = field.max;
+      node.step = 1;
+      return {node: labelled(field, node), read: () => whole(node)};
+    },
+    choice(field) {
+      const select = chooser(field.options, field.value);
+      return {node: labelled(field, select), read: () => select.value};
+    },
+    toggle(field) {
+      const label = el("label", "pref-field");
+      const box = checkbox(label, field.label, field.value);
+      return {node: label, read: () => box.checked};
+    },
+    text(field) {
+      const node = input("text", field.value);
+      return {node: labelled(field, node), read: () => node.value.trim()};
+    },
+    days(field) {
+      const set = grouped(field);
+      const boxes = field.options.map(option => [option.key, checkbox(set, option.label, field.value.includes(option.key))]);
+      return {node: set, read: () => boxes.filter(([, box]) => box.checked).map(([key]) => key)};
+    },
+    switches(field) {
+      const set = grouped(field);
+      const boxes = field.options.map(option => [option.key, checkbox(set, option.label, field.value[option.key])]);
+      return {node: set, read: () => Object.fromEntries(boxes.map(([key, box]) => [key, box.checked]))};
+    },
+    points(field) {
+      const set = grouped(field);
+      const grid = el("div", "points");
+      const total = el("p", "help");
+      const inputs = field.options.map(option => {
+        const node = input("number", field.value[option.key], option.label);
+        node.min = 0;
+        node.max = 100;
+        node.step = 1;
+        grid.append(el("span", null, option.label), node);
+        return [option.key, node];
+      });
+      const sum = () => {
+        total.textContent = `Together: ${inputs.reduce((n, [, node]) => n + (Number(node.value) || 0), 0)} of 100`;
+      };
+      grid.addEventListener("input", sum);
+      sum();
+      set.append(grid, total);
+      return {node: set, read: () => Object.fromEntries(inputs.map(([key, node]) => [key, whole(node)]))};
+    },
+    companies(field) {
+      const set = grouped(field);
+      const table = el("table", "companies");
+      const head = el("tr");
+      for (const title of ["Company", "Hiring system", "Board name", ""]) head.append(el("th", null, title));
+      const rows = el("tbody");
+      const add = company => {
+        const row = el("tr");
+        const name = input("text", company.name, "Company");
+        const ats = chooser(field.options, company.ats, "Hiring system");
+        const token = input("text", company.token, "Board name");
+        const remove = el("button", null, "Remove");
+        remove.type = "button";
+        remove.addEventListener("click", () => row.remove());
+        for (const node of [name, ats, token, remove]) {
+          const cell = el("td");
+          cell.append(node);
+          row.append(cell);
+        }
+        row.readCompany = () => ({name: name.value, ats: ats.value, token: token.value});
+        rows.append(row);
+      };
+      field.value.forEach(add);
+      const more = el("button", null, "Add a company");
+      more.type = "button";
+      more.addEventListener("click", () => add({name: "", ats: field.options[0].key, token: ""}));
+      const thead = el("thead");
+      thead.append(head);
+      table.append(thead, rows);
+      set.append(table, more);
+      return {node: set, read: () => [...rows.children].map(row => row.readCompany())};
+    },
+  };
+  EDITORS.time = EDITORS.zone = EDITORS.address = EDITORS.text;
+
+  /* job-board 11: the Application answers. An empty answer is unknown (null). Nothing is ever filled in or
+     suggested for the Candidate: no placeholders, no defaults, and a sensitive answer is marked. */
+  const typed = node => node.value.trim() === "" ? null : node.value.trim();
+
+  function yesNo(value, name, words) {
+    const options = [{key: "", label: "Not answered yet"}, {key: "yes", label: words[0]}, {key: "no", label: words[1]}];
+    const written = typeof value === "string";  // written by hand in other words: kept as it is unless changed
+    if (written) options.push({key: "written", label: `As you wrote it: ${value}`});
+    const select = chooser(options, value === true ? "yes" : value === false ? "no" : written ? "written" : "", name);
+    return {select, read: () => ({"": null, yes: true, no: false, written: value})[select.value]};
+  }
+
+  function rows(field, columns, blank, more) {
+    const set = grouped(field);
+    const body = el("div", "answer-rows");
+    const add = item => {
+      const row = el("div", "answer-row");
+      const parts = columns(item, row);
+      const remove = el("button", null, "Remove");
+      remove.type = "button";
+      remove.addEventListener("click", () => row.remove());
+      row.append(...parts.nodes, remove);
+      row.readItem = parts.read;
+      body.append(row);
+    };
+    field.value.forEach(add);
+    const button = el("button", null, more);
+    button.type = "button";
+    button.addEventListener("click", () => add(blank()));
+    set.append(body, button);
+    return {node: set, read: () => [...body.children].map(row => row.readItem())};
+  }
+
+  Object.assign(EDITORS, {
+    answer(field) {
+      const node = input("text", field.value);
+      return {node: labelled(field, node), read: () => typed(node)};
+    },
+    yes_no(field) {
+      const {select, read} = yesNo(field.value, null, ["Yes", "No"]);
+      return {node: labelled(field, select), read};
+    },
+    years(field) {
+      const node = input("text", field.value);
+      node.inputMode = "numeric";
+      return {node: labelled(field, node), read: () => {
+        const value = typed(node);
+        return value !== null && /^\d+$/.test(value) ? Number(value) : value;
+      }};
+    },
+    licences(field) {
+      return rows(field, licence => {
+        const name = input("text", licence.name, "Licence or certification");
+        const holds = yesNo(licence.holds, "Do you hold it?", ["I hold it", "I don't hold it"]);
+        return {nodes: [name, holds.select], read: () => ({name: name.value, holds: holds.read()})};
+      }, () => ({name: "", holds: null}), "Add a licence or certification");
+    },
+    approved(field) {
+      const marked = field.sensitive_questions || [];
+      return rows(field, item => {
+        const question = input("text", item.question, "Question");
+        const answer = el("textarea");
+        answer.rows = 2;
+        answer.value = item.answer === null || item.answer === undefined ? "" : item.answer;
+        answer.setAttribute("aria-label", "Answer");
+        const nodes = [question, answer];
+        if (marked.includes(item.question)) nodes.push(el("span", "sensitive", "Sensitive"));
+        return {nodes, read: () => ({question: question.value, answer: answer.value})};
+      }, () => ({question: "", answer: ""}), "Add an answer to a question");
+    },
+  });
+  const SENSITIVE_NOTE = "Sensitive: only you decide this. The agent never answers it for you; left empty, a form " +
+    "that asks it waits for you.";
+
+  /* What changed in a field since it was shown: groups send only the members that changed. */
+  function changeOf(field, editor) {
+    const now = editor.read();
+    if (field.kind === "switches" || field.kind === "points") {
+      const changed = Object.entries(now).filter(([key, value]) => value !== field.value[key]);
+      return changed.length ? Object.fromEntries(changed) : undefined;
+    }
+    return JSON.stringify(now) === JSON.stringify(field.value) ? undefined : now;
+  }
+
+  function say(status, text, kind) {
+    status.textContent = text;
+    status.className = `status ${kind || ""}`;
+  }
+
+  async function send(body) {  /* a refusal comes back as what to show, like a save */
+    try {
+      return {ok: true, data: await api("/api/preferences", {method: "POST", body: JSON.stringify(body)})};
+    } catch (error) {
+      return {ok: false, data: error.data || {error: `The board couldn't be reached: ${error.message}`}};
+    }
+  }
+
+  async function save(section, editors, status, actions, confirmAuto) {
+    const changes = {};
+    for (const {field, editor} of editors) {
+      const changed = changeOf(field, editor);
+      if (changed !== undefined) changes[field.key] = changed;
+    }
+    for (const {problem} of editors) problem.hidden = true;
+    for (const button of actions.querySelectorAll(".confirm")) button.remove();
+    if (!Object.keys(changes).length) {
+      say(status, "Nothing changed.");
+      return;
+    }
+    say(status, "Saving…");
+    const {ok, data} = await send({changes: {[section.key]: changes}, confirm_auto: confirmAuto === true});
+    if (ok) {
+      const fresh = renderSection(data.preferences.sections.find(s => s.key === section.key));
+      document.getElementById(`preferences-${section.key}`).replaceWith(fresh);
+      const notes = data.notes || [];
+      say(fresh.querySelector(".status"), notes.length && notes[0].startsWith("Saved")
+        ? notes.join(" ") : ["Saved.", ...notes].join(" "), "good");
+      load();  // the board uses the new Preferences at once
+      return;
+    }
+    say(status, data.error || "The board couldn't save this.", "problem");
+    if (data.confirm === "auto") {
+      const yes = el("button", "confirm", "Yes, switch to auto mode");
+      yes.type = "button";
+      yes.addEventListener("click", () => save(section, editors, status, actions, true));
+      actions.append(yes);
+      return;
+    }
+    for (const problem of data.problems || []) {
+      const item = editors.find(e => e.field.key === problem.key);
+      if (item) {
+        item.problem.textContent = problem.reason;
+        item.problem.hidden = false;
+      }
+    }
+  }
+
+  function renderSection(section) {
+    const box = el("section", "pref-section");
+    box.id = `preferences-${section.key}`;
+    box.append(el("h3", null, section.name));
+    if (section.note) box.append(el("p", "line", section.note));
+    const editors = [];
+    let group = null;
+    for (const field of section.fields) {
+      if (!EDITORS[field.kind]) continue;
+      if (field.group && field.group !== group) box.append(el("h4", "answer-group", group = field.group));
+      const editor = EDITORS[field.kind](field);
+      const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
+      item.append(editor.node);
+      if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
+      if (field.required) item.append(el("p", "help", "Most forms ask this: setup isn't finished while it's empty."));
+      if (field.help) item.append(el("p", "help", field.help));
+      const problem = el("p", "field-problem");
+      problem.hidden = true;
+      item.append(problem);
+      editors.push({field, editor, problem});
+      box.append(item);
+    }
+    const actions = el("div", "actions");
+    const button = el("button", null, `Save ${section.name}`);
+    button.type = "button";
+    actions.append(button);
+    const status = el("p", "status");
+    status.setAttribute("role", "status");
+    box.append(actions, status);
+    button.addEventListener("click", () => save(section, editors, status, actions, false));
+    return box;
+  }
+
+  async function loadPreferences() {
+    const problem = document.getElementById("preferences-problem");
+    let shown;
+    try {
+      shown = await api("/api/preferences");
+      problem.hidden = true;
+    } catch (error) {
+      problem.textContent = `The Preferences couldn't load: ${error.message}`;
+      problem.hidden = false;
+      return;
+    }
+    document.getElementById("preferences-sections").replaceChildren(...shown.sections.map(renderSection));
+    document.getElementById("secrets-list").replaceChildren(...shown.secrets.map(secret => {
+      const item = el("li", null, `${secret.name}: `);
+      item.append(el("strong", null, secret.state), el("span", "help", ` (${secret.where})`));
+      return item;
+    }));
+  }
+
+  if (latest) render(latest);  // a board that loaded before this script ran gets the board view too
+})();
+</script>
+<script nonce="{{nonce}}">
+"use strict";
+/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It is read
+   when the board opens and on coming back to the board from the Preferences, without asking the AI or starting the
+   browser: those two are checked only when the Candidate presses "Check again", which runs every check as
+   `gmj doctor` does. An item left to do opens its Preferences section. */
+(() => {
+  const box = el("section");
+  box.id = "setup";
+  box.hidden = true;
+  box.setAttribute("aria-labelledby", "setup-title");
+  const main = document.querySelector("main");
+  main.insertBefore(box, main.querySelector("section"));
+  let checking = false;
+
+  function openSection(key) {  /* the Preferences page, scrolled to the section once its fields have loaded */
+    const sections = document.getElementById("preferences-sections");
+    const watch = new MutationObserver(() => {
+      watch.disconnect();
+      const target = document.getElementById(`preferences-${key}`) || document.getElementById(key);
+      if (!target) return;
+      target.scrollIntoView({block: "start"});
+      const heading = target.querySelector("h3");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({preventScroll: true});
+      }
+    });
+    watch.observe(sections, {childList: true});
+    setTimeout(() => watch.disconnect(), 15000);
+    showView("preferences");
+  }
+
+  function renderItem(item) {
+    const state = item.done ? "done" : !item.checked ? "unchecked" : item.required ? "todo" : "optional";
+    const node = el("li", `setup-item ${state}`);
+    node.append(el("span", "setup-mark",
+                   {done: "Done", unchecked: "Not checked", todo: "To do", optional: "Optional"}[state]),
+                el("strong", null, item.name), document.createTextNode(" "), el("span", "setup-says", item.says));
+    if (item.empty && item.empty.length) {
+      const which = el("details");
+      which.append(el("summary", null, `Which ones (${item.empty.length})`), el("div", "line", item.empty.join(" · ")));
+      node.append(which);
+    }
+    if (item.fix) {
+      node.append(el("p", "line setup-how", item.fix.how));
+      if (item.fix.section) {
+        const open = el("button", null, item.fix.link);
+        open.type = "button";
+        open.addEventListener("click", () => openSection(item.fix.section));
+        node.append(open);
+      }
+    }
+    return node;
+  }
+
+  function renderSetup(setup) {
+    box.hidden = setup.done;
+    if (setup.done) return;
+    const title = el("h2", null, "Finish setup");
+    title.id = "setup-title";
+    const left = setup.left === 1 ? "1 step is left" : `${setup.left} steps are left`;
+    const again = el("button", null, "Check again");
+    again.type = "button";
+    again.addEventListener("click", () => check(true));
+    const status = el("p", "line");
+    status.setAttribute("role", "status");
+    const items = el("ul", "setup-items");
+    items.append(...setup.items.map(renderItem));
+    const intro = el("p", "line", `${left} before the agent can do everything for you. This list goes away once they `
+                                  + "are done; optional ones never keep it here.");
+    if (setup.unchecked) {
+      intro.append(` ${setup.unchecked === 1 ? "1 isn't" : `${setup.unchecked} aren't`} checked yet: Check again `
+                   + "starts the browser and asks your AI option one short question.");
+    }
+    box.replaceChildren(title, intro, items, again, status);
+  }
+
+  async function check(asked) {  /* asked: "Check again", every check run now; else the checklist as it stands */
+    if (checking) return;
+    checking = true;
+    const status = box.querySelector('[role="status"]');
+    if (asked && status) status.textContent = "Checking…";
+    try {
+      renderSetup(await (asked ? api("/api/setup", {method: "POST", body: "{}"}) : api("/api/setup")));
+    } catch (error) {  /* the board works without it; say so only when the Candidate asked */
+      if (asked && status) status.textContent = `The setup couldn't be checked: ${error.message}`;
+    } finally {
+      checking = false;
+    }
+  }
+
+  onView(which => {
+    if (which === "board" && !box.hidden) check(false);
+  });
+  check(false);
+})();
+</script>
+<!-- live-refresh -->
+<script nonce="{{nonce}}">
+"use strict";
+/* While the board is open it asks every few seconds whether anything it shows may have changed (the board's
+   version), and fetches the board again only then. A card that changed place since the board was last drawn, or
+   that just appeared, is highlighted for a while. Nothing is asked while the tab is hidden. */
+const LIVE_EVERY_MS = 3000;
+const LIVE_HIGHLIGHT_MS = 15000;
+let liveVersion = null;
+const liveMoves = new Map();  /* card key -> {at, note} */
+
+function livePlaces(data) {
+  const places = new Map();
+  for (const column of data.columns) for (const card of column.cards) places.set(card.key, column.key);
+  for (const card of data.hidden.cards) places.set(card.key, "hidden");
+  return places;
+}
+
+function liveHighlight() {
+  const now = Date.now();
+  for (const [key, move] of liveMoves) if (now - move.at > LIVE_HIGHLIGHT_MS) liveMoves.delete(key);
+  for (const node of document.querySelectorAll(".card")) {
+    const move = liveMoves.get(node.dataset.key);
+    node.classList.toggle("moved", Boolean(move));
+    const note = node.querySelector(".moved-note");
+    if (move && !note) node.prepend(el("div", "moved-note", move.note));
+    if (!move && note) note.remove();
+  }
+}
+
+/* Every redraw of the board (this refresh, or any change made on the page) notes which cards moved. */
+const liveDrawBoard = render;
+render = function (data) {
+  if (latest) {
+    const before = livePlaces(latest);
+    for (const [key, where] of livePlaces(data)) {
+      if (before.get(key) !== where) {
+        liveMoves.set(key, {at: Date.now(), note: before.has(key) ? "Just moved here" : "Just found"});
+      }
+    }
+  }
+  liveDrawBoard(data);
+  liveHighlight();
+};
+
+let livePolling = false;
+let liveFailing = false;  /* the problem shown is this refresh's own: it clears it once the board answers again */
+
+async function liveRefresh() {
+  if (livePolling || document.hidden) return;
+  livePolling = true;
+  const problem = document.getElementById("problem");
+  const loaded = Boolean(latest);
+  try {
+    const {version} = await api("/api/board/version");
+    if (version !== liveVersion) {
+      render(await api("/api/board"));  /* the version was read first: a change made meanwhile shows next time */
+      liveVersion = version;
+    }
+    if (liveFailing || !loaded) problem.hidden = true;  /* another message on the page stays until it's done */
+    liveFailing = false;
+  } catch (error) {
+    problem.textContent = `The board isn't answering, so what you see may be out of date: ${error.message}`;
+    problem.hidden = false;
+    liveFailing = true;
+  } finally {
+    livePolling = false;
+  }
+  liveHighlight();
+}
+
+setInterval(liveRefresh, LIVE_EVERY_MS);
+document.addEventListener("visibilitychange", liveRefresh);
+document.getElementById("toggle").addEventListener("click", liveHighlight);  /* after the hidden cards are drawn */
+</script>
+<!-- /live-refresh -->
+<!-- ats-match (job-board 13) -->
+<style nonce="{{nonce}}">
+  .tone-good { color: var(--good); }
+  .tone-partial, .tone-unknown { color: var(--warn); }
+  .tone-bad { color: var(--bad); }
+  .requirement, .check { border-top: 1px solid var(--line); padding: 6px 0; }
+  .requirement .row, .check .row { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+  .evidence { font-size: 13px; margin: 2px 0; }
+  .evidence .who { color: var(--muted); }
+</style>
+<script nonce="{{nonce}}">
+"use strict";
+/* The ATS match breakdown in the card detail: the number with its "up to" range, tier and the employer's system's
+   own words; before -> after tailoring; every requirement with the posting's words, its rating and the evidence;
+   the three separate checks; the employer's system with its notes and tips; and what the estimate is not. */
+function atsRow(name, status, tone) {
+  const row = el("div", "row");
+  row.append(el("span", null, name), el("span", `tone-${tone}`, status));
+  return row;
+}
+
+function atsLines(node, ...lines) {
+  for (const line of lines) if (line) node.append(el("div", "line", line));
+}
+
+function atsTailoring(tailoring) {
+  const box = el("div");
+  box.append(el("h5", null, "Before → after tailoring"));
+  atsLines(box, tailoring.before_after && `ATS match ${tailoring.before_after}`, tailoring.note);
+  if (tailoring.changed && tailoring.changed.length) {
+    box.append(el("div", "line", "Reads differently on the Tailored CV:"), list(tailoring.changed));
+  }
+  box.append(el("div", null, `Tailoring decision: ${tailoring.decision}`));
+  if (tailoring.reasons.length) box.append(list(tailoring.reasons));
+  return box;
+}
+
+function atsRequirement(item) {
+  const box = el("div", "requirement");
+  box.append(atsRow(item.skill, item.rating, item.tone));
+  if (item.quote) box.append(el("blockquote", "quote", item.quote));
+  if (item.note) box.append(el("div", "line", item.note));
+  for (const proof of item.evidence) {
+    const line = el("div", "evidence");
+    line.append(el("span", "who", `${proof.from}: `), el("span", null, proof.text));
+    box.append(line);
+  }
+  return box;
+}
+
+function atsCheck(check) {
+  const box = el("div", "check");
+  box.append(atsRow(check.name, check.status, check.tone));
+  atsLines(box, check.summary, check.detail, check.limits);
+  for (const item of check.items || []) {
+    const line = el("div", "evidence");
+    line.append(el("span", `tone-${item.tone}`, `${item.label} (${item.status}): `), el("span", null, item.detail));
+    box.append(line);
+    if (item.quote) box.append(el("blockquote", "quote", item.quote));
+    if (item.eligibility) box.append(el("div", "line", `Eligibility: ${item.eligibility}`));
+    if (item.answer) box.append(el("div", "line", `Your answer: ${item.answer}`));
+  }
+  return box;
+}
+
+function renderAts(ats) {
+  const node = part("ATS match breakdown");
+  const score = el("div", "score", `ATS match ${ats.percent}% `);
+  score.append(el("span", "estimate", ats.label));
+  node.append(score);
+  atsLines(node, ats.up_to, ats.tier, ats.native);
+  if (ats.tailoring) node.append(atsTailoring(ats.tailoring));
+  for (const group of ats.requirements) {
+    node.append(el("h5", null, `${group.name} (${group.met})`), ...group.items.map(atsRequirement));
+  }
+  node.append(el("h5", null, "How it's calculated"), el("div", "line", ats.how));
+  if (ats.checks) {
+    const {knockout, title, readability} = ats.checks;
+    node.append(el("h5", null, "Separate checks (never averaged into the percent)"),
+                atsCheck(knockout), atsCheck(title), atsCheck(readability));
+  }
+  if (ats.system) {
+    const system = ats.system;
+    node.append(el("h5", null, "Employer's system"), el("div", null, system.headline));
+    atsLines(node, system.note, system.scoring, system.reads);
+    if (system.tips.length) node.append(el("div", "line", "Tips:"), list(system.tips));
+    atsLines(node, ...system.verification);
+  }
+  node.append(el("h5", null, "Keep in mind"), list(ats.caveats));
+  return node;
+}
+</script>
+<!-- /ats-match -->
+<!-- cover-letter -->
+<script nonce="{{nonce}}">
+"use strict";
+/* Cover letter approval (job-board 08): the card detail shows the Job's Cover letter to read first, and lets the
+   Candidate approve it, ask for a rewrite (saying what to change, if they like) or drop it while the form doesn't
+   require one. Only an approved letter is ever sent. */
+const letterDrawDetail = renderDetail;
+renderDetail = function (detail) {
+  letterDrawDetail(detail);
+  if (detail.cover_letter) document.getElementById("detail-body").prepend(renderLetter(detail));
+};
+
+function letterBusy(busy) {
+  for (const control of document.querySelectorAll("#cover-letter button, #cover-letter textarea")) {
+    control.disabled = busy;
+  }
+}
+
+async function letterChange(change, detail, extra) {
+  const status = document.getElementById("cover-letter-status");
+  status.className = "line";
+  status.textContent = change === "rewrite" ? "Rewriting… the new letter is checked against your Fact bank"
+                                            : "Saving…";
+  letterBusy(true);
+  try {
+    const done = await api(`/api/cover-letter/${change}`,
+                           {method: "POST", body: JSON.stringify(Object.assign({card: detail.key}, extra || {}))});
+    renderDetail(done.detail);
+    document.getElementById("cover-letter-status").textContent = done.done;
+    load();  /* the card may have moved (Needs you → Ready) */
+  } catch (error) {
+    status.className = "reason";
+    status.textContent = error.message;
+    letterBusy(false);
+  }
+}
+
+function letterButton(label, onClick) {
+  const button = el("button", null, label);
+  button.type = "button";
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function renderLetter(detail) {
+  const letter = detail.cover_letter;
+  const node = part("Cover letter");
+  node.id = "cover-letter";
+  node.append(el("div", "score", letter.state));
+  if (letter.text) {
+    const box = el("div", "letter");
+    for (const paragraph of letter.text) box.append(el("p", null, paragraph));
+    node.append(box);
+  }
+  if (letter.note) node.append(el("p", "empty", letter.note));
+  if (letter.required) node.append(el("div", "line", letter.required));
+  const actions = el("div", "letter-actions");
+  const guidance = el("div", "letter-guidance");
+  guidance.hidden = true;
+  if (letter.can.includes("approve")) {
+    actions.append(letterButton("Approve the Cover letter", () => letterChange("approve", detail)));
+  }
+  if (letter.can.includes("rewrite")) {
+    actions.append(letterButton("Ask for a rewrite", () => {
+      guidance.hidden = false;
+      guidance.querySelector("textarea").focus();
+    }));
+    const label = el("label", null, "What to change (optional, in your own words). The new letter still uses only " +
+                                    "your Fact bank, and is a draft for you to approve.");
+    const words = el("textarea");
+    words.id = "cover-letter-guidance";
+    label.htmlFor = words.id;
+    guidance.append(label, words, letterButton("Rewrite it", () => letterChange("rewrite", detail,
+                                                                               {guidance: words.value})));
+  }
+  if (letter.can.includes("drop")) {
+    actions.append(letterButton("Drop it: apply without a Cover letter", () => letterChange("drop", detail)));
+  }
+  if (actions.childElementCount) node.append(actions, guidance);
+  const status = el("div", "line");
+  status.id = "cover-letter-status";
+  status.setAttribute("aria-live", "polite");
+  node.append(status);
+  return node;
+}
+</script>
+<!-- /cover-letter -->
+<!-- latest-search -->
+<script nonce="{{nonce}}">
+"use strict";
+/* job-board 09: the Latest search tab. Every Job first found in a Run (the latest, or one picked from the list),
+   ranked by Fit score, with the filtered-out ones collapsed at the bottom saying why. A row opens its card. */
+(() => {
+  const page = document.getElementById("latest-page");
+  const picker = document.getElementById("latest-run");
+  const problem = document.getElementById("latest-problem");
+  let picked = null;  /* the key of an earlier Run picked from the list; null follows the latest Run */
+
+  const COLUMNS = [
+    ["Fit score", row => row.fit ? `${row.fit.score} · ${row.fit.word}` : "Not scored yet"],
+    ["ATS match", row => row.ats ? [`${row.ats.percent}% · ${row.ats.label}`, row.ats.native,  /* job-board 13 */
+                                    row.ats.tailoring].filter(Boolean).join(" · ") : ""],
+    ["Company", row => row.company],
+    ["Title", row => row.title],
+    ["Eligibility", row => row.eligibility],
+    ["Source", row => row.source],
+    ["Posted", row => row.age],
+  ];
+
+  function table(rows, columns) {
+    const box = el("div", "latest-table-box");
+    const node = el("table", "latest-table");
+    const head = el("tr");
+    for (const [title] of columns) head.append(el("th", null, title));
+    const thead = el("thead");
+    thead.append(head);
+    const body = el("tbody");
+    for (const row of rows) {
+      const tr = el("tr");
+      tr.dataset.key = row.key;
+      tr.tabIndex = 0;  /* opens its card with Enter, like a click */
+      columns.forEach(([title, value]) => tr.append(el("td", title === "Fit score" ? "score" : null, value(row))));
+      body.append(tr);
+    }
+    node.append(thead, body);
+    box.append(node);
+    return box;
+  }
+
+  function renderRuns(search) {
+    picker.replaceChildren(...search.runs.map(run => {
+      const option = el("option", null, `${run.when} · ${run.mode} · ${run.status} · ${run.found}`);
+      option.value = run.key;
+      return option;
+    }));
+    picker.disabled = !search.runs.length;
+    if (search.run) picker.value = search.run;
+  }
+
+  function renderSearch(search) {
+    renderRuns(search);
+    const jobs = document.getElementById("latest-jobs");
+    if (!search.run) {
+      jobs.replaceChildren(el("p", "empty", "No Run yet: this tab shows what the next Run finds."));
+    } else if (!search.jobs.length) {
+      jobs.replaceChildren(el("p", "empty", search.filtered.length ? "Every Job this Run found was filtered out."
+                                                                    : "This Run found no new Jobs."));
+    } else {
+      jobs.replaceChildren(table(search.jobs, COLUMNS));
+    }
+    const filtered = document.getElementById("latest-filtered");
+    filtered.hidden = !search.filtered.length;
+    filtered.querySelector("summary").textContent = `Filtered out (${search.filtered.length})`;
+    document.getElementById("latest-filtered-jobs").replaceChildren(
+      table(search.filtered, [...COLUMNS.slice(2), ["Why", row => row.reason]]));
+  }
+
+  async function loadSearch() {
+    try {
+      renderSearch(await api(picked ? `/api/search/${encodeURIComponent(picked)}` : "/api/search"));
+      problem.hidden = true;
+    } catch (error) {
+      problem.textContent = `The latest search couldn't load: ${error.message}`;
+      problem.hidden = false;
+    }
+  }
+
+  onView(which => {
+    if (which === "latest") loadSearch();
+  });
+
+  picker.addEventListener("change", () => {
+    picked = picker.selectedIndex > 0 ? picker.value : null;
+    loadSearch();
+  });
+
+  page.addEventListener("click", event => {
+    const row = event.target.closest("tr[data-key]");
+    if (row) openDetail(row.dataset.key);
+  });
+  page.addEventListener("keydown", event => {
+    const row = event.target.closest("tr[data-key]");
+    if (row && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openDetail(row.dataset.key);
+    }
+  });
+
+  /* While the tab is open on the latest Run, it follows the board's live refresh: a Run in progress fills it. */
+  const latestDrawBoard = render;
+  render = function (data) {
+    latestDrawBoard(data);
+    if (!page.hidden && picked === null) loadSearch();
+  };
+})();
+</script>
+<!-- /latest-search -->
+</body>
+</html>

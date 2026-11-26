@@ -14,6 +14,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import records
 from ..textutil import fold, now_iso, safe_filename
 from .fields import BLOCK, CHECK, FILL, SELECT, SKIP, UPLOAD, Context, Field, resolve
 
@@ -127,16 +128,16 @@ def apply_to_job(job, ctx: Context, mode: str, settings, headless: bool = True) 
                 return ApplyResult("manual", "site requires an account login — apply manually")
             if not _title_matches(page.inner_text("body"), job["title"]):
                 return ApplyResult("blocked", "application page does not show the expected job title",
-                                   blocks=[{"question": "verify page", "reason": "role/company not confirmed on page"}])
+                                   blocks=[{"question": "verify page", "reason": records.PAGE_NOT_CONFIRMED}])
             frame = _form_frame(page)
             fields = [Field(**{k: v for k, v in f.items() if k in Field.__dataclass_fields__}) for f in frame.evaluate(COLLECT_JS)]
             if not fields:
-                return ApplyResult("blocked", "no form fields found (custom portal?)", blocks=[{"question": "form", "reason": "no fields found"}])
+                return ApplyResult("blocked", "no form fields found (custom portal?)", blocks=[{"question": "form", "reason": records.NO_FIELDS}])
             plan = [(f, resolve(f, ctx)) for f in fields]
             res.blocks = [{"question": f.label or f.name, "field_type": f.type, "options": f.options, "reason": r.reason}
                           for f, r in plan if r.action == BLOCK]
             if res.blocks:
-                res.status, res.detail = "blocked", f"{len(res.blocks)} question(s) need your answer"
+                res.status, res.detail = "blocked", records.QUESTIONS_WAITING.write(count=len(res.blocks))
                 res.screenshots.append(_shot(page, shots_dir / f"{stem}_blocked.png"))
                 return res
             for f, r in plan:
@@ -282,7 +283,7 @@ def _await_confirmation(page, frame, res: ApplyResult, settings, shots_dir: Path
             res.confirmation = (m.group(0) if m else f"confirmation URL {page.url}")[:200]
             idm = APP_ID.search(blob)
             res.employer_app_id = idm.group(1) if idm else ""
-            res.detail = f"confirmation observed: '{res.confirmation}'"
+            res.detail = records.CONFIRMATION_SEEN.write(seen=f"'{res.confirmation}'")
             res.screenshots.append(_shot(page, shots_dir / f"{stem}_confirmation.png"))
             return res
         if waited > 6000 and ERROR_TEXT.search(blob) and not interactive:

@@ -18,8 +18,10 @@ sources_app = typer.Typer(help="Job sources.")
 cv_app = typer.Typer(help="CV checks and tailoring.")
 schedule_app = typer.Typer(help="Recurring runs (cron / Task Scheduler).")
 interview_app = typer.Typer(help="Interview preparation.")
+cover_letter_app = typer.Typer(help="Cover letters: read one, approve it, have it rewritten, or drop it.")
 app.add_typer(sources_app, name="sources")
 app.add_typer(cv_app, name="cv")
+app.add_typer(cover_letter_app, name="cover-letter")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(interview_app, name="interview")
 
@@ -81,52 +83,29 @@ def init():
 
 @app.command()
 def doctor():
-    """Check what can be automated on this machine."""
+    """Check what can be automated on this machine, and what is left to finish setting up (the Job board shows the
+    same Finish setup checklist)."""
+    from .doctor import checkup, label, summary
     s = load_settings()
-    from .llm import LLM
-    llm = LLM(s)
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        pw_ok = "ok"
-    except Exception as e:
-        pw_ok = f"missing ({type(e).__name__}) → run setup again (or: uv run playwright install chromium)"
-    nulls = []
-    def walk(node, path=""):
-        if isinstance(node, dict):
-            for k, v in node.items():
-                walk(v, f"{path}.{k}" if path else k)
-        elif node is None:
-            nulls.append(path)
-    walk(s.answers)
+    found = checkup(s)
+    item = {check.key: check for check in found}
     typer.echo(f"gmj {__version__}  root={s.root}")
-    typer.echo(f"  Fact bank: {s.onboarding_needed or 'ok (' + str(s.get('paths.master_profile')) + ')'}")
-    typer.echo(f"  LLM ({llm.provider}/{llm.model}): {llm.check()}")
-    typer.echo(f"  Browser automation: {pw_ok}")
-    typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
+    for key in ("fact_bank", "ai", "browser", "email"):
+        typer.echo(f"  {item[key].label}: {item[key].line}")
     typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
     typer.echo(f"  Apply mode: {s.get('apply.mode')}")
-    typer.echo(f"  Schedule: {_schedule_status(s)}")
-    if not s.path("answers").exists():
-        typer.echo(f"  Application answers: missing ({s.get('paths.answers')}): forms needing them will be queued")
-        return
-    typer.echo(f"  Unanswered fields in application_answers.yaml ({len(nulls)}): forms needing them will be queued")
-    for n in nulls:
-        typer.echo(f"     - {n}")
-
-
-def _schedule_status(s) -> str:
-    from . import scheduler
-    try:
-        return scheduler.status(s)
-    except Exception as e:  # the doctor reports; it never stops on a check
-        return f"could not check ({type(e).__name__}: {e})"
+    for key in ("schedule", "answers"):
+        typer.echo(f"  {item[key].label}: {item[key].line}")
+    for place in item["answers"].facts["unanswered"]:  # each in plain words, as the board's checklist lists it
+        required = " (most forms ask it)" if place in item["answers"].facts["required"] else ""
+        typer.echo(f"     - {label(place)}{required}")
+    typer.echo(f"  Finish setup: {summary(found)}")
 
 
 @sources_app.command("check")
 def sources_check():
-    """Ping every company board in config/companies.yaml and every enabled job board."""
+    """Ping every company board to watch (Preferences search.companies, else config/companies.yaml) and every
+    enabled job board."""
     from .sources import discover
     s = load_settings()
     _, report = discover(s)
@@ -226,6 +205,9 @@ def show(uid: str):
     typer.echo(f"\n{j['company']} — {j['title']}  [{j['uid'][:8]}]\n{j['url']}\napply: {j['apply_url']}  (ATS: {j['ats'] or 'unknown'})")
     from . import wording
     typer.echo(f"{wording.stage(j['stage'])} · published: {j['published_at']} · location: {j['location']}")
+    application = a.tracker.application(j["uid"])
+    if application:
+        typer.echo(wording.application(application))
     typer.echo(f"Eligibility: {wording.eligibility_evidence(j['eligibility'], j['eligibility_evidence'])}")
     from .freshness import out_of_date
     stale = out_of_date(j, a.stale(j))
@@ -243,6 +225,10 @@ def show(uid: str):
         typer.echo(f"CV: {decision_words(j['cv_assessment'])} — " + " ".join(rep["reasons"]))
         typer.echo(f"   can be surfaced truthfully: {', '.join(rep['addable']) or 'nothing'} · "
                    f"not in your Fact bank, never added: {', '.join(rep['gaps']) or 'nothing'}")
+    from .cover_letter import NOT_NEEDED
+    letter = a.letters.state(j["uid"])
+    if letter != NOT_NEEDED:
+        typer.echo(f"Cover letter: {wording.cover_letter(letter)} (`gmj cover-letter show {j['uid'][:8]}`)")
     if j["notes"]:
         typer.echo(f"notes: {j['notes']}")
 
@@ -295,16 +281,48 @@ def cv_tailor(uid: str):
     typer.echo(json.dumps(r, indent=2, ensure_ascii=False))
 
 
-@app.command("cover-letter")
-def cover_letter(uid: str):
-    """Force a cover letter for a job."""
-    from .cover_letter import generate
+# ---------------------------------------------------------------- cover letters: a draft until you approve it
+def _letter(uid: str, change: str, done: str, *args) -> None:
+    """One change to a Job's Cover letter (the same operation the board makes); says why when it is refused."""
+    from .actions import Refused
     a = _app()
-    _require_fact_bank(a)
     j = _job(a, uid)
-    path, _ = generate(a.s, a.llm, a.profile, a.tax, j)
-    a.tracker.update_job(j["uid"], cover_letter=str(path))
-    typer.echo(path)
+    try:
+        getattr(a.letters, change)(j["uid"], *args)
+    except Refused as e:
+        typer.echo(str(e))
+        raise typer.Exit(1)
+    typer.echo(done)
+
+
+@cover_letter_app.command("show")
+def cover_letter_show(uid: str):
+    """Read a Job's Cover letter and where it stands (a draft is never sent until you approve it)."""
+    from . import wording
+    a = _app()
+    j = _job(a, uid)
+    typer.echo(wording.cover_letter(a.letters.state(j["uid"])))
+    for paragraph in a.letters.text(j["uid"]):
+        typer.echo(f"\n{paragraph}")
+
+
+@cover_letter_app.command("approve")
+def cover_letter_approve(uid: str):
+    """Approve a Job's draft Cover letter: it is the letter sent with the application."""
+    _letter(uid, "approve", "Approved: this letter is sent with the application.")
+
+
+@cover_letter_app.command("rewrite")
+def cover_letter_rewrite(uid: str, guidance: str = typer.Option("", help="What to change, in your own words")):
+    """Have the AI write a Job's Cover letter again (or for the first time), checked against your Fact bank. The new
+    letter is a draft: read it, then approve it."""
+    _letter(uid, "rewrite", "Rewritten: read it (`gmj cover-letter show`), then approve it.", guidance)
+
+
+@cover_letter_app.command("drop")
+def cover_letter_drop(uid: str):
+    """Apply to a Job without its Cover letter (only when the application form doesn't require one)."""
+    _letter(uid, "drop", "Dropped: this Job is applied to without a Cover letter.")
 
 
 # ---------------------------------------------------------------- apply
@@ -328,39 +346,41 @@ def pending():
         j = a.tracker.job(q["job_uid"])
         typer.echo(f"[{q['id']}] {j['company'] if j else q['job_uid'][:8]}: {q['question'][:110]}\n      why: {q['reason']}"
                    + (f"\n      options: {q['options']}" if q["options"] not in (None, "[]") else ""))
-    typer.echo("\nAnswer with: gmj answer <id> \"text\" [--remember]   (sensitive defaults belong in profile/application_answers.yaml)")
+    typer.echo("\nAnswer with: gmj answer <id> \"text\" [--remember]   (--remember keeps it in your Application answers, "
+               "for every form that asks the same question)")
 
 
 @app.command()
-def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Reuse for the same question on other applications")):
-    """Answer a blocked question (then re-run `gmj apply <job>`)."""
+def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Keep it in your Application answers, for "
+                                                                          "every form that asks the same question")):
+    """Answer a Pending question (then re-run `gmj apply <job>`)."""
+    from .actions import Refused
     a = _app()
-    row = a.tracker.conn.execute("SELECT * FROM pending_questions WHERE id=?", (qid,)).fetchone()
-    if not row:
-        typer.echo("question not found")
+    try:
+        a.actions.answer(qid, text, remember=remember)
+    except Refused as e:
+        typer.echo(str(e))
         raise typer.Exit(1)
-    a.tracker.answer_question(qid, text)
-    if remember:
-        data = json.loads(a.approved_path.read_text(encoding="utf-8")) if a.approved_path.exists() else {}
-        data[row["question"]] = text
-        a.approved_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    if not a.tracker.open_questions(row["job_uid"]):
-        a.tracker.update_job(row["job_uid"], stage="qualified")
     typer.echo("saved")
 
 
 @app.command()
-def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Interview|Assessment|Rejected|Offer|Withdrawn"),
-           note: str = "", submitted: bool = typer.Option(False, help="Mark a pending/manual application as confirmed submitted")):
-    """Record a status change you learned about (calls, portal updates, manual applications)."""
-    from .textutil import today
+def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Assessment|Interview|Info Requested|Offer|Rejected|Withdrawn"),
+           note: str = "", submitted: bool = typer.Option(False, help="Mark an Unconfirmed Application, or a Manual "
+                                                                      "Job you applied to yourself, as Submitted "
+                                                                      "(--note says what confirms it)")):
+    """Record a status change you learned about (calls, portal updates, Jobs you applied to yourself)."""
+    from .actions import Refused
     a = _app()
     j = _job(a, uid)
-    if submitted:
-        a.tracker.record_application(j["uid"], submission_status="Submitted", application_date=today(), confirmation_evidence=f"confirmed by you: {note}",
-                                     application_url=j["apply_url"], current_status=new_status, cv_version=Path(j["cv_version"]).name if j["cv_version"] else "master")
-        a.tracker.update_job(j["uid"], stage="applied")
-    a.tracker.set_status(j["uid"], new_status, note)
+    try:
+        if submitted:
+            a.actions.confirm_submission(j["uid"], note, new_status)
+        else:
+            a.actions.record_status(j["uid"], new_status, note)
+    except Refused as e:
+        typer.echo(f"{e} (give it with --note)" if submitted and not note.strip() else str(e))
+        raise typer.Exit(1)
     typer.echo("updated")
 
 
@@ -395,45 +415,12 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
                                              help="Started by the schedule: nobody is at the screen, so assisted "
                                                   "mode works as dry run")):
     """One Run: discover → evaluate (and rescore what is stale) → prepare → apply → monitor → export → report."""
-    from . import reports
-    from .export import export
-    from .scheduler import scheduled_apply_mode
-    from .sources import discover as disc, load_fixture
-    a = _app()
-    this_run = {}
-    jobs_, this_run["sources"] = (load_fixture(from_file), {"file": "ok"}) if from_file else disc(a.s)
-    this_run["ingest"] = a.ingest(jobs_)
-    this_run["evaluate"] = a.evaluate()
-    if _refused(this_run["evaluate"]):  # nothing to prepare or apply yet; the Run still ends cleanly, with its report
-        export(a)
-        typer.echo(f"report: {reports.daily(a, this_run)}")
-        return
-    this_run["rescore"] = a.rescore()  # the Jobs scored from a Fact bank, answers or Preferences since changed
-    mode = mode or a.s.get("apply.mode", "dry_run")
-    if scheduled:
-        mode, this_run["apply_mode_note"] = scheduled_apply_mode(mode)
-    results = []
-    for j in a.apply_queue(mode):
-        if mode == "auto" and a.tracker.applications_today() >= int(a.s.get("apply.max_per_day", 5)):
-            break
-        try:
-            prep = a.prepare(j["uid"], check_live=not bool(from_file)) if not j["cv_version"] else {"status": "prepared"}
-            if prep["status"] != "prepared":
-                results.append((j, prep))
-                continue
-            if from_file:
-                a.tracker.update_job(j["uid"], stage="prepared", notes="materials ready (offline run: not applied)")
-                results.append((j, {"status": "prepared", "detail": "offline run: materials ready, not applied"}))
-            else:
-                results.append((j, a.apply(j["uid"], mode=mode)))
-        except Exception as e:
-            results.append((j, {"status": "failed", "detail": f"{type(e).__name__}: {e}"}))
-    this_run["monitor"] = a.monitor() if not from_file else {}
-    export(a)
-    path = reports.daily(a, this_run)
-    for j, r in results:
+    from . import runs
+    this_run = runs.daily(_app(), from_file, mode, scheduled)
+    _refused(this_run["evaluate"])  # nothing was prepared or applied; the Run still ends cleanly, with its report
+    for j, r in this_run["results"]:
         typer.echo(f"  {j['company'][:22]:<22} {j['title'][:45]:<45} → {r['status']}: {str(r.get('detail', ''))[:80]}")
-    typer.echo(f"report: {path}")
+    typer.echo(f"report: {this_run['report']}")
 
 
 @app.command("run-weekly")
@@ -443,6 +430,32 @@ def run_weekly():
     a = _app()
     a.monitor()
     typer.echo(reports.weekly(a))
+
+
+# ---------------------------------------------------------------- the board
+@app.command()
+def ui():
+    """Open the Job board in your browser. It runs on this computer only; if it is already running, that one opens."""
+    from .board import server, shortcut
+    try:
+        url, served = server.launch(load_settings())
+    except Exception as e:  # started from the shortcut, nobody sees a terminal: say why where it is seen
+        said = server.could_not_start(e)
+        if shortcut.windowless():
+            shortcut.message_box(said)
+        else:
+            typer.echo(said, err=True)
+        raise typer.Exit(1)
+    if served is None:
+        typer.echo(f"The board is already running: {url}")
+        return
+    typer.echo(f"The board is running at {url} (only this computer can open it). Press Ctrl+C to stop it.")
+    try:
+        served.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        served.server_close()
 
 
 # ---------------------------------------------------------------- scheduling

@@ -82,6 +82,7 @@ llm:
 
 schedule:
   timezone: America/Sao_Paulo
-  daily_time: "09:00"          # weekdays
+  days: [MON, TUE, WED, THU, FRI]  # the days of the Run
+  daily_time: "09:00"          # the time of the Run
   weekly_day: MON
   weekly_time: "08:30"

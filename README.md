@@ -7,12 +7,31 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 |---|---|---|
 | 1. Is my CV good enough? | Checks 3 things separately: parsing (layout), the ATS match (an estimate, ±10), qualifications. From that same ATS match it decides to **use your CV as it is, lightly optimise it, write a custom CV or ask for your review**, builds a tailored DOCX only when it helps, and shows the match before → after | `gmj cv check [job]` · `gmj cv tailor <job>` |
 | 2. Daily international jobs | Greenhouse/Lever/Ashby/Workable/SmartRecruiters boards + Remotive, RemoteOK, Himalayas, Jobicy (LATAM), Get on Board, WWR. Filters by title, freshness and **real Brazil/LATAM eligibility**, then scores 0-100 with your weights | `gmj discover` |
-| 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template | automatic · `gmj cover-letter <job>` |
+| 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template. Each letter is a **draft until you approve it** (in the Job's card on the board, or the terminal): only an approved letter is ever sent; a dry run may preview a draft | automatic · `gmj cover-letter show\|approve\|rewrite\|drop <job>` |
 | 4. Apply | Fills the form in a real browser; stops on CAPTCHAs, logins and unknown/sensitive questions; "submitted" only with a confirmation | `gmj apply <job> --mode dry_run\|assisted\|auto` |
 | 5. Monitor | Read-only email (confirmations, rejections, interviews, assessments), closed postings, follow-up dates, XLSX tracker | `gmj monitor` · `gmj export` |
 | 6. Interviews | Prep pack (requirements, honest gaps, STAR story map, likely questions), interactive mock interviews with rubric feedback, take-home/presentation scaffolds | `gmj interview prep\|mock\|case <job>` |
 
 `gmj run-daily` chains everything; `gmj schedule install` runs it on weekdays at 09:00 (Brazil time) plus a Monday weekly review.
+`gmj ui` opens the Job board in your browser: every Job in a column before or after submitting, with its scores, what
+it needs from you and how long ago things happened. It runs on your computer only (http://127.0.0.1:5627/, or the next
+free port), loads nothing from the internet, and opens the board already running instead of starting another.
+Its Latest search tab ranks the Jobs the most recent Run found first by Fit score, with the filtered-out ones and why
+at the bottom; pick an earlier Run to compare, and open any row to see its card.
+Its Preferences page edits how the agent searches, applies and schedules, the AI option and the Fit weights, saving
+only to `config/settings.local.yaml` (a schedule change re-installs the scheduled tasks); secrets show only as set or
+missing. Hidden columns and the sort order are remembered in your browser. Your Application answers are edited there
+too and saved only to your own `profile/application_answers.yaml`: an empty one stays unknown, and sensitive ones (work
+authorization, sponsorship, nationality, relocation, contract type, compensation, consents) are marked and never
+suggested.
+Until setup is finished, a Finish setup checklist at the top of the board shows what is left (your Fact bank,
+Application answers, the AI option, the browser, the schedule, and optionally the email monitor), each with how to fix
+it. It runs the same checks as `gmj doctor`, whose last line lists the same items, and goes away once every required
+one is done. Of the Application answers, only those most forms ask (where you live, your current company and title)
+are required; the others, and every sensitive one, are listed but may stay unknown: a form that asks one waits for
+you. Opening the board never asks your AI option anything or starts the browser: **Check again** does, once, and the
+board keeps what it found until it stops.
+On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
 
@@ -45,7 +64,11 @@ Setup is the same on Windows, macOS and Linux, and safe to re-run at any time (t
    found at install time on PATH (installed it later? run setup again) and logs to `data/logs/run-daily.log` and
    `data/logs/run-weekly.log`. The schedule always runs the folder it was installed from: in a second checkout or a
    git worktree, skip this step with `GMJ_SKIP_SCHEDULE=1`.
-7. Runs `gmj init`: it creates the tracker, writes the baseline ATS check of your CV once you have a Fact bank, and
+7. Windows only: puts a **give-me-jobs** shortcut on your Desktop (the one Windows shows, OneDrive's included). It
+   runs `gmj ui` with no console window, so it opens the board, or the one already running; re-running setup
+   replaces it. Like the schedule, it opens the folder setup ran in: in a second checkout or a git worktree, skip
+   this step with `GMJ_SKIP_SHORTCUT=1` (`GMJ_DESKTOP` puts it in another folder).
+8. Runs `gmj init`: it creates the tracker, writes the baseline ATS check of your CV once you have a Fact bank, and
    ends with `gmj doctor`, which also shows whether the schedule is installed for this folder and when the next Run is.
 
 Prefix commands with `uv run`, or activate the environment once per terminal (`source .venv/bin/activate`; Windows:
@@ -74,6 +97,10 @@ These locations live only on your machine and are git-ignored:
 shape; the tests run on it. It is never used as your Fact bank: without your own `profile/master_profile.yaml`,
 `gmj doctor` reports **onboarding needed** and preparing or applying refuses, so a made-up person's facts never reach
 an employer. Change shared defaults in `config/settings.yaml` only when the change is meant for every candidate.
+The companies to watch start as the shared watchlist, `config/companies.yaml`. Once you save your own list (on the
+board's Preferences page, or as `search.companies` in `config/settings.local.yaml`), it replaces the shared watchlist
+completely: only your companies are watched, and companies added to the shared file later aren't, until you add them
+to your list. Remove `search.companies` from your local Preferences to go back to the shared watchlist.
 The Fit score follows your Preferences too: `scoring.fit.weights` (points per part of the score, scaled to add up to
 100 when they don't) and `scoring.fit.preferred_signals` (industries and signals you favour, e.g.
 `[Healthcare, Marketplace]`; empty by default, so no industry gets a bonus).

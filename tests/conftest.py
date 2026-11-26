@@ -191,6 +191,15 @@ class FakeScheduler:
         self._save(state)
 
 
+@pytest.fixture(autouse=True)
+def desktop_folder(tmp_path_factory, monkeypatch):
+    """Where every desktop shortcut made during a test goes, it and the programs it starts included: a folder the
+    test owns, never the Candidate's real Desktop."""
+    folder = tmp_path_factory.mktemp("desktop")
+    monkeypatch.setenv("GMJ_DESKTOP", str(folder))
+    return folder
+
+
 @pytest.fixture()
 def scheduler(tmp_path_factory):
     return FakeScheduler(tmp_path_factory.mktemp("scheduler") / "bin")
@@ -251,3 +260,27 @@ def sample_jobs():
         else:
             d["published_at"] = (date.today() - timedelta(days=2)).isoformat()
     return [Job(**d) for d in data]
+
+
+@pytest.fixture(autouse=True)
+def browser_opened(monkeypatch):
+    """Every page a test asked the machine's browser to open, recorded instead: no test opens a real browser."""
+    import webbrowser
+    opened: list[str] = []
+
+    def record(url, *args, **kwargs):
+        opened.append(url)
+        return True
+
+    for name in ("open", "open_new", "open_new_tab"):
+        monkeypatch.setattr(webbrowser, name, record)
+    return opened
+
+
+@pytest.fixture()
+def board(workspace):
+    """The board for the workspace, served in-process on a free loopback port; a client driving it as the page
+    does. No browser is opened."""
+    from helpers import serving
+    with serving(workspace) as client:
+        yield client

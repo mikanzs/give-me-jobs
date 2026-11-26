@@ -260,12 +260,26 @@ def headline(ats: dict) -> str:
     return f"{ats['percent']}%{up_to}{tier_part} · {ats['label']}"
 
 
+CITED_FIELDS = {"language": "Language", "education": "Education", "certification": "Certification"}
+
+
+def evidence(where: str, refs: list[str], references: dict[str, str]) -> list[dict]:
+    """What backs a rating, as the Candidate reads it (on the board and in `gmj show`): the text of each Fact bank
+    bullet or entry it cites, a language, education entry or certification named as such, and never a reference's
+    id. A reference no longer in the Fact bank isn't shown."""
+    out = []
+    for ref in refs:
+        if ref not in references:
+            continue
+        kind = ref.split(":", 1)[0] if ":" in ref else None
+        text = f"{CITED_FIELDS[kind]}: {references[ref]}" if kind in CITED_FIELDS else references[ref]
+        out.append({"from": where, "text": text})
+    return out
+
+
 def _cited(where: str, refs: list[str], references: dict[str, str] | None) -> list[str]:
-    """Each reference under a requirement, with its text (`references`: reference -> text, the Fact bank's now); a
-    reference no longer in the Fact bank isn't shown."""
-    if references is None:
-        return [f"        {where}: {', '.join(refs)}"] if refs else []
-    return [f'        {where} ({ref.split(":")[0]}): "{references[ref]}"' for ref in refs if ref in references]
+    """Each reference under a requirement, with its text (`references`: reference -> text, the Fact bank's now)."""
+    return [f'        {e["from"]}: "{e["text"]}"' for e in evidence(where, refs, references or {})]
 
 
 def _requirement(r: dict, references: dict[str, str] | None) -> list[str]:

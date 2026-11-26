@@ -63,7 +63,8 @@ def daily(app, run: dict | None = None) -> Path:
     run = run or {}
     new = t.jobs(where="discovered_at=?", params=(d,))
     qualified = [r for r in new if r["stage"] in ("qualified", "prepared", "applied", "blocked")]
-    best = [r for r in t.jobs(stage=["qualified", "prepared", "blocked", "manual", "review", "applied"]) if (r["fit_score"] or 0) >= 65][:8]
+    best = [r for r in t.jobs(stage=["qualified", "prepared", "blocked", "manual", "review", "applied"])
+            if (r["fit_score"] or 0) >= app.s.thresholds.review][:8]
     apps_today = t.applications("a.application_date=?", (d,))
     submitted = [a for a in apps_today if a["submission_status"] == "Submitted"]
     unconfirmed = [a for a in apps_today if a["submission_status"] == "Pending"]
@@ -167,4 +168,5 @@ def schedule_note(settings) -> str:
     if not f.exists():
         return "no recurring schedule installed (`gmj schedule install`)"
     info = json.loads(f.read_text(encoding="utf-8"))
-    return f"{info.get('method')} — weekdays {info.get('daily')} and {info.get('weekly')} ({info.get('timezone')})"
+    from .scheduler import WEEKDAYS, days_words
+    return f"{info.get('method')} — {days_words(info.get('days') or WEEKDAYS)} {info.get('daily')} and {info.get('weekly')} ({info.get('timezone')})"

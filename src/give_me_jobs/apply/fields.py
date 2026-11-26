@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .. import records
 from ..textutil import fold
 
 FILL, SELECT, CHECK, UPLOAD, SKIP, BLOCK = "fill", "select", "check", "upload", "skip", "block"
@@ -76,12 +77,12 @@ def pick_option(options: list[str], value: str) -> str | None:
 def _out(f: Field, value: str | None, reason: str, sensitive: bool = False) -> Resolution:
     if value is None or value == "":
         if f.required:
-            return Resolution(BLOCK, None, reason + " — not answered in application_answers.yaml", sensitive)
+            return Resolution(BLOCK, None, records.NOT_ANSWERED.write(what=reason), sensitive)
         return Resolution(SKIP, None, "optional and unknown")
     if f.tag == "select" or f.type == "radio":
         opt = pick_option(f.options, value)
         if opt is None:
-            return Resolution(BLOCK if f.required else SKIP, None, f"no option matches '{value}'", sensitive)
+            return Resolution(BLOCK if f.required else SKIP, None, records.NO_OPTION.write(value=value), sensitive)
         return Resolution(SELECT, opt, reason, sensitive)
     if f.type == "checkbox":
         return Resolution(CHECK if fold(value) in ("yes", "true") else SKIP, None, reason, sensitive)
@@ -102,10 +103,10 @@ def resolve(f: Field, ctx: Context) -> Resolution:
             opt = next((o for o in f.options if DECLINE.search(o)), None)
             if opt:
                 return Resolution(SELECT, opt, "demographic: declined", True)
-            return Resolution(BLOCK, None, "mandatory demographic question", True)
+            return Resolution(BLOCK, None, records.DEMOGRAPHIC, True)
         return Resolution(SKIP, None, "optional demographic: never auto-filled", True)
     if re.search(r"\b(criminal|convict|felony|background check|arrest|offen[cs]e)\b", L):
-        return Resolution(BLOCK, None, "background/criminal declaration", True)
+        return Resolution(BLOCK, None, records.CRIMINAL, True)
     if re.search(r"\b(sponsor|sponsorship|visa)\b", L):
         if re.search(r"\bbrazil|brasil\b", L):
             return _out(f, _yn(_a(ctx, "work_eligibility.requires_sponsorship_for_brazil")), "sponsorship (Brazil)", True)
@@ -113,7 +114,7 @@ def resolve(f: Field, ctx: Context) -> Resolution:
     if re.search(r"\b(authori[sz]ed|eligible|legally|right) to work\b|\bwork (authori[sz]ation|permit|eligibility)\b", L):
         if re.search(r"\bbrazil|brasil|country (where|in which) you (live|reside)|current country|country of residence\b", L):
             return _out(f, _yn(_a(ctx, "work_eligibility.authorized_to_work_in_brazil")), "work authorization (Brazil)", True)
-        return Resolution(BLOCK, None, "work authorization for a country other than Brazil", True)
+        return Resolution(BLOCK, None, records.OTHER_COUNTRY.write(country="Brazil"), True)
     if re.search(r"\b(citizenship|nationality|citizen of)\b", L):
         return _out(f, _a(ctx, "work_eligibility.nationality"), "nationality", True)
     if re.search(r"\brelocat", L):
@@ -127,10 +128,11 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         if re.search(r"\b(marketing|newsletter|promotional|job alerts?|talent community|future (roles|opportunities|openings))\b", L):
             return Resolution(SKIP, None, "marketing/talent-pool opt-in: never ticked")
         if re.search(r"\b(certify|attest)\b", L):
-            return Resolution(BLOCK, None, "legal attestation", True)
+            return Resolution(BLOCK, None, records.LEGAL_ATTESTATION, True)
         ok = _a(ctx, "consents.accept_privacy_policy_to_apply")
         if f.required:
-            return Resolution(CHECK, None, "mandatory privacy consent") if ok else Resolution(BLOCK, None, "mandatory privacy consent (enable consents.accept_privacy_policy_to_apply)", True)
+            return Resolution(CHECK, None, records.PRIVACY_CONSENT) if ok else Resolution(
+                BLOCK, None, f"{records.PRIVACY_CONSENT} (enable consents.accept_privacy_policy_to_apply)", True)
         return Resolution(SKIP, None, "optional consent")
     if re.search(r"\b(marketing|newsletter|subscribe|job alerts?|talent community|sms updates|text messages)\b", L):
         return Resolution(SKIP, None, "marketing opt-in: never ticked")
@@ -139,10 +141,11 @@ def resolve(f: Field, ctx: Context) -> Resolution:
     if f.type == "file":
         if re.search(r"cover", L):
             return Resolution(UPLOAD, ctx.cover_path, "cover letter") if ctx.cover_path else (
-                Resolution(BLOCK, None, "cover letter required but none generated") if f.required else Resolution(SKIP, None, "no cover letter"))
+                Resolution(BLOCK, None, f"{records.COVER_LETTER_REQUIRED} but none generated") if f.required
+                else Resolution(SKIP, None, "no cover letter"))
         if re.search(r"resume|cv|curr[ií]culo", L) or not L:
             return Resolution(UPLOAD, ctx.cv_path, "CV")
-        return Resolution(BLOCK if f.required else SKIP, None, f"unknown file upload '{f.label}'")
+        return Resolution(BLOCK if f.required else SKIP, None, records.UNKNOWN_UPLOAD.write(label=f.label))
     if re.search(r"\bcover letter\b", L) and f.tag == "textarea":
         if ctx.cover_path and ctx.free_text:
             return Resolution(FILL, ctx.free_text("__cover_letter_text__"), "cover letter text")
@@ -221,7 +224,15 @@ def resolve(f: Field, ctx: Context) -> Resolution:
             draft = ctx.free_text(f.label)
             if draft:
                 return Resolution(FILL, draft, "LLM draft (fact-checked)")
-        return Resolution(BLOCK, None, "open question needs your answer")
+        return Resolution(BLOCK, None, records.OPEN_QUESTION)
     if f.required:
-        return Resolution(BLOCK, None, "unrecognised required question")
+        return Resolution(BLOCK, None, records.UNRECOGNISED)
     return Resolution(SKIP, None, "optional, unrecognised")
+
+
+def sensitive(question: str, field_type: str = "", options: list[str] | None = None) -> bool:
+    """Whether a form question is sensitive (work authorization, compensation, relocation, nationality, demographics,
+    criminal history, attestations and the like), by the same classification that decides what to put in a field."""
+    blank = Context(answers={}, contact={}, years_pm=0, cv_path="", cover_path=None, source="", approved={})
+    tag = "select" if options else "textarea" if field_type == "textarea" else "input"
+    return resolve(Field("", tag, field_type, question, True, list(options or [])), blank).sensitive

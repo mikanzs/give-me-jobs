@@ -11,9 +11,13 @@ board (Updates).
 
 **Blocked by:** 01 (Shared actions), 03 (Read-only Kanban)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Allowed moves succeed and are visible in the CLI and the reports afterwards
-- [ ] Moving into Submitted without evidence is refused; with evidence, the evidence is stored as confirmed by the Candidate
-- [ ] Moves into agent-managed columns are refused with a reason
-- [ ] A real-browser smoke test opens the board, sees the columns, drags a card from Submitted to In process and sees it move
+- [x] Allowed moves succeed and are visible in the CLI and the reports afterwards
+- [x] Moving into Submitted without evidence is refused; with evidence, the evidence is stored as confirmed by the Candidate
+- [x] Moves into agent-managed columns are refused with a reason
+- [x] A real-browser smoke test opens the board, sees the columns, drags a card from Submitted to In process and sees it move
+
+## Comments
+
+- Implemented in ticket commit 93ac84a; merged into `spec/job-board` in merge commit 8462264.

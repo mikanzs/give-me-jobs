@@ -13,8 +13,12 @@ setup checklist).
 
 **Blocked by:** 10 (Preferences page), 11 (Edit application answers)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Checklist states match `gmj doctor` for the same workspace
-- [ ] Each failing item links to where it can be fixed
-- [ ] The checklist is hidden when every required item passes
+- [x] Checklist states match `gmj doctor` for the same workspace
+- [x] Each failing item links to where it can be fixed
+- [x] The checklist is hidden when every required item passes
+
+## Comments
+
+- Implemented in ticket commit 4689109; merged into `spec/job-board` in merge commit 28bdc53.

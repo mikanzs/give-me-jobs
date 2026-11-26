@@ -235,7 +235,7 @@ def test_show_says_what_could_be_surfaced_by_tailoring_with_the_fact_bank_entry_
     lines = gmj_in_process("show", uid[:8]).output.splitlines()
 
     cloud = lines.index('    ? Cloud: unknown, could be surfaced by tailoring — "cloud (AWS)"')
-    assert lines[cloud + 1] == '        Your Fact bank (certification): "Google Cloud Digital Leader, Google Cloud"'
+    assert lines[cloud + 1] == '        Your Fact bank: "Certification: Google Cloud Digital Leader, Google Cloud"'
 
 
 def test_the_tailored_cvs_match_credits_only_the_bullets_that_cv_still_holds(app, sample_jobs):

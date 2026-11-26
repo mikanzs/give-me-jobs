@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
+from . import records
 from .models import ATS_SOURCES, Job
 from .textutil import now_iso, today
 
@@ -23,9 +24,12 @@ CREATE TABLE IF NOT EXISTS jobs (
   ats_explanation TEXT,              -- json: the ATS match explanation (see ats_match.py)
   cv_assessment TEXT, cv_report TEXT, cv_version TEXT,
   cover_letter TEXT,
+  cover_letter_state TEXT,           -- not_needed | draft | approved | dropped | missing (see cover_letter.py)
+  cover_letter_required INTEGER,     -- 1 once the application form is known to require a Cover letter
   flags TEXT,                        -- json list (e.g. prompt-injection, duplicate-of)
   is_active INTEGER DEFAULT 1, active_checked_at TEXT,
-  notes TEXT
+  notes TEXT,
+  found_in_run INTEGER               -- the Run that first found it (runs.id); none when found outside a Run
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs(dedupe_key);
 CREATE TABLE IF NOT EXISTS applications (
@@ -59,19 +63,42 @@ CREATE TABLE IF NOT EXISTS emails (
   msg_id TEXT PRIMARY KEY, received_at TEXT, sender TEXT, subject TEXT,
   classification TEXT, job_uid TEXT, processed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at TEXT, ended_at TEXT,
+  apply_mode TEXT,                   -- the mode the Run used: dry_run | assisted | auto
+  status TEXT,                       -- in_progress | finished | failed
+  counts TEXT,                       -- json: found, new, evaluated, qualified, ... and the apply outcomes
+  detail TEXT                        -- why it failed, or what held it back (e.g. onboarding needed)
+);
 """
 
-ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT"}}
+ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", "found_in_run": "INTEGER",
+                          "cover_letter_state": "TEXT", "cover_letter_required": "INTEGER"}}
 """Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
 
 
+LOCK_WAIT_SECONDS = 10.0
+"""How long a write waits for another writer to finish (SQLite retries the lock in short steps until then)."""
+
+
+def _run(row: sqlite3.Row) -> dict:
+    """A Run record as callers read it: its counts decoded."""
+    return {**dict(row), "counts": json.loads(row["counts"] or "{}")}
+
+
 class Tracker:
+    """Two writers may share the tracker at once (a scheduled Run and the board). Write-ahead logging lets reads and a
+    write go on together; a write meeting another one retries for a few seconds instead of failing; and every write
+    commits at once, so no lock is held while the agent does slow work (the AI, the browser)."""
+
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(path))
+        self.conn = sqlite3.connect(str(path), timeout=LOCK_WAIT_SECONDS)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")  # kept in the file: every later connection uses it too
         self.conn.executescript(SCHEMA)
         self._add_missing_columns()
 
@@ -84,8 +111,9 @@ class Tracker:
         self.conn.commit()
 
     # ---------- jobs ----------
-    def upsert_job(self, job: Job) -> tuple[str, str]:
-        """Insert a job. Returns (uid, outcome) where outcome is new | known | duplicate."""
+    def upsert_job(self, job: Job, run: int | None = None) -> tuple[str, str]:
+        """Insert a job, found in `run` when a Run found it. Returns (uid, outcome) where outcome is
+        new | known | duplicate; a Job seen again keeps the Run that first found it."""
         c = self.conn
         if c.execute("SELECT 1 FROM jobs WHERE uid=?", (job.uid,)).fetchone():
             return job.uid, "known"
@@ -101,11 +129,11 @@ class Tracker:
         d = job.to_dict()
         c.execute(
             """INSERT INTO jobs (uid, source, external_id, company, title, url, apply_url, location, workplace,
-               published_at, discovered_at, ats, description, tags, salary, dedupe_key, flags)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               published_at, discovered_at, ats, description, tags, salary, dedupe_key, flags, found_in_run)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (d["uid"], d["source"], d["external_id"], d["company"], d["title"], d["url"], d["apply_url"] or d["url"],
              d["location"], d["workplace"], d["published_at"], today(), d["ats"], d["description"],
-             json.dumps(d["tags"]), d["salary"], d["dedupe_key"], "[]"),
+             json.dumps(d["tags"]), d["salary"], d["dedupe_key"], "[]", run),
         )
         self.event(job.uid, "discovered", f"{job.source}: {job.url}")
         c.commit()
@@ -159,6 +187,10 @@ class Tracker:
         n = self.conn.execute("SELECT COUNT(*) FROM applications WHERE app_id LIKE ?", (prefix + "%",)).fetchone()[0]
         return f"{prefix}{n + 1:03d}"
 
+    def application(self, job_uid: str) -> sqlite3.Row | None:
+        """The Job's Application, if it has one (a Job has at most one)."""
+        return self.conn.execute("SELECT * FROM applications WHERE job_uid=?", (job_uid,)).fetchone()
+
     def record_application(self, job_uid: str, **fields) -> str:
         row = self.conn.execute("SELECT app_id FROM applications WHERE job_uid=?", (job_uid,)).fetchone()
         fields["updated_at"] = now_iso()
@@ -177,7 +209,7 @@ class Tracker:
 
     def set_status(self, job_uid: str, status: str, detail: str = "") -> None:
         self.conn.execute("UPDATE applications SET current_status=?, updated_at=? WHERE job_uid=?", (status, now_iso(), job_uid))
-        self.event(job_uid, "status", f"{status} {detail}".strip())
+        self.event(job_uid, "status", records.status_event(status, detail))
         self.conn.commit()
 
     def applications(self, where: str = "", params: tuple = ()) -> list[sqlite3.Row]:
@@ -191,6 +223,18 @@ class Tracker:
     # ---------- events / questions / emails ----------
     def event(self, job_uid: str, kind: str, detail: str = "") -> None:
         self.conn.execute("INSERT INTO events (job_uid, at, kind, detail) VALUES (?,?,?,?)", (job_uid, now_iso(), kind, detail))
+        self.conn.commit()  # never left open while the Run goes on: it would hold up every other writer
+
+    def timeline(self, job_uid: str) -> list[sqlite3.Row]:
+        """Everything that happened to the Job, oldest first: each event's time, kind and detail."""
+        return self.conn.execute("SELECT at, kind, detail FROM events WHERE job_uid=? ORDER BY id", (job_uid,)).fetchall()
+
+    def timelines(self) -> dict[str, list[sqlite3.Row]]:
+        """Every Job's timeline (see `timeline`), by Job, read at once."""
+        out: dict[str, list[sqlite3.Row]] = {}
+        for event in self.conn.execute("SELECT job_uid, at, kind, detail FROM events ORDER BY id"):
+            out.setdefault(event["job_uid"], []).append(event)
+        return out
 
     def add_question(self, job_uid: str, question: str, field_type: str, options: list | None, reason: str) -> None:
         self.conn.execute(
@@ -199,8 +243,19 @@ class Tracker:
         self.conn.commit()
 
     def open_questions(self, job_uid: str | None = None) -> list[sqlite3.Row]:
-        q = "SELECT * FROM pending_questions WHERE answer IS NULL"
-        return self.conn.execute(q + (" AND job_uid=?" if job_uid else ""), (job_uid,) if job_uid else ()).fetchall()
+        """The unanswered Pending questions (of one Job, or of every Job). A Closed Job's questions wait on nobody."""
+        q = ("SELECT q.* FROM pending_questions q JOIN jobs j ON j.uid=q.job_uid "
+             "WHERE q.answer IS NULL AND j.stage != 'closed'")
+        return self.conn.execute(q + (" AND q.job_uid=?" if job_uid else "") + " ORDER BY q.id",
+                                 (job_uid,) if job_uid else ()).fetchall()
+
+    def open_question_counts(self) -> dict[str, int]:
+        """How many unanswered Pending questions each Job has (Jobs with none are left out)."""
+        return dict(self.conn.execute(
+            "SELECT job_uid, COUNT(*) FROM pending_questions WHERE answer IS NULL GROUP BY job_uid").fetchall())
+
+    def question(self, qid: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM pending_questions WHERE id=?", (qid,)).fetchone()
 
     def answer_question(self, qid: int, answer: str) -> None:
         self.conn.execute("UPDATE pending_questions SET answer=?, answered_at=? WHERE id=?", (answer, now_iso(), qid))
@@ -221,6 +276,39 @@ class Tracker:
                           (posting_hash, json.dumps(requirements, ensure_ascii=False), now_iso()))
         self.conn.commit()
 
+    # ---------- runs (one pass of the agent's routine; see GLOSSARY.md, Run) ----------
+    def start_run(self, apply_mode: str) -> int:
+        """Records a Run starting now, in progress; its id."""
+        cur = self.conn.execute("INSERT INTO runs (started_at, apply_mode, status, counts) VALUES (?,?,?,?)",
+                                (now_iso(), apply_mode, "in_progress", "{}"))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def end_run(self, run_id: int, status: str, counts: dict, detail: str = "") -> None:
+        """Records the Run ending now: finished or failed, with what it counted and, if anything, why."""
+        self.conn.execute("UPDATE runs SET ended_at=?, status=?, counts=?, detail=? WHERE id=?",
+                          (now_iso(), status, json.dumps(counts, ensure_ascii=False), detail, run_id))
+        self.conn.commit()
+
+    def runs(self, limit: int | None = None) -> list[dict]:
+        """Every Run (or the `limit` most recent), newest first."""
+        rows = self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (-1 if limit is None else limit,))
+        return [_run(r) for r in rows]
+
+    def found_in(self, run_id: int | None) -> list[sqlite3.Row]:
+        """The Jobs this Run found first, in the order it found them."""
+        return self.conn.execute("SELECT * FROM jobs WHERE found_in_run=? ORDER BY rowid", (run_id,)).fetchall()
+
+    def found_counts(self) -> dict[int, int]:
+        """How many Jobs each Run found first (Runs that found none are left out)."""
+        return dict(self.conn.execute(
+            "SELECT found_in_run, COUNT(*) FROM jobs WHERE found_in_run IS NOT NULL GROUP BY found_in_run").fetchall())
+
+    def latest_run(self) -> dict | None:
+        """The most recent Run (the current one while it is in progress), or None before the first."""
+        latest = self.runs(limit=1)
+        return latest[0] if latest else None
+
     def email_seen(self, msg_id: str) -> bool:
         return bool(self.conn.execute("SELECT 1 FROM emails WHERE msg_id=?", (msg_id,)).fetchone())
 
@@ -231,3 +319,6 @@ class Tracker:
 
     def commit(self) -> None:
         self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()

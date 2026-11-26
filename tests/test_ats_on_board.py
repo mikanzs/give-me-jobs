@@ -297,3 +297,18 @@ def test_the_page_shows_the_ats_match_breakdown_in_the_glossarys_words(board):
     for words in ("ATS match breakdown", "Before → after tailoring", "Separate checks (never averaged into the percent)",
                   "Employer's system", "How it's calculated", "Keep in mind"):
         assert words in page, words
+
+
+def test_a_latest_search_row_shows_the_match_as_its_card_does(app, sample_jobs, board, tmp_path):
+    from give_me_jobs import runs
+    from helpers import jobs_file
+    runs.daily(app, from_file=jobs_file(tmp_path, 0))  # a Run finds Acme AI (sample job 0)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)  # then the AI reads it: 73%, Tier C
+    app.llm.payload["ratings"] = TAILORED_RATINGS
+    app.prepare(uid, check_live=False)  # and its Tailored CV reads at 82%
+
+    row = next(r for r in board.get("/api/search").json()["jobs"] if r["company"] == "Acme AI")
+
+    assert row["ats"] == board.card("Acme AI")[1]["ats"] == {
+        "percent": 73, "label": "Estimate (±10)", "native": "On Greenhouse this would likely show as Partial",
+        "tailoring": "73% → 82% with the Tailored CV"}

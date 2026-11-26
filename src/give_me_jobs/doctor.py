@@ -110,7 +110,8 @@ def label(place: tuple[str, ...]) -> str:
 
 def unanswered(settings: Settings) -> list[tuple[str, ...]]:
     """Every unknown answer, as the parts of its place in the answers file: each null in the file, then each answer
-    the Preferences page asks that the file doesn't hold yet."""
+    the Preferences page asks that the file doesn't hold yet; but for one that forms take from the CV, which holds
+    it (preferences.FROM_THE_CV)."""
     found: list[tuple[str, ...]] = []
 
     def walk(node: Any, path: tuple[str, ...]) -> None:
@@ -125,7 +126,8 @@ def unanswered(settings: Settings) -> list[tuple[str, ...]]:
         place = tuple(asked.setting.split(".", 1))
         if asked.kind not in ("licences", "approved") and place not in found and asked.read(settings) is None:
             found.append(place)
-    return found
+    on_the_cv = (settings.profile or {}).get("contact") or {}
+    return [place for place in found if not on_the_cv.get(preferences.FROM_THE_CV.get(".".join(place), ""))]
 
 
 def ai(settings: Settings, call: bool = True) -> Check:

@@ -166,12 +166,13 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, c.get("email"), "email")
     if re.search(r"\b(phone|mobile|telephone|celular|telefone|whatsapp)\b", L):
         return _out(f, c.get("phone"), "phone")
+    linkedin = _a(ctx, "identity.linkedin_url") or c.get("linkedin")  # the answer, else the one on the CV
     if "linkedin" in L:
-        return _out(f, c.get("linkedin"), "LinkedIn")
+        return _out(f, linkedin, "LinkedIn")
     if "github" in L:
         return _out(f, _a(ctx, "identity.github_url"), "GitHub")
     if re.search(r"\b(website|portfolio|personal site|other links?)\b", L):
-        return _out(f, _a(ctx, "identity.portfolio_url") or (c.get("linkedin") if f.required else None), "website")
+        return _out(f, _a(ctx, "identity.portfolio_url") or (linkedin if f.required else None), "website")
     if re.search(r"\bcountry\b", L) and not re.search(r"\b(authori|work)\b", L):
         return _out(f, _a(ctx, "identity.country"), "country")
     if re.search(r"\bcity\b", L):

@@ -453,6 +453,10 @@ REQUIRED_ANSWERS = {f"identity.{name}" for name in ("country", "state", "city", 
 unknown. Every other answer is optional, and a sensitive one is never required: left unknown, a form asking it
 waits for the Candidate as a Pending question."""
 
+FROM_THE_CV = {"identity.linkedin_url": "linkedin"}
+"""Answers a form takes from the CV's contact details (the Fact bank's `contact`) while they are empty: such an
+answer isn't unknown when the CV holds it."""
+
 
 def _answers(group: str, section: str, *fields: tuple, sensitive: bool = False) -> list[Answer]:
     """One part of the answers file: (name, label, kind, help) per answer."""
@@ -475,6 +479,8 @@ ANSWERS = [
               ("english_level", "English level", "answer", "Basic, intermediate, advanced, fluent or native."),
               ("portuguese_level", "Portuguese level", "answer", "Basic, intermediate, advanced, fluent or native."),
               ("spanish_level", "Spanish level", "answer", "Basic, intermediate, advanced, fluent or native."),
+              ("linkedin_url", "LinkedIn profile address", "answer",
+               "Leave it empty to use the LinkedIn address on your CV."),
               ("github_url", "GitHub address", "answer", ""),
               ("portfolio_url", "Portfolio or personal website", "answer", "")),
     *_answers("Work eligibility", "work_eligibility",

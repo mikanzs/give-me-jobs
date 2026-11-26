@@ -154,7 +154,9 @@
   }
   .setup-item.done .setup-mark { color: var(--good); border: 1px solid var(--good); }
   .setup-item.todo .setup-mark { color: var(--warn); background: var(--warn-bg); }
-  .setup-item.optional .setup-mark { color: var(--muted); border: 1px solid var(--line); }
+  .setup-item.optional .setup-mark, .setup-item.unchecked .setup-mark {
+    color: var(--muted); border: 1px solid var(--line);
+  }
   .setup-item.done .setup-says { color: var(--muted); }
   .setup-item .setup-how { margin: 4px 0; }
   .setup-item details { margin: 4px 0; font-size: 13px; }
@@ -336,6 +338,28 @@ async function api(path, options = {}) {
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error || response.statusText), {data});
   return data;
+}
+
+/* The page's views: one shows at a time, switched from the #views buttons. A part of the page that must act when a
+   view shows (load its data, redraw) registers with onView; nothing else wires the buttons. */
+const VIEWS = {board: document.querySelector("main"), latest: document.getElementById("latest-page"),
+               preferences: document.getElementById("preferences-page")};
+const viewShown = [];
+
+function onView(callback) {
+  viewShown.push(callback);
+}
+
+function showView(which) {
+  for (const [name, node] of Object.entries(VIEWS)) node.hidden = name !== which;
+  for (const button of document.querySelectorAll("#views button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === which));
+  }
+  for (const callback of viewShown) callback(which);
+}
+
+for (const button of document.querySelectorAll("#views button")) {
+  button.addEventListener("click", () => showView(button.dataset.view));
 }
 
 function el(tag, className, text) {
@@ -785,22 +809,14 @@ window.boardView = (() => {
 })();
 
 (() => {
-  const boardPage = document.querySelector("main");
-  const preferencesPage = document.getElementById("preferences-page");
-
-  function show(which) {
-    boardPage.hidden = which !== "board";
-    preferencesPage.hidden = which !== "preferences";
-    for (const button of document.querySelectorAll("#views button")) {
-      button.setAttribute("aria-pressed", String(button.dataset.view === which));
-    }
+  onView(which => {
     if (which === "preferences") {
       renderBoardView();
       loadPreferences();
-    } else if (latest) {
-      render(latest);
+    } else if (which === "board" && latest) {
+      render(latest);  /* with the board view as the Preferences left it */
     }
-  }
+  });
 
   /* ---------------------------------------------------------------- the board view */
   function memoryLine() {
@@ -1064,14 +1080,11 @@ window.boardView = (() => {
     status.className = `status ${kind || ""}`;
   }
 
-  async function send(body) {
+  async function send(body) {  /* a refusal comes back as what to show, like a save */
     try {
-      const response = await fetch("/api/preferences", {
-        method: "POST", credentials: "same-origin", cache: "no-store", body: JSON.stringify(body),
-        headers: {"Accept": "application/json", "Content-Type": "application/json", "X-Board-Token": TOKEN}});
-      return {ok: response.ok, data: await response.json()};
+      return {ok: true, data: await api("/api/preferences", {method: "POST", body: JSON.stringify(body)})};
     } catch (error) {
-      return {ok: false, data: {error: `The board couldn't be reached: ${error.message}`}};
+      return {ok: false, data: error.data || {error: `The board couldn't be reached: ${error.message}`}};
     }
   }
 
@@ -1129,6 +1142,7 @@ window.boardView = (() => {
       const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
       item.append(editor.node);
       if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
+      if (field.required) item.append(el("p", "help", "Most forms ask this: setup isn't finished while it's empty."));
       if (field.help) item.append(el("p", "help", field.help));
       const problem = el("p", "field-problem");
       problem.hidden = true;
@@ -1166,17 +1180,15 @@ window.boardView = (() => {
     }));
   }
 
-  for (const button of document.querySelectorAll("#views button")) {
-    button.addEventListener("click", () => show(button.dataset.view));
-  }
   if (latest) render(latest);  // a board that loaded before this script ran gets the board view too
 })();
 </script>
 <script nonce="{{nonce}}">
 "use strict";
-/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It runs the
-   same checks as `gmj doctor`, which takes a few seconds, so it is checked when the board opens, when the Candidate
-   asks, and on coming back to the board from the Preferences. An item left to do opens its Preferences section. */
+/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It is read
+   when the board opens and on coming back to the board from the Preferences, without asking the AI or starting the
+   browser: those two are checked only when the Candidate presses "Check again", which runs every check as
+   `gmj doctor` does. An item left to do opens its Preferences section. */
 (() => {
   const box = el("section");
   box.id = "setup";
@@ -1201,13 +1213,14 @@ window.boardView = (() => {
     });
     watch.observe(sections, {childList: true});
     setTimeout(() => watch.disconnect(), 15000);
-    document.querySelector('#views button[data-view="preferences"]').click();
+    showView("preferences");
   }
 
   function renderItem(item) {
-    const state = item.done ? "done" : item.required ? "todo" : "optional";
+    const state = item.done ? "done" : !item.checked ? "unchecked" : item.required ? "todo" : "optional";
     const node = el("li", `setup-item ${state}`);
-    node.append(el("span", "setup-mark", {done: "Done", todo: "To do", optional: "Optional"}[state]),
+    node.append(el("span", "setup-mark",
+                   {done: "Done", unchecked: "Not checked", todo: "To do", optional: "Optional"}[state]),
                 el("strong", null, item.name), document.createTextNode(" "), el("span", "setup-says", item.says));
     if (item.empty && item.empty.length) {
       const which = el("details");
@@ -1239,18 +1252,22 @@ window.boardView = (() => {
     status.setAttribute("role", "status");
     const items = el("ul", "setup-items");
     items.append(...setup.items.map(renderItem));
-    box.replaceChildren(title, el("p", "line", `${left} before the agent can do everything for you. This list goes `
-                                               + "away once they are done; optional ones never keep it here."),
-                        items, again, status);
+    const intro = el("p", "line", `${left} before the agent can do everything for you. This list goes away once they `
+                                  + "are done; optional ones never keep it here.");
+    if (setup.unchecked) {
+      intro.append(` ${setup.unchecked === 1 ? "1 isn't" : `${setup.unchecked} aren't`} checked yet: Check again `
+                   + "starts the browser and asks your AI option one short question.");
+    }
+    box.replaceChildren(title, intro, items, again, status);
   }
 
-  async function check(asked) {
+  async function check(asked) {  /* asked: "Check again", every check run now; else the checklist as it stands */
     if (checking) return;
     checking = true;
     const status = box.querySelector('[role="status"]');
     if (asked && status) status.textContent = "Checking…";
     try {
-      renderSetup(await api("/api/setup"));
+      renderSetup(await (asked ? api("/api/setup", {method: "POST", body: "{}"}) : api("/api/setup")));
     } catch (error) {  /* the board works without it; say so only when the Candidate asked */
       if (asked && status) status.textContent = `The setup couldn't be checked: ${error.message}`;
     } finally {
@@ -1258,11 +1275,9 @@ window.boardView = (() => {
     }
   }
 
-  for (const button of document.querySelectorAll("#views button")) {
-    button.addEventListener("click", () => {
-      if (button.dataset.view === "board" && !box.hidden) check(false);
-    });
-  }
+  onView(which => {
+    if (which === "board" && !box.hidden) check(false);
+  });
   check(false);
 })();
 </script>
@@ -1602,12 +1617,9 @@ function renderLetter(detail) {
     }
   }
 
-  for (const button of document.querySelectorAll("#views button")) {
-    button.addEventListener("click", () => {  /* after the page switcher's own handler, which hides the others */
-      page.hidden = button.dataset.view !== "latest";
-      if (!page.hidden) loadSearch();
-    });
-  }
+  onView(which => {
+    if (which === "latest") loadSearch();
+  });
 
   picker.addEventListener("change", () => {
     picked = picker.selectedIndex > 0 ? picker.value : null;

@@ -12,14 +12,7 @@ from urllib.parse import quote
 from give_me_jobs import db
 from give_me_jobs.apply import engine
 from give_me_jobs.apply.engine import ApplyResult
-from helpers import job_of
-
-
-def _tracked(app, sample_jobs, company: str = "Acme AI") -> str:
-    """This company's sample Job found and evaluated; its uid."""
-    app.ingest([j for j in sample_jobs if j.company == company])
-    app.evaluate()
-    return job_of(app, company)["uid"]
+from helpers import job_of, texts, tracked
 
 
 def _opened(board, company: str = "Acme AI"):
@@ -35,7 +28,7 @@ def _detail(board, company: str = "Acme AI") -> dict:
 
 
 def test_the_detail_shows_the_eligibility_verdict_with_the_postings_own_words(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     detail = _detail(board)
 
@@ -48,7 +41,7 @@ def test_the_detail_shows_the_eligibility_verdict_with_the_postings_own_words(ap
 
 
 def test_a_card_no_longer_tracked_says_so(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     for key in ("0123456789abcdef", board.card("Acme AI")[1]["key"][::-1]):
         response = board.get(f"/api/cards/{key}")
@@ -57,7 +50,7 @@ def test_a_card_no_longer_tracked_says_so(app, sample_jobs, board):
 
 
 def test_the_detail_shows_the_full_fit_breakdown(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     fit = _detail(board)["fit"]
 
@@ -84,7 +77,7 @@ def test_the_detail_shows_the_full_fit_breakdown(app, sample_jobs, board):
 
 
 def test_each_fit_strength_shows_the_postings_words_next_to_the_fact_bank_bullet_proving_it(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     strengths = _detail(board)["fit"]["strengths"]
 
@@ -108,7 +101,7 @@ def test_each_fit_strength_shows_the_postings_words_next_to_the_fact_bank_bullet
 
 
 def test_the_fit_gaps_say_which_are_not_in_the_cv_and_which_the_fact_bank_doesnt_prove(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     assert _detail(board)["fit"]["gaps"] == [
         {"kind": "Not in your CV", "terms": ["AI Product Management", "Generative AI"]},
@@ -132,7 +125,7 @@ def _applied(app, uid: str, status: str, detail: str, *screenshots: Path) -> Non
 
 def test_the_detail_shows_everything_that_happened_to_the_job_in_order(app, sample_jobs, board, monkeypatch):
     found = _happened(monkeypatch, days=10)
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _happened(monkeypatch, days=4)
     app.prepare(uid, check_live=False)
     _applied(app, uid, "blocked", "2 question(s) need your answer")
@@ -164,15 +157,15 @@ def test_the_detail_shows_everything_that_happened_to_the_job_in_order(app, samp
         "Every Pending question answered: back to Qualified",
         "Sent, but no confirmation was seen: Unconfirmed until an email or you confirm it",
         "Submitted, confirmed by you: application id ACME-7781 in the confirmation email",
-        "Waiting for a Response",
-        "Response: interview (first call booked)"]
+        "No Response yet",
+        "Response: Interview (first call booked)"]
     assert timeline[-3]["when"] == f"yesterday at {yesterday:%H:%M}"
     assert timeline[-1]["when"] == f"today at {today:%H:%M}"
     assert timeline[0]["when"] == f"{found:%b} {found.day}, {found.year} at {found:%H:%M}"
 
 
 def test_the_detail_links_to_the_posting_and_the_application_page(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     assert _detail(board)["links"] == [
         {"label": "The posting", "url": "https://boards.greenhouse.io/acmeai/jobs/1001"},
@@ -181,7 +174,7 @@ def test_the_detail_links_to_the_posting_and_the_application_page(app, sample_jo
 
 
 def test_a_link_that_isnt_a_web_address_is_never_offered(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, url="javascript:alert(document.cookie)", apply_url="file:///C:/Windows/win.ini")
 
     assert _detail(board)["links"] == []
@@ -216,7 +209,7 @@ def _with_files(app, workspace: Path, uid: str) -> dict[str, Path]:
 
 
 def test_the_tailored_cv_the_cover_letter_and_the_screenshots_open_from_the_card(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     made = _with_files(app, workspace, uid)
 
     files = _detail(board)["files"]
@@ -254,7 +247,7 @@ def _raw(board, path: str, **headers) -> tuple[int, bytes]:
 
 
 def test_a_path_in_place_of_a_file_key_is_refused(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     made = _with_files(app, workspace, uid)
     key = board.card("Acme AI")[1]["key"]
     opened = _detail(board)["files"][0]["open"]
@@ -281,9 +274,9 @@ def test_a_path_in_place_of_a_file_key_is_refused(app, sample_jobs, board, works
 
 
 def test_a_file_of_another_job_is_refused_on_this_jobs_card(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _with_files(app, workspace, uid)
-    _tracked(app, sample_jobs, "PayLatam")
+    tracked(app, sample_jobs, "PayLatam")
     acme_file = _detail(board)["files"][1]["open"].rsplit("/", 1)[1]
     pay = board.card("PayLatam")[1]["key"]
 
@@ -294,7 +287,7 @@ def test_a_file_of_another_job_is_refused_on_this_jobs_card(app, sample_jobs, bo
 
 
 def test_a_file_recorded_outside_the_data_folder_is_never_offered_or_served(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     made = _with_files(app, workspace, uid)
     offered = _detail(board)["files"][0]["open"]
     elsewhere = workspace / "elsewhere"
@@ -310,7 +303,7 @@ def test_a_file_recorded_outside_the_data_folder_is_never_offered_or_served(app,
 
 
 def test_a_file_reached_through_a_link_out_of_the_data_folder_is_refused(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     made = _with_files(app, workspace, uid)
     offered = _detail(board)["files"][0]["open"]
     folder = made["Tailored CV"].parent
@@ -333,7 +326,7 @@ def _link_folder(link: Path, target: Path) -> None:
 
 
 def test_only_documents_and_pictures_are_served(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _with_files(app, workspace, uid)
     app.tracker.update_job(uid, cover_letter=str(workspace / "data" / "tracker.db"))
 
@@ -342,14 +335,14 @@ def test_only_documents_and_pictures_are_served(app, sample_jobs, board, workspa
 
 
 def test_the_master_cv_used_as_it_is_is_not_a_tailored_cv_and_is_not_served(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, cv_version=str(app.s.path("master_cv")))  # the CV assessment kept it as it is
 
     assert _detail(board)["files"] == [{"label": "CV", "note": "No Tailored CV: your master CV is used as it is"}]
 
 
 def test_a_file_no_longer_there_says_so(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     made = _with_files(app, workspace, uid)
     offered = _detail(board)["files"][2]["open"]
     made["Screenshot: the filled form"].unlink()
@@ -361,7 +354,7 @@ def test_a_file_no_longer_there_says_so(app, sample_jobs, board, workspace):
 
 
 def test_a_file_is_never_served_to_another_sites_page(app, sample_jobs, board, workspace):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _with_files(app, workspace, uid)
     opened = _detail(board)["files"][2]["open"]
 
@@ -390,15 +383,6 @@ CODES = re.compile(  # internal codes, never plain words that happen to share th
     r"|In Review|Info Requested")
 
 
-def _texts(node) -> list[str]:
-    """Every text a response holds, but its opaque keys."""
-    if isinstance(node, dict):
-        return [t for k, v in node.items() if k != "key" for t in _texts(v)]
-    if isinstance(node, list):
-        return [t for v in node for t in _texts(v)]
-    return [str(node)]
-
-
 def test_the_detail_carries_no_internal_ids_or_codes(app, sample_jobs, board, workspace):
     app.ingest(sample_jobs)
     app.evaluate()
@@ -423,10 +407,10 @@ def test_the_detail_carries_no_internal_ids_or_codes(app, sample_jobs, board, wo
     details = [_detail_of(board, key) for key in keys]
 
     assert len(details) == 11 and any(d.get("fit") for d in details) and any(d["files"] for d in details)
-    words = _texts([{**d, "links": [link["label"] for link in d["links"]]} for d in details])  # links: the posting's
+    words = texts([{**d, "links": [link["label"] for link in d["links"]]} for d in details])  # links: the posting's
     assert [t for t in words if CODES.search(t)] == []
     ids = [r["uid"] for r in app.tracker.jobs()] + [a["app_id"] for a in app.tracker.applications()]
-    assert [i for i in ids if any(i[:8] in t for t in _texts(details))] == []
+    assert [i for i in ids if any(i[:8] in t for t in texts(details))] == []
     assert board.get(f"/api/cards/{acme}").status_code == 404  # a Job's own id never opens its card
 
 

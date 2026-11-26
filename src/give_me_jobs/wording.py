@@ -3,6 +3,8 @@ outcome of preparing its materials, and a Run's Apply mode and status. The codes
 board; every Candidate-facing line uses these words instead."""
 from __future__ import annotations
 
+from . import records
+
 STAGES = {"new": "New (not scored yet)", "qualified": "Qualified", "review": "In the review queue",
           "prepared": "Ready", "blocked": "Blocked", "manual": "Manual (you apply on the employer's site)",
           "applied": "Has an Application", "low_fit": "Low fit", "filtered_out": "Filtered out", "closed": "Closed"}
@@ -15,8 +17,15 @@ COVER_LETTERS = {"not_needed": "No Cover letter: this Job doesn't need one",
                  "draft": "Draft: waiting for your approval (only an approved letter is ever sent)",
                  "approved": "Approved: this letter is sent with the application",
                  "dropped": "Dropped: this Job is applied to without a Cover letter",
-                 "missing": "The application form requires a Cover letter, and none could be written"}
+                 "missing": "The application form requires a Cover letter, and none could be written",
+                 "sent": "Sent with the application"}
 APPLY_MODES = {"dry_run": "Dry run", "assisted": "Assisted", "auto": "Auto"}
+HIRING_SYSTEMS = ("greenhouse", "lever", "ashby", "workable", "smartrecruiters")  # whose public job boards Runs read
+JOB_SITES = ("remotive", "remoteok", "himalayas", "jobicy", "getonbrd", "weworkremotely")
+SOURCES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workable": "Workable",
+           "smartrecruiters": "SmartRecruiters", "remotive": "Remotive", "remoteok": "Remote OK",
+           "himalayas": "Himalayas", "jobicy": "Jobicy", "getonbrd": "Get on Board",
+           "weworkremotely": "We Work Remotely"}  # where a Job was found, by the name the Candidate knows it by
 RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
 
 
@@ -31,8 +40,8 @@ def eligibility(code: str | None) -> str:
 
 
 def eligibility_evidence(code: str | None, evidence: str | None) -> str:
-    """A Job's Eligibility in plain words, with the evidence stored with it (stored as "<CODE>: <evidence>")."""
-    said = (evidence or "").removeprefix(f"{code}: ").strip() if code else (evidence or "").strip()
+    """A Job's Eligibility in plain words, with the evidence stored with it (see records.eligibility_summary)."""
+    said = "; ".join(records.eligibility_evidence(code, evidence))
     return f"{eligibility(code)} ({said})" if said and said != code else eligibility(code)
 
 
@@ -42,10 +51,29 @@ def prepared(status: str) -> str:
 
 
 SUBMISSIONS = {"Submitted": "Submitted", "Pending": "Unconfirmed", "Failed": "Not sent (the attempt failed)"}
-APPLICATION_STATUSES = {"Applied": "no Response yet", "In Review": "Response: In review",
-                        "Assessment": "Response: Assessment", "Interview": "Response: Interview",
-                        "Info Requested": "Response: Information requested", "Offer": "Offer",
-                        "Rejected": "Closed: Rejected", "Withdrawn": "Closed: Withdrawn by you"}
+APPLICATION_STATUSES = {"Applied": "No Response yet", "Unconfirmed": "Unconfirmed", "In Review": "In review",
+                        "Assessment": "Assessment", "Interview": "Interview",
+                        "Info Requested": "Information requested", "Offer": "Offer", "Rejected": "Rejected",
+                        "Withdrawn": "Withdrawn by you"}
+"""Where an Application stands (its current status, as the tracker stores it), in the glossary's words: the one map
+every Candidate-facing line words a status from."""
+RESPONSES = ("In Review", "Assessment", "Interview", "Info Requested")  # a Response neither an Offer nor an ending
+ENDINGS = ("Rejected", "Withdrawn")  # how a sent Application ended (Closed)
+
+
+def status(code: str | None) -> str:
+    """An Application's status in plain words, on its own ("In review", "Withdrawn by you")."""
+    return APPLICATION_STATUSES.get(code or "", (code or "unknown").replace("_", " "))
+
+
+def status_said(code: str | None) -> str:
+    """An Application's status as a line says it: a Response as one, an ending as Closed ("Response: In review",
+    "Closed: Rejected")."""
+    if code in RESPONSES:
+        return f"Response: {status(code)}"
+    if code in ENDINGS:
+        return f"Closed: {status(code)}"
+    return status(code)
 
 
 def application(row) -> str:
@@ -53,8 +81,8 @@ def application(row) -> str:
     said = SUBMISSIONS.get(row["submission_status"], "Not sent")
     if row["confirmation_evidence"]:
         said += f" ({row['confirmation_evidence']})"
-    status = APPLICATION_STATUSES.get(row["current_status"] or "")
-    return f"Application: {said}" + (f" · {status}" if status else "")
+    code = row["current_status"] or ""
+    return f"Application: {said}" + (f" · {status_said(code)}" if code in APPLICATION_STATUSES else "")
 
 
 def cover_letter(code: str) -> str:
@@ -65,6 +93,11 @@ def cover_letter(code: str) -> str:
 def apply_mode(code: str | None) -> str:
     """An Apply mode in plain words."""
     return APPLY_MODES.get(code or "", (code or "unknown").replace("_", " ").capitalize())
+
+
+def source(code: str | None) -> str:
+    """Where a Job was found (a hiring system or a job site), by the name the Candidate knows it by."""
+    return SOURCES.get(code or "", (code or "").replace("_", " ").title())
 
 
 def run_status(code: str | None) -> str:

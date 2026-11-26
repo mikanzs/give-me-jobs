@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .. import records
 from ..textutil import fold
 
 BR_CITIES = ["sao paulo", "rio de janeiro", "brasilia", "belo horizonte", "curitiba", "florianopolis", "porto alegre",
@@ -70,7 +71,7 @@ class Eligibility:
 
     @property
     def summary(self) -> str:
-        return f"{self.status}: " + "; ".join(self.evidence + self.notes)
+        return records.eligibility_summary(self.status, self.evidence + self.notes)
 
 
 def _has(text: str, term: str) -> bool:

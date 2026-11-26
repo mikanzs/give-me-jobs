@@ -6,8 +6,8 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match, cover_letter, freshness, wording
-from .actions import Actions, reuse_file
+from . import answers, ats_match, cover_letter, freshness, records, wording
+from .actions import Actions
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -42,8 +42,7 @@ class App:
         self.fit_prefs = fit_preferences(settings)
         self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
         self.assessment = Assessment(settings, self.tracker, self.profile, self.tax, self.inputs)
-        self.approved_path = reuse_file(settings)
-        self.actions = Actions(settings, self.tracker, self.approved_path)  # the Candidate's own updates
+        self.actions = Actions(settings, self.tracker)  # the Candidate's own updates
         self.letters = cover_letter.Letters(self.tracker, self._write_letter)  # Cover letter approval
 
     # ------------------------------------------------------------------ ingest
@@ -72,7 +71,7 @@ class App:
         if refusal:  # scoring against an empty Fact bank is meaningless: the jobs wait in `new`
             return {**out, **refusal}
         rows = [self.tracker.job(u) for u in uids] if uids else self.tracker.jobs(stage="new")
-        max_age = int(self.s.get("search.max_age_days", 14))
+        max_age = self.s.max_age_days
         thresholds = self.s.thresholds
         for j in rows:
             if j is None or (j["stage"] != "new" and not force) or j["stage"] in freshness.PAST_APPLYING:
@@ -81,7 +80,7 @@ class App:
             uid, notes, before = j["uid"], [], ats_match.ats_of(j)
             age = days_old(j["published_at"])
             if age_filter and age is not None and age > max_age:
-                self.tracker.update_job(uid, stage="filtered_out", notes=f"stale: published {age} days ago")
+                self.tracker.update_job(uid, stage="filtered_out", notes=records.STALE.write(days=age))
                 out["filtered"] += 1
                 continue
             tier, why = role.classify_title(j["title"])
@@ -138,7 +137,8 @@ class App:
                                                             "unmet_mandatory": fit.unmet_mandatory,
                                                             "cover_letter_recommended": fit.cover_letter_recommended}, ensure_ascii=False),
                                     notes=" | ".join(notes))
-            self.tracker.event(uid, "evaluated", f"{stage} score={fit.total} ({fit.method}) eligibility={el.status}")
+            self.tracker.event(uid, "evaluated", records.EVALUATED.write(
+                stage=stage, score=fit.total, method=fit.method, eligibility=el.status))
             if ats and before and before.get("tailoring"):
                 self.assessment.keep_tailoring(self.llm, uid, before["tailoring"])
             if stage == "qualified":
@@ -214,7 +214,7 @@ class App:
                 return {"status": "closed", "detail": why}
         a = self.assess_cv(j["uid"])
         if a.decision == cv_ats.MANUAL:
-            self.tracker.update_job(j["uid"], stage="blocked", notes="CV manual review: " + "; ".join(a.reasons))
+            self.tracker.update_job(j["uid"], stage="blocked", notes=f"{records.CV_REVIEW}: " + "; ".join(a.reasons))
             return {"status": "manual_review", "detail": a.reasons}
         cv_path, changes, tailored = build_cv(self.s, self.llm, self.profile, self.tax, self.tracker.job(j["uid"]), a)
         if tailored is not None:
@@ -235,21 +235,24 @@ class App:
                     cover, letter = self._write_letter(self.tracker.job(j["uid"])), cover_letter.DRAFT
                 except Exception as e:
                     if required:
-                        self.tracker.update_job(j["uid"], stage="blocked", notes=f"cover letter required: {e}",
+                        self.tracker.update_job(j["uid"], stage="blocked",
+                                                notes=f"{records.COVER_LETTER_REQUIRED}: {e}",
                                                 cover_letter_state=cover_letter.MISSING, cover_letter_required=1)
                         return {"status": "blocked", "detail": str(e)}
                     why += f" — skipped: {e}"
         self.tracker.update_job(j["uid"], cv_version=str(cv_path), cover_letter=str(cover) if cover else "",
                                 cover_letter_state=letter, cover_letter_required=int(required))
-        self.tracker.event(j["uid"], "prepared", f"cv={Path(cv_path).name} ({a.decision}); cover={'yes' if cover else 'no'} ({why})")
+        self.tracker.event(j["uid"], "prepared", records.PREPARED.write(cv=Path(cv_path).name, decision=a.decision,
+                                                                        cover="yes" if cover else "no", why=why))
         self.tracker.commit()
         return {"status": "prepared", "cv": str(cv_path), "cover": str(cover) if cover else None,
                 "decision": a.decision, "changes": changes, "cover_reason": why}
 
     # ------------------------------------------------------------------- apply
     def _approved(self, uid: str) -> dict:
-        approved = {fold(k): v for k, v in (self.s.answers.get("approved_answers") or {}).items()}
-        approved.update({fold(k): v for k, v in self.actions.reused().items()})
+        """The answers a form for this Job gets, by question (folded): the Candidate's answers to specific questions
+        (see answers.approved), then their answers to this Job's own Pending questions."""
+        approved = {fold(k): v for k, v in answers.approved(self.s).items()}
         approved.update({fold(k): v for k, v in self.tracker.answered(uid).items()})
         return approved
 
@@ -298,7 +301,7 @@ class App:
             return "posting contains AI-directed instructions — apply manually"
         if j["cv_assessment"] == cv_ats.MANUAL:
             return "CV needs manual review"
-        if mode == "auto" and self.tracker.applications_today() >= int(self.s.get("apply.max_per_day", 5)):
+        if mode == "auto" and self.tracker.applications_today() >= self.s.max_per_day:
             return "daily application cap reached"
         return None
 
@@ -322,7 +325,8 @@ class App:
                       cv_path=j["cv_version"], cover_path=j["cover_letter"] or None, source=j["source"],
                       approved=self._approved(j["uid"]), free_text=self._drafter(j))
         res = engine.apply_to_job(j, ctx, mode, self.s, headless=self.s.get("apply.headless", True) if headless is None else headless)
-        if res.status == "blocked" and any("cover letter required" in b["reason"] for b in res.blocks) and not j["cover_letter"]:
+        if (res.status == "blocked" and not j["cover_letter"]
+                and any(b["reason"].startswith(records.COVER_LETTER_REQUIRED) for b in res.blocks)):
             prep = self.prepare(j["uid"], check_live=False, form_requires_cover=True)
             if prep.get("cover"):
                 return self.apply(j["uid"], mode, headless)
@@ -343,7 +347,7 @@ class App:
         uid = j["uid"]
         cv_name = Path(j["cv_version"]).name if j["cv_version"] else ""
         cover_name = Path(j["cover_letter"]).name if j["cover_letter"] else "No"
-        fu = add_business_days(date.today(), int(self.s.get("monitor.follow_up_business_days", 10))).isoformat()
+        fu = add_business_days(date.today(), self.s.follow_up_days).isoformat()
         if res.status == "submitted":
             self.tracker.record_application(uid, application_url=j["apply_url"], cv_version=cv_name, cover_letter=cover_name,
                                             application_date=today(), submission_status="Submitted", current_status="Applied",

@@ -31,7 +31,7 @@ class Changes:
         the cards and in the header read from the clock)."""
         with self.lock:
             if self.conn is None:
-                Tracker(self.path).conn.close()  # the tracker exists, with its tables, before it is watched
+                Tracker(self.path).close()  # the tracker exists, with its tables, before it is watched
                 self.conn = sqlite3.connect(str(self.path), check_same_thread=False)
             seen = self.conn.execute("PRAGMA data_version").fetchall()[0][0]  # read to the end: no read stays open
             if seen != self.seen:

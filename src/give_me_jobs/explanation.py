@@ -99,13 +99,13 @@ GAP_WORDS = {"not_in_cv": "Not in your CV", "unproven": "You may have it, but yo
 
 
 def _evidence(pairs: list[dict], bullets: dict[str, str] | None) -> list[str]:
-    """Each pair as the posting's words over the Fact bank bullet; a bullet no longer in the Fact bank isn't shown."""
+    """Each pair as the posting's words over the Fact bank bullet's (never its id); a bullet no longer in the Fact
+    bank isn't shown."""
     lines = []
     for p in pairs:
-        if bullets is not None and p["bullet_id"] not in bullets:
+        if p["bullet_id"] not in (bullets or {}):
             continue
-        text = f': "{bullets[p["bullet_id"]]}"' if bullets else ""
-        lines += [f'        The posting: "{p["quote"]}"', f"        Your Fact bank ({p['bullet_id']}){text}"]
+        lines += [f'        The posting: "{p["quote"]}"', f'        Your Fact bank: "{bullets[p["bullet_id"]]}"']
     return lines
 
 

@@ -7,20 +7,12 @@ import pytest
 from give_me_jobs.apply import engine
 from give_me_jobs.apply.fields import Context
 
+from helpers import chromium_ok
+
 FORM = (Path(__file__).parent / "fixtures" / "form.html").resolve().as_uri()
 
 
-def _chromium_ok():
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        return True
-    except Exception:
-        return False
-
-
-pytestmark = pytest.mark.skipif(not _chromium_ok(), reason="playwright chromium not installed")
+pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
 
 
 def _ctx(app, tmp_path, **answers):

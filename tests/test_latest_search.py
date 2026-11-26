@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from give_me_jobs import db, runs
 
-from helpers import jobs_file
+from helpers import jobs_file, texts
 
 ACME, PAYLATAM, GRINGO, SAASY, TIMEZONECO, TRAPPY, OLDCO = 0, 2, 3, 4, 8, 9, 10  # sample jobs
 
@@ -125,22 +125,13 @@ CODES = re.compile(  # internal codes, never plain words that happen to share th
     r"|(?:ELIGIBLE|LIKELY|UNCLEAR|INELIGIBLE|READY|LIGHT_OPTIMIZATION|CUSTOM_CV|MANUAL_REVIEW)")
 
 
-def _texts(node) -> list[str]:
-    """Every text a response holds, but its opaque keys."""
-    if isinstance(node, dict):
-        return [t for k, v in node.items() if k not in ("key", "run") for t in _texts(v)]
-    if isinstance(node, list):
-        return [t for v in node for t in _texts(v)]
-    return [str(node)]
-
-
 def test_the_latest_search_carries_no_internal_ids_or_codes(app, tmp_path, board):
     _run(app, tmp_path)  # every sample job
     app.tracker.start_run("auto")  # a Run in progress, finding nothing yet
 
     searches = [_search(board, f"/api/search/{run['key']}") for run in _search(board)["runs"]]
 
-    words = _texts(searches)
+    words = texts(searches, skip=("key", "run"))
     assert len(searches) == 2 and len(searches[1]["jobs"]) == 6 and len(searches[1]["filtered"]) == 5
     assert [t for t in words if CODES.search(t)] == []
     assert [r["uid"] for r in app.tracker.jobs() if any(r["uid"][:8] in t for t in words)] == []

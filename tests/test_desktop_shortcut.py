@@ -190,3 +190,37 @@ def test_creating_the_shortcut_again_replaces_it_rather_than_adding_a_second(wor
 
     assert sorted(p.name for p in desktop.iterdir()) == ["give-me-jobs.lnk", "notes.txt"]
     assert Path(read_shortcut(desktop / "give-me-jobs.lnk")["folder"]) == kept
+
+
+# ------------------------------------------------- a board that can't start, started where nobody sees a terminal
+BROKEN = "search: [this list never closes\n"  # shared defaults the board can't read
+
+
+def test_a_board_that_cant_start_says_why_in_plain_words_and_logs_the_details(workspace):
+    from helpers import gmj
+    (workspace / "config" / "settings.yaml").write_text(BROKEN, encoding="utf-8")
+
+    started = gmj("ui")
+
+    said = started.stdout + started.stderr
+    assert started.returncode == 1
+    assert said.strip().startswith("The Job board couldn't start") and "Traceback" not in said
+    log = (workspace / "data" / "logs" / "board.log").read_text(encoding="utf-8")
+    assert "Traceback" in log and "settings.yaml" in log  # the details, for whoever helps the Candidate
+    assert str(Path("data") / "logs" / "board.log") in said
+
+
+def test_started_without_a_console_a_board_that_cant_start_says_why_in_a_message(workspace, monkeypatch):
+    from give_me_jobs.board import shortcut
+    from helpers import gmj_in_process
+    shown = []
+    monkeypatch.setattr(shortcut, "message_box", shown.append)  # Windows' own message box, not shown in a test
+    monkeypatch.setattr(sys, "executable", str(Path(sys.executable).with_name("pythonw.exe")))  # the shortcut's
+    (workspace / "config" / "settings.yaml").write_text(BROKEN, encoding="utf-8")
+
+    started = gmj_in_process("ui")
+
+    assert started.exit_code == 1
+    [message] = shown
+    assert message.startswith("The Job board couldn't start") and "Traceback" not in message
+    assert "board.log" in message

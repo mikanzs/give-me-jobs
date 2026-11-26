@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
+from . import records
 from .models import ATS_SOURCES, Job
 from .textutil import now_iso, today
 
@@ -208,7 +209,7 @@ class Tracker:
 
     def set_status(self, job_uid: str, status: str, detail: str = "") -> None:
         self.conn.execute("UPDATE applications SET current_status=?, updated_at=? WHERE job_uid=?", (status, now_iso(), job_uid))
-        self.event(job_uid, "status", f"{status} {detail}".strip())
+        self.event(job_uid, "status", records.status_event(status, detail))
         self.conn.commit()
 
     def applications(self, where: str = "", params: tuple = ()) -> list[sqlite3.Row]:
@@ -228,6 +229,13 @@ class Tracker:
         """Everything that happened to the Job, oldest first: each event's time, kind and detail."""
         return self.conn.execute("SELECT at, kind, detail FROM events WHERE job_uid=? ORDER BY id", (job_uid,)).fetchall()
 
+    def timelines(self) -> dict[str, list[sqlite3.Row]]:
+        """Every Job's timeline (see `timeline`), by Job, read at once."""
+        out: dict[str, list[sqlite3.Row]] = {}
+        for event in self.conn.execute("SELECT job_uid, at, kind, detail FROM events ORDER BY id"):
+            out.setdefault(event["job_uid"], []).append(event)
+        return out
+
     def add_question(self, job_uid: str, question: str, field_type: str, options: list | None, reason: str) -> None:
         self.conn.execute(
             "INSERT OR IGNORE INTO pending_questions (job_uid, question, field_type, options, reason, created_at) VALUES (?,?,?,?,?,?)",
@@ -240,6 +248,11 @@ class Tracker:
              "WHERE q.answer IS NULL AND j.stage != 'closed'")
         return self.conn.execute(q + (" AND q.job_uid=?" if job_uid else "") + " ORDER BY q.id",
                                  (job_uid,) if job_uid else ()).fetchall()
+
+    def open_question_counts(self) -> dict[str, int]:
+        """How many unanswered Pending questions each Job has (Jobs with none are left out)."""
+        return dict(self.conn.execute(
+            "SELECT job_uid, COUNT(*) FROM pending_questions WHERE answer IS NULL GROUP BY job_uid").fetchall())
 
     def question(self, qid: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM pending_questions WHERE id=?", (qid,)).fetchone()
@@ -282,6 +295,15 @@ class Tracker:
         rows = self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (-1 if limit is None else limit,))
         return [_run(r) for r in rows]
 
+    def found_in(self, run_id: int | None) -> list[sqlite3.Row]:
+        """The Jobs this Run found first, in the order it found them."""
+        return self.conn.execute("SELECT * FROM jobs WHERE found_in_run=? ORDER BY rowid", (run_id,)).fetchall()
+
+    def found_counts(self) -> dict[int, int]:
+        """How many Jobs each Run found first (Runs that found none are left out)."""
+        return dict(self.conn.execute(
+            "SELECT found_in_run, COUNT(*) FROM jobs WHERE found_in_run IS NOT NULL GROUP BY found_in_run").fetchall())
+
     def latest_run(self) -> dict | None:
         """The most recent Run (the current one while it is in progress), or None before the first."""
         latest = self.runs(limit=1)
@@ -297,3 +319,6 @@ class Tracker:
 
     def commit(self) -> None:
         self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()

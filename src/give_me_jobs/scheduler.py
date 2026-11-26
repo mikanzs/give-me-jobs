@@ -13,11 +13,14 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .config import WEEK
+from .processes import NO_WINDOW
+
 MARK = "# give-me-jobs"
-DAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
+DAYS = {day: i for i, day in enumerate(WEEK)}
 DAY_NAMES = {"MON": "Monday", "TUE": "Tuesday", "WED": "Wednesday", "THU": "Thursday", "FRI": "Friday",
              "SAT": "Saturday", "SUN": "Sunday"}
-WEEKDAYS = "MON,TUE,WED,THU,FRI"
+WEEKDAYS = ",".join(WEEK[:5])
 INSTALL_HINT = "run setup again (or: uv run gmj schedule install)"
 
 
@@ -63,9 +66,7 @@ def scheduled_apply_mode(mode: str) -> tuple[str, str | None]:
 def run_days(settings) -> str:
     """The days of the weekday Run (Preferences `schedule.days`), in week order, as Task Scheduler names them;
     weekdays when none are set."""
-    chosen = settings.get("schedule.days") or []
-    chosen = {str(d).upper() for d in chosen} if isinstance(chosen, list) else set()
-    return ",".join(d for d in DAYS if d in chosen) or WEEKDAYS
+    return ",".join(settings.schedule.days)
 
 
 def days_words(days: str) -> str:
@@ -87,11 +88,18 @@ def _local_hm(hhmm: str, tz: str) -> tuple[int, int, int]:
     return local.hour, local.minute, (local.date() - target.date()).days
 
 
+def console_python() -> str:
+    """The Python the scheduled tasks run: the console one, as setup installs them, even from the board started
+    without a console (windowless pythonw.exe), so a Run's output goes to its log."""
+    exe = Path(sys.executable)
+    console = exe.with_name("python.exe")
+    return str(console) if exe.name.lower() == "pythonw.exe" and console.exists() else sys.executable
+
+
 def commands(settings) -> dict:
-    root, py = settings.root, sys.executable
-    tz = settings.get("schedule.timezone", "America/Sao_Paulo")
-    daily, weekly = settings.get("schedule.daily_time", "09:00"), settings.get("schedule.weekly_time", "08:30")
-    wday, days = settings.get("schedule.weekly_day", "MON"), run_days(settings)
+    root, py, when = settings.root, console_python(), settings.schedule
+    tz, daily, weekly, wday = when.timezone, when.daily_time, when.weekly_time, when.weekly_day
+    days = run_days(settings)
     when = {"daily": (days, *_local_hm(daily, tz)), "weekly": (wday, *_local_hm(weekly, tz))}
     claude = shutil.which("claude")  # a scheduled task starts without the terminal's PATH: keep what works now
     claude_dir = str(Path(claude).parent) if claude else None
@@ -127,7 +135,7 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"{cmd[0]} not found on PATH")
-    return subprocess.run([exe, *cmd[1:]], **kw)
+    return subprocess.run([exe, *cmd[1:]], **NO_WINDOW, **kw)
 
 
 def install(settings) -> str:
@@ -238,9 +246,8 @@ def uninstall(settings) -> str:
 
 def daemon(settings, run_daily, run_weekly, poll_s: int = 30) -> None:
     """Foreground loop for Docker/servers. Catches up a missed daily run if started late the same day."""
-    tz = ZoneInfo(settings.get("schedule.timezone", "America/Sao_Paulo"))
-    daily = settings.get("schedule.daily_time", "09:00")
-    wday, weekly = settings.get("schedule.weekly_day", "MON"), settings.get("schedule.weekly_time", "08:30")
+    when = settings.schedule
+    tz, daily, wday, weekly = ZoneInfo(when.timezone), when.daily_time, when.weekly_day, when.weekly_time
     days = run_days(settings)
     run_on = {DAYS[d] for d in days.split(",")}
     state_f = settings.data_dir / "daemon_state.json"

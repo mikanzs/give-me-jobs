@@ -63,7 +63,8 @@ def daily(app, run: dict | None = None) -> Path:
     run = run or {}
     new = t.jobs(where="discovered_at=?", params=(d,))
     qualified = [r for r in new if r["stage"] in ("qualified", "prepared", "applied", "blocked")]
-    best = [r for r in t.jobs(stage=["qualified", "prepared", "blocked", "manual", "review", "applied"]) if (r["fit_score"] or 0) >= 65][:8]
+    best = [r for r in t.jobs(stage=["qualified", "prepared", "blocked", "manual", "review", "applied"])
+            if (r["fit_score"] or 0) >= app.s.thresholds.review][:8]
     apps_today = t.applications("a.application_date=?", (d,))
     submitted = [a for a in apps_today if a["submission_status"] == "Submitted"]
     unconfirmed = [a for a in apps_today if a["submission_status"] == "Pending"]

@@ -8,14 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import gmj_in_process, job_of
-
-
-def _tracked(app, sample_jobs, company: str = "Acme AI") -> str:
-    """This company's sample Job found and evaluated; its uid."""
-    app.ingest([j for j in sample_jobs if j.company == company])
-    app.evaluate()
-    return job_of(app, company)["uid"]
+from helpers import gmj_in_process, tracked
 
 
 def _sent(app, uid: str, submission: str = "Submitted", status: str = "Applied", days_ago: int = 3) -> None:
@@ -30,11 +23,8 @@ def _sent(app, uid: str, submission: str = "Submitted", status: str = "Applied",
 def _move(board, company: str, to: str, **details):
     """Drags the company's card to the column `to` (its key), as the page does: from the page's own origin, with its
     token, and the details the move needs (evidence, response, ended)."""
-    page = board.get("/").text
-    token = re.search(r'<meta name="board-token" content="([^"]+)">', page).group(1)
     _, card = board.card(company)
-    return board.http.post("/api/move", json={"card": card["key"], "to": to, **details},
-                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": token})
+    return board.change("/api/move", {"card": card["key"], "to": to, **details})
 
 
 def _show(uid: str) -> str:
@@ -44,7 +34,7 @@ def _show(uid: str) -> str:
 
 
 def test_dragging_a_submitted_card_into_in_process_records_the_response(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _sent(app, uid)
 
     moved = _move(board, "Acme AI", "in_process", response="interview")
@@ -56,7 +46,7 @@ def test_dragging_a_submitted_card_into_in_process_records_the_response(app, sam
 
 
 def test_moving_into_in_process_asks_which_response_it_is(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _sent(app, uid)
 
     unsaid = _move(board, "Acme AI", "in_process")
@@ -70,7 +60,7 @@ def test_moving_into_in_process_asks_which_response_it_is(app, sample_jobs, boar
                     {"key": "interview", "label": "Interview"},
                     {"key": "information_requested", "label": "Information requested"}]}
     assert board.card("Acme AI")[0] == "Submitted"
-    assert "Application: Submitted · no Response yet" in _show(uid)
+    assert "Application: Submitted · No Response yet" in _show(uid)
 
 
 AMONG_SENT = {  # a sent Application's status, the move -> the column it lands in, what it says, what the CLI says
@@ -91,7 +81,7 @@ AMONG_SENT = {  # a sent Application's status, the move -> the column it lands i
 @pytest.mark.parametrize("what", AMONG_SENT)
 def test_a_card_moves_among_submitted_in_process_offer_and_closed(app, sample_jobs, board, what):
     status, to, details, column, reason, said = AMONG_SENT[what]
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _sent(app, uid, "Submitted", status)
 
     moved = _move(board, "Acme AI", to, **details)
@@ -103,12 +93,48 @@ def test_a_card_moves_among_submitted_in_process_offer_and_closed(app, sample_jo
     assert f"Application: Submitted · {said}" in _show(uid)
 
 
+def _timeline(board, company: str = "Acme AI") -> list[str]:
+    """What the card detail's timeline says happened to the company's Job, oldest first."""
+    opened = board.get(f"/api/cards/{board.card(company)[1]['key']}")
+    assert opened.status_code == 200, opened.text
+    return [event["what"] for event in opened.json()["timeline"]]
+
+
+def test_every_move_appears_in_the_jobs_timeline(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    _manual(app, uid)
+    dismissed = tracked(app, sample_jobs, "PayLatam")
+
+    moves = [_move(board, "Acme AI", "submitted", evidence="I applied myself on their site"),
+             _move(board, "Acme AI", "in_process", response="interview"), _move(board, "Acme AI", "offer"),
+             _move(board, "Acme AI", "closed", ended="withdrawn"),
+             _move(board, "PayLatam", "closed", ended="not_interested")]
+
+    assert [moved.status_code for moved in moves] == [200] * 5
+    assert _timeline(board)[-5:] == ["Submitted, confirmed by you: I applied myself on their site",
+                                     "No Response yet", "Response: Interview", "Offer", "Closed: Withdrawn by you"]
+    assert _timeline(board, "PayLatam")[-1] == "Closed: you're not interested"
+    assert app.tracker.job(dismissed)["stage"] == "closed"
+
+
+def test_moving_back_into_submitted_keeps_the_confirmation_that_was_seen(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    _sent(app, uid, "Submitted", "In Review")
+    app.tracker.record_application(uid, confirmation_evidence="thank you page, application id GH-48213")
+
+    moved = _move(board, "Acme AI", "submitted", evidence="the recruiter said it's back in the pile")
+
+    assert (moved.status_code, moved.json()) == (200, {"column": "Submitted"})
+    assert "Application: Submitted (thank you page, application id GH-48213)" in _show(uid)
+    assert "Submitted, confirmed by you: the recruiter said it's back in the pile" in _timeline(board)
+
+
 def _manual(app, uid: str) -> None:
     app.tracker.update_job(uid, stage="manual", notes="site requires an account login — apply manually")
 
 
 def test_a_manual_job_you_applied_to_yourself_moves_to_submitted_with_your_evidence(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _manual(app, uid)
     assert board.card("Acme AI")[0] == "Needs you"
 
@@ -118,7 +144,7 @@ def test_a_manual_job_you_applied_to_yourself_moves_to_submitted_with_your_evide
     column, card = board.card("Acme AI")
     assert (column, card["sent"]) == ("Submitted", "Submitted today")
     assert card["in_column"] == "In this column for less than an hour"
-    assert ("Application: Submitted (confirmed by you: I applied myself on their site) · no Response yet"
+    assert ("Application: Submitted (confirmed by you: I applied myself on their site) · No Response yet"
             in _show(uid))
     report = gmj_in_process("report")
     assert report.exit_code == 0, report.output
@@ -128,7 +154,7 @@ def test_a_manual_job_you_applied_to_yourself_moves_to_submitted_with_your_evide
 
 def test_an_unconfirmed_application_moves_to_submitted_with_your_evidence_and_keeps_when_it_was_sent(
         app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _sent(app, uid, "Pending", "Unconfirmed", days_ago=3)
 
     moved = _move(board, "Acme AI", "submitted", evidence="confirmation email, application id GH-48213")
@@ -137,7 +163,7 @@ def test_an_unconfirmed_application_moves_to_submitted_with_your_evidence_and_ke
     column, card = board.card("Acme AI")
     assert (column, card["sent"]) == ("Submitted", "Submitted 3 days ago")
     assert ("Application: Submitted (confirmed by you: confirmation email, application id GH-48213) · "
-            "no Response yet") in _show(uid)
+            "No Response yet") in _show(uid)
 
 
 INTO_SUBMITTED = {  # a card that may move into Submitted, once you say what confirms the submission
@@ -151,7 +177,7 @@ INTO_SUBMITTED = {  # a card that may move into Submitted, once you say what con
 @pytest.mark.parametrize("column", INTO_SUBMITTED)
 @pytest.mark.parametrize("evidence", [None, "   "])
 def test_moving_into_submitted_without_evidence_is_refused(app, sample_jobs, board, column, evidence):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     INTO_SUBMITTED[column](app, uid)
     before = _show(uid)
 
@@ -177,7 +203,7 @@ BEFORE_SUBMITTING = {  # a Job in a column before submitting: how it got there
 
 @pytest.mark.parametrize("state", BEFORE_SUBMITTING)
 def test_a_job_you_are_not_interested_in_moves_from_before_submitting_to_closed(app, sample_jobs, board, state):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, **BEFORE_SUBMITTING[state])
     assert board.card("Acme AI")[0] == state.split(",")[0]
 
@@ -193,7 +219,7 @@ def test_a_job_you_are_not_interested_in_moves_from_before_submitting_to_closed(
 
 
 def test_closing_a_job_asks_how_it_ended(app, sample_jobs, board):
-    qualified, sent = _tracked(app, sample_jobs), _tracked(app, sample_jobs, "PayLatam")
+    qualified, sent = tracked(app, sample_jobs), tracked(app, sample_jobs, "PayLatam")
     _sent(app, sent, "Submitted", "Interview")
 
     dismissed = [_move(board, "Acme AI", "closed", **details) for details in ({}, {"ended": "rejected"})]
@@ -210,7 +236,7 @@ def test_closing_a_job_asks_how_it_ended(app, sample_jobs, board):
 
 
 def test_moves_among_the_columns_after_submitting_show_in_the_reports(app, sample_jobs, board):
-    acme, paylatam = _tracked(app, sample_jobs), _tracked(app, sample_jobs, "PayLatam")
+    acme, paylatam = tracked(app, sample_jobs), tracked(app, sample_jobs, "PayLatam")
     _sent(app, acme)
     _sent(app, paylatam)
 
@@ -244,7 +270,7 @@ FROM = {  # a card in each kind of column, and how it got there
 
 @pytest.mark.parametrize("start,to", [(s, t) for s in FROM for t in AGENT_MANAGED if (s, t) != ("Review", "review")])
 def test_moves_into_the_columns_the_agent_manages_are_refused_with_a_reason(app, sample_jobs, board, start, to):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     FROM[start](app, uid)
     before = _show(uid)
 
@@ -290,7 +316,7 @@ IMPOSSIBLE = {  # a card in a column, the move -> why it is refused
 @pytest.mark.parametrize("what", IMPOSSIBLE)
 def test_every_other_move_is_refused_with_a_reason(app, sample_jobs, board, what):
     job, sent, to, reason = IMPOSSIBLE[what]
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     if job:
         app.tracker.update_job(uid, **job)
     if sent:
@@ -307,7 +333,7 @@ def test_every_other_move_is_refused_with_a_reason(app, sample_jobs, board, what
 
 
 def test_a_card_no_longer_on_the_board_is_refused(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     page = board.get("/").text
     token = re.search(r'<meta name="board-token" content="([^"]+)">', page).group(1)
     headers = {"Origin": board.server.url.rstrip("/"), "X-Board-Token": token}
@@ -316,13 +342,13 @@ def test_a_card_no_longer_on_the_board_is_refused(app, sample_jobs, board):
     unreadable = board.http.post("/api/move", content=b"not json", headers=headers)
 
     assert (gone.status_code, gone.json()) == (
-        409, {"error": "This Job is no longer on the board. Reload the board and try again."})
+        409, {"error": "This Job isn't on the board any more. Reload the board."})
     assert (unreadable.status_code, unreadable.json()) == (
         400, {"error": "The board couldn't read this change. Reload the board and try again."})
 
 
 def test_a_move_without_the_page_token_is_refused_and_changes_nothing(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _sent(app, uid)
     _, card = board.card("Acme AI")
 
@@ -334,7 +360,7 @@ def test_a_move_without_the_page_token_is_refused_and_changes_nothing(app, sampl
 
 
 def test_a_move_the_page_could_not_have_sent_is_refused_with_a_reason(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _sent(app, uid)
 
     nowhere = _move(board, "Acme AI", ["closed"])

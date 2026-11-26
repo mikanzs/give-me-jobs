@@ -37,6 +37,16 @@ def desktop() -> Path:
         ctypes.windll.ole32.CoTaskMemFree(found)
 
 
+def windowless() -> bool:
+    """Whether this is the windowless Python the shortcut starts: nothing it prints is ever seen."""
+    return Path(sys.executable).name.lower() == "pythonw.exe"
+
+
+def message_box(text: str) -> None:
+    """Tell the Candidate something in a Windows message box: the only way a windowless board can."""
+    ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x10)  # MB_OK | MB_ICONERROR
+
+
 def main(argv: list[str] | None = None) -> None:
     """`python -m give_me_jobs.board.shortcut [project root]`: the setup step, run by setup.ps1."""
     from ..config import find_root

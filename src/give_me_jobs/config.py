@@ -58,6 +58,25 @@ class Thresholds:
     prefilter: int = 45
 
 
+WEEK = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")  # the days, as Task Scheduler names them, in week order
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """When the Runs happen (Preferences `schedule.*`): the weekday Run's days (in week order) and time, and the
+    weekly review's day and time, in this time zone."""
+    days: tuple[str, ...] = WEEK[:5]
+    daily_time: str = "09:00"
+    weekly_day: str = "MON"
+    weekly_time: str = "08:30"
+    timezone: str = "America/Sao_Paulo"
+
+
+MAX_AGE_DAYS = 14  # search.max_age_days: an older posting is filtered out, unless it has no date
+MAX_PER_DAY = 5  # apply.max_per_day: the most applications auto mode submits in a day
+FOLLOW_UP_DAYS = 10  # monitor.follow_up_business_days: when to follow up on an Application with no Response
+
+
 @dataclass
 class Settings:
     root: Path
@@ -71,6 +90,10 @@ class Settings:
             node = node[part]
         return node
 
+    def with_changes(self, changes: dict[str, Any]) -> Settings:
+        """These settings as they read once these changes (by dotted key) are saved on top of them."""
+        return Settings(self.root, _deep_merge(self.raw, nested(changes)))
+
     @property
     def thresholds(self) -> Thresholds:
         """The scoring thresholds, from the Preferences, with their defaults."""
@@ -78,6 +101,33 @@ class Settings:
         return Thresholds(apply=int(self.get("scoring.apply_threshold", default.apply)),
                           review=int(self.get("scoring.review_threshold", default.review)),
                           prefilter=int(self.get("scoring.heuristic_prefilter", default.prefilter)))
+
+    @property
+    def schedule(self) -> Schedule:
+        """When the Runs happen, from the Preferences, with their defaults (weekdays when no day is chosen)."""
+        default = Schedule()
+        chosen = self.get("schedule.days")
+        chosen = {str(day).upper() for day in chosen} if isinstance(chosen, list) else set()
+        return Schedule(days=tuple(day for day in WEEK if day in chosen) or default.days,
+                        daily_time=str(self.get("schedule.daily_time", default.daily_time)),
+                        weekly_day=str(self.get("schedule.weekly_day", default.weekly_day)),
+                        weekly_time=str(self.get("schedule.weekly_time", default.weekly_time)),
+                        timezone=str(self.get("schedule.timezone", default.timezone)))
+
+    @property
+    def max_age_days(self) -> int:
+        """The oldest posting the search considers, in days."""
+        return int(self.get("search.max_age_days", MAX_AGE_DAYS))
+
+    @property
+    def max_per_day(self) -> int:
+        """The most applications auto mode submits in a day."""
+        return int(self.get("apply.max_per_day", MAX_PER_DAY))
+
+    @property
+    def follow_up_days(self) -> int:
+        """How many business days after it was sent an Application with no Response is followed up."""
+        return int(self.get("monitor.follow_up_business_days", FOLLOW_UP_DAYS))
 
     def path(self, key: str) -> Path:
         return (self.root / self.get(f"paths.{key}")).resolve()
@@ -132,6 +182,28 @@ class Settings:
         if isinstance(own, list):
             return [c for c in own if isinstance(c, dict)]
         return (_load_yaml(self.path("companies")) or {}).get("companies", []) or []
+
+
+def nested(changes: dict[str, Any]) -> dict:
+    """Changes by dotted key ("apply.mode") as the nested sections a settings file holds them in."""
+    out: dict = {}
+    for dotted, value in changes.items():
+        node = out
+        *parents, last = dotted.split(".")
+        for part in parents:
+            node = node.setdefault(part, {})
+        node[last] = value
+    return out
+
+
+def write_yaml(path: Path, notes: str, data: dict) -> None:
+    """One of the Candidate's own YAML files (their Preferences, their Application answers), written whole: its
+    opening notes, then `data`. Never a half-written file, even if the board stops mid-save."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".saving")
+    temporary.write_text(notes.rstrip("\n") + "\n\n" + yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+                         encoding="utf-8")
+    os.replace(temporary, path)
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

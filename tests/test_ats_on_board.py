@@ -5,18 +5,11 @@ candidate. The AI is faked."""
 import re
 from dataclasses import replace
 
-from helpers import ACME_RATINGS, ACME_REQUIREMENTS, evaluated, job_of, ratings
-
-
-def _tracked(app, sample_jobs, company: str = "Acme AI") -> str:
-    """This company's sample Job found and evaluated (no AI: a rough estimate); its uid."""
-    app.ingest([j for j in sample_jobs if j.company == company])
-    app.evaluate()
-    return job_of(app, company)["uid"]
+from helpers import ACME_RATINGS, ACME_REQUIREMENTS, evaluated, ratings, texts, tracked
 
 
 def test_a_card_on_a_known_system_says_how_that_system_would_likely_show_the_match(app, sample_jobs, board):
-    _tracked(app, sample_jobs)  # Acme AI's posting is on Greenhouse
+    tracked(app, sample_jobs)  # Acme AI's posting is on Greenhouse
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)  # 73%, Tier C
 
     ats = board.card("Acme AI")[1]["ats"]
@@ -26,7 +19,7 @@ def test_a_card_on_a_known_system_says_how_that_system_would_likely_show_the_mat
 
 
 def test_a_rough_estimate_is_never_put_in_the_systems_own_words(app, sample_jobs, board):
-    _tracked(app, sample_jobs)  # on Greenhouse, but no AI
+    tracked(app, sample_jobs)  # on Greenhouse, but no AI
 
     ats = board.card("Acme AI")[1]["ats"]
 
@@ -42,7 +35,7 @@ TAILORED_RATINGS = ratings(  # how the AI reads the Tailored CV: Cloud is now pl
 def _tailored(app, sample_jobs) -> str:
     """Acme AI evaluated at 73% (Tier C), then lightly optimised into a Tailored CV the AI reads at 82% (Tier B); its
     uid."""
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
     app.llm.payload["ratings"] = TAILORED_RATINGS
     app.prepare(uid, check_live=False)
@@ -58,7 +51,7 @@ def test_a_tailored_card_shows_the_match_before_and_after_tailoring(app, sample_
 
 
 def test_a_card_whose_cv_wasnt_tailored_shows_no_before_and_after(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     assert "tailoring" not in board.card("Acme AI")[1]["ats"]
@@ -72,7 +65,7 @@ def _detail(board, company: str = "Acme AI") -> dict:
 
 
 def test_the_detail_gives_the_match_with_its_up_to_range_its_tier_and_the_systems_own_words(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     ats = _detail(board)["ats"]
@@ -84,7 +77,7 @@ def test_the_detail_gives_the_match_with_its_up_to_range_its_tier_and_the_system
 
 
 def test_the_detail_of_a_rough_estimate_has_no_tier_and_no_systems_words(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     ats = _detail(board)["ats"]
 
@@ -98,7 +91,7 @@ REST = "Shipped a REST API and webhooks for payment status, cutting merchant int
 
 def test_the_detail_lists_each_requirement_with_the_postings_words_its_rating_and_the_cv_evidence(app, sample_jobs,
                                                                                                    board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     must, nice = _detail(board)["ats"]["requirements"]
@@ -124,7 +117,7 @@ PAYOUTS_API = ("Led the payouts API platform from pilot to general availability,
 
 def test_the_detail_of_a_rough_estimate_lists_the_postings_keywords_and_what_tailoring_could_surface(app, sample_jobs,
                                                                                                      board):
-    _tracked(app, sample_jobs)  # no AI; the master CV never says "technical product management"
+    tracked(app, sample_jobs)  # no AI; the master CV never says "technical product management"
 
     required = _detail(board)["ats"]["requirements"][0]
 
@@ -138,7 +131,7 @@ def test_the_detail_of_a_rough_estimate_lists_the_postings_keywords_and_what_tai
 
 
 def test_the_detail_shows_the_three_checks_apart_from_the_percent_in_plain_words(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     checks = _detail(board)["ats"]["checks"]
@@ -169,7 +162,7 @@ def test_the_detail_shows_the_three_checks_apart_from_the_percent_in_plain_words
 
 
 def test_the_detail_shows_the_employers_system_with_its_tips_and_how_far_its_model_is_verified(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     system = _detail(board)["ats"]["system"]
@@ -213,7 +206,7 @@ def test_the_detail_shows_the_match_before_and_after_tailoring_and_the_decision_
 
 
 def test_the_detail_says_how_the_match_is_calculated_and_what_it_is_not(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
 
     ats = _detail(board)["ats"]
@@ -225,9 +218,9 @@ def test_the_detail_says_how_the_match_is_calculated_and_what_it_is_not(app, sam
 
 
 def test_a_job_without_a_calculated_match_shows_no_ats_number_anywhere(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, ats_explanation=None)  # scored before ATS matches were worked out
-    _tracked(app, sample_jobs, "Gringo Corp")  # filtered out before any ATS match
+    tracked(app, sample_jobs, "Gringo Corp")  # filtered out before any ATS match
 
     for company in ("Acme AI", "Gringo Corp"):
         response = board.get(f"/api/cards/{board.card(company)[1]['key']}")
@@ -241,24 +234,15 @@ CODES = re.compile(  # internal codes: snake_case (rating and status codes, answ
     r"|\.yaml\b|\.docx\b|\.pdf\b", re.IGNORECASE)
 
 
-def _texts(node) -> list[str]:
-    """Every text a response holds (its values: the keys are the page's handles, never shown)."""
-    if isinstance(node, dict):
-        return [t for v in node.values() for t in _texts(v)]
-    if isinstance(node, list):
-        return [t for v in node for t in _texts(v)]
-    return [str(node)]
-
-
 def test_the_breakdown_carries_no_internal_ids_codes_or_file_names(app, sample_jobs, board):
     _tailored(app, sample_jobs)  # AI estimate, tailored, on Greenhouse: every part of the breakdown is there
     company = _elsewhere(app, sample_jobs, "icims")
 
     shown = [_detail(board)["ats"], _detail(board, company)["ats"], board.card("Acme AI")[1]["ats"]]
 
-    assert [t for t in _texts(shown) if CODES.search(t)] == []
+    assert [t for t in texts(shown, skip=()) if CODES.search(t)] == []
     ids = [r["uid"][:8] for r in app.tracker.jobs()] + ["arp_"]  # Job ids and the example Fact bank's bullet ids
-    assert [i for i in ids if any(i in t for t in _texts(shown))] == []
+    assert [i for i in ids if any(i in t for t in texts(shown, skip=()))] == []
 
 
 def _elsewhere(app, sample_jobs, system: str | None) -> str:

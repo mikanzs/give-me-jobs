@@ -4,51 +4,13 @@ The fake records every call (arguments, stdin, the system prompt file, its worki
 canned Claude Code JSON. The real Claude Code is never called from tests.
 """
 import json
-import os
 import time
 from pathlib import Path
 
 import pytest
 
 from give_me_jobs.llm import UNTRUSTED_NOTE
-from helpers import ROOT, fake_executable, gmj, jobs_file
-
-FAKE_CLAUDE = r'''
-import json, os, sys, time
-from pathlib import Path
-
-LOG, REPLIES = Path(sys.argv[1]), Path(sys.argv[2])
-args = sys.argv[3:]
-system = None
-if "--system-prompt-file" in args:
-    system = Path(args[args.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
-elif "--system-prompt" in args:
-    system = args[args.index("--system-prompt") + 1]
-call = {"args": args, "stdin": sys.stdin.buffer.read().decode("utf-8"), "system": system,
-        "cwd": os.getcwd(), "cwd_entries": os.listdir("."), "api_key_seen": "ANTHROPIC_API_KEY" in os.environ}
-calls = LOG.read_text(encoding="utf-8").splitlines() if LOG.exists() else []
-with LOG.open("a", encoding="utf-8") as fh:
-    fh.write(json.dumps(call) + "\n")
-canned = json.loads(REPLIES.read_text(encoding="utf-8"))
-replies = canned["replies"]
-reply = replies[min(len(calls) - canned["after"], len(replies) - 1)]
-time.sleep(reply.get("sleep", 0))
-sys.stdout.write(reply.get("stdout", ""))
-sys.stderr.write(reply.get("stderr", ""))
-sys.exit(reply.get("exit", 0))
-'''
-
-
-def result(text: str) -> dict:
-    """What `claude -p --output-format json` prints when the call succeeds."""
-    return {"stdout": json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text,
-                                  "session_id": "fake", "num_turns": 1})}
-
-
-USAGE_LIMIT = {"stdout": json.dumps({"type": "result", "subtype": "success", "is_error": True,
-                                     "result": "Claude AI usage limit reached|1764000000"}), "exit": 1}
-NOT_SIGNED_IN = {"stdout": json.dumps({"type": "result", "subtype": "success", "is_error": True,
-                                       "result": "Invalid API key · Please run /login"}), "exit": 1}
+from helpers import NOT_SIGNED_IN, ROOT, USAGE_LIMIT, FakeClaude, gmj, jobs_file, result
 
 HIGH_SCORE = json.dumps({"scores": {"pm_responsibilities": 24, "experience_seniority": 19, "technical_domain": 18,
                                     "ai_data_software": 14, "company_strategy": 9, "language_collaboration": 9},
@@ -56,27 +18,6 @@ HIGH_SCORE = json.dumps({"scores": {"pm_responsibilities": 24, "experience_senio
                          "remote_eligibility": "yes",
                          "eligibility_quote": "we hire across Latin America, including Brazil",
                          "relocation_or_office_required": False, "cover_letter_recommended": False})
-
-
-class FakeClaude:
-    """A fake `claude` executable first on PATH. `calls` lists what each invocation received."""
-
-    def __init__(self, folder: Path, monkeypatch):
-        folder.mkdir()
-        self.log, self.replies_file = folder / "calls.jsonl", folder / "replies.json"
-        script = folder / "fake_claude.py"
-        script.write_text(FAKE_CLAUDE, encoding="utf-8")
-        fake_executable(folder, "claude", script, self.log, self.replies_file)
-        monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
-        self.reply(result("OK"))
-
-    def reply(self, *replies: dict) -> None:
-        """Canned replies for the next calls, one per call in order; the last one repeats."""
-        self.replies_file.write_text(json.dumps({"after": len(self.calls), "replies": list(replies)}), encoding="utf-8")
-
-    @property
-    def calls(self) -> list[dict]:
-        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
 
 
 @pytest.fixture()
@@ -201,7 +142,7 @@ def test_doctor_says_when_claude_code_is_not_signed_in(claude):
 
 def test_doctor_says_when_claude_code_is_not_installed(workspace):
     line = ai_line(gmj("doctor").stdout)
-    assert "Claude Code not found" in line and "rules-based scoring only" in line
+    assert "Claude Code not found" in line and "rules-based only" in line
 
 
 def test_models_come_from_preferences_as_claude_code_aliases(claude, workspace, tmp_path):

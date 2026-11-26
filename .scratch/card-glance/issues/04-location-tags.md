@@ -16,6 +16,15 @@ definitions; _Avoid_ "remote-friendly").
 
 Design check (see spec) of cards with several tags, at both widths and in both themes.
 
+Also, found in 01's design check. The Eligibility evidence on the board reads like internals:
+- "location field: 'Remote - LATAM'";
+- description snippets in lower case ("…(series b). we are a remote-first…");
+- "location restricted to: us" on a filtered-out card.
+
+Tag evidence, and the Eligibility evidence the board shows, quote the posting in its original case, in plain
+words (e.g. "Location on the posting: Remote - LATAM"; "Only hires in: United States"). The Eligibility
+verdicts themselves don't change.
+
 See spec: Card at a glance (Location tags; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)

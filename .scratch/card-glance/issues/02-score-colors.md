@@ -10,11 +10,14 @@ the text. Contrast meets WCAG AA in light and dark.
 
 Design check (see spec) on all three views and Latest search, both themes.
 
+Also, found in 01's design check: the detail's ATS section shows a `docs/research/...` file path. Replace it with
+plain words; no internal paths on the board.
+
 See spec: Card at a glance (Score colors; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Card, Latest search and detail JSON carry `chance` per score, derived from the band and the tier only
 - [ ] Colors match the chance everywhere; an ATS match without a tier is neutral

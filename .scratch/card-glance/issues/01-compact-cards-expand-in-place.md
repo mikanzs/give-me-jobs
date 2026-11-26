@@ -20,11 +20,16 @@ See spec: Card at a glance (Compact and expanded cards; Design check).
 
 **Blocked by:** none
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Cards start compact, and show the urgent lines when they apply
-- [ ] Click expands, a second click collapses, and the corner button opens the detail without toggling the card
-- [ ] An expanded card stays expanded across a live refresh
-- [ ] Keyboard toggles and opens the detail; the button has an accessible name
-- [ ] The smoke test covers expand, collapse, the corner button and a refresh
-- [ ] Design check done on all three views, both themes and both widths
+- [x] Cards start compact, and show the urgent lines when they apply
+- [x] Click expands, a second click collapses, and the corner button opens the detail without toggling the card
+- [x] An expanded card stays expanded across a live refresh
+- [x] Keyboard toggles and opens the detail; the button has an accessible name
+- [x] The smoke test covers expand, collapse, the corner button and a refresh
+- [x] Design check done on all three views, both themes and both widths
+
+## Comments
+
+- Implemented in ticket commit fe94735; merged into `spec/card-glance` in merge commit dfe66f9. Suite 721 passed.
+  Design check reviewed by the orchestrator (light/dark, 1366/800, compact/expanded/detail).

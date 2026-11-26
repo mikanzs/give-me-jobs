@@ -150,3 +150,9 @@ saying what it needs.
 **In process**:
 The board's column of Applications with a Response that is neither an Offer nor a rejection: in review, assessment,
 interview, or information requested.
+
+**Finish setup checklist**:
+The board's list of what the candidate still has to set up: their Fact bank, Application answers, an AI option, the
+browser the agent applies with, the schedule and, optionally, the email monitor, each with how to fix it. It uses the
+same checks as `gmj doctor` and goes away once every required item is done.
+_Avoid_: onboarding (that is making the Fact bank), wizard

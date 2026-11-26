@@ -15,6 +15,6 @@ setup checklist).
 
 **Status:** claimed
 
-- [ ] Checklist states match `gmj doctor` for the same workspace
-- [ ] Each failing item links to where it can be fixed
-- [ ] The checklist is hidden when every required item passes
+- [x] Checklist states match `gmj doctor` for the same workspace
+- [x] Each failing item links to where it can be fixed
+- [x] The checklist is hidden when every required item passes

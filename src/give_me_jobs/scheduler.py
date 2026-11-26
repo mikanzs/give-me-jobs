@@ -155,11 +155,12 @@ def install(settings) -> str:
             + "\nThe computer must be on (not asleep) at those times; missed runs are not replayed.")
 
 
-def status(settings) -> str:
-    """The doctor's schedule line: is it installed, for this folder, and when is the next Run? Only reads."""
+def check(settings) -> tuple[bool, str]:
+    """The doctor's schedule check: is it installed, both its tasks, for this folder (the verdict), and when is the
+    next Run (its line)? Only reads."""
     if platform.system() == "Windows":
         if not shutil.which("schtasks"):
-            return "Task Scheduler not available (schtasks not found) → use `gmj daemon` instead"
+            return False, "Task Scheduler not available (schtasks not found) → use `gmj daemon` instead"
         method, found = "Task Scheduler", {}
         for task in TASKS:
             row = _task(task.name)
@@ -170,7 +171,7 @@ def status(settings) -> str:
                                     "runs": runs.group(0) if runs else row}
     else:
         if not shutil.which("crontab"):
-            return "crontab not found → use `gmj daemon` instead (or Docker)"
+            return False, "crontab not found → use `gmj daemon` instead (or Docker)"
         method, found = "cron", {}
         for kind, line in _cron_entries().items():
             if line:
@@ -178,15 +179,16 @@ def status(settings) -> str:
                 found[kind] = {"next": _cron_next(line), "here": f"cd '{settings.root}'" in line,
                                "runs": runs.group(1) if runs else line}
     if not found:
-        return f"not installed → {INSTALL_HINT}"
+        return False, f"not installed → {INSTALL_HINT}"
     elsewhere = [f["runs"] for f in found.values() if not f["here"]]
     if elsewhere:
-        return (f"installed for another folder ({elsewhere[0]}) → run `uv run gmj schedule install` here to "
-                "point it at this one")
+        return False, (f"installed for another folder ({elsewhere[0]}) → run `uv run gmj schedule install` here "
+                       "to point it at this one")
     missing = [task.label for task in TASKS if task.kind not in found]
     if missing:
-        return f"incomplete (no {' and no '.join(missing)}) → {INSTALL_HINT}"
-    return f"installed ({method}): next Run {found['daily']['next']}, next weekly review {found['weekly']['next']}"
+        return False, f"incomplete (no {' and no '.join(missing)}) → {INSTALL_HINT}"
+    return True, (f"installed ({method}): next Run {found['daily']['next']}, "
+                  f"next weekly review {found['weekly']['next']}")
 
 
 def _csv_fields(row: str) -> list[str]:

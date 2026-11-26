@@ -24,6 +24,10 @@ missing. Hidden columns and the sort order are remembered in your browser. Your 
 too and saved only to your own `profile/application_answers.yaml`: an empty one stays unknown, and sensitive ones (work
 authorization, sponsorship, nationality, relocation, contract type, compensation, consents) are marked and never
 suggested.
+Until setup is finished, a Finish setup checklist at the top of the board shows what is left (your Fact bank,
+Application answers, the AI option, the browser, the schedule, and optionally the email monitor), each with how to fix
+it. It runs the same checks as `gmj doctor`, whose last line lists the same items, and goes away once every required
+one is done.
 On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).

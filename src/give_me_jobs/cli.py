@@ -83,47 +83,22 @@ def init():
 
 @app.command()
 def doctor():
-    """Check what can be automated on this machine."""
+    """Check what can be automated on this machine, and what is left to finish setting up (the Job board shows the
+    same Finish setup checklist)."""
+    from .doctor import checkup, summary
     s = load_settings()
-    from .llm import LLM
-    llm = LLM(s)
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        pw_ok = "ok"
-    except Exception as e:
-        pw_ok = f"missing ({type(e).__name__}) → run setup again (or: uv run playwright install chromium)"
-    nulls = []
-    def walk(node, path=""):
-        if isinstance(node, dict):
-            for k, v in node.items():
-                walk(v, f"{path}.{k}" if path else k)
-        elif node is None:
-            nulls.append(path)
-    walk(s.answers)
+    found = checkup(s)
+    item = {check.key: check for check in found}
     typer.echo(f"gmj {__version__}  root={s.root}")
-    typer.echo(f"  Fact bank: {s.onboarding_needed or 'ok (' + str(s.get('paths.master_profile')) + ')'}")
-    typer.echo(f"  LLM ({llm.provider}/{llm.model}): {llm.check()}")
-    typer.echo(f"  Browser automation: {pw_ok}")
-    typer.echo(f"  Email monitor: {'on' if s.get('monitor.email_enabled') else 'off'}")
+    for key in ("fact_bank", "ai", "browser", "email"):
+        typer.echo(f"  {item[key].label}: {item[key].line}")
     typer.echo(f"  LibreOffice (PDF export): {'ok' if shutil.which('soffice') or shutil.which('libreoffice') else 'not found (DOCX only)'}")
     typer.echo(f"  Apply mode: {s.get('apply.mode')}")
-    typer.echo(f"  Schedule: {_schedule_status(s)}")
-    if not s.path("answers").exists():
-        typer.echo(f"  Application answers: missing ({s.get('paths.answers')}): forms needing them will be queued")
-        return
-    typer.echo(f"  Unanswered fields in application_answers.yaml ({len(nulls)}): forms needing them will be queued")
-    for n in nulls:
-        typer.echo(f"     - {n}")
-
-
-def _schedule_status(s) -> str:
-    from . import scheduler
-    try:
-        return scheduler.status(s)
-    except Exception as e:  # the doctor reports; it never stops on a check
-        return f"could not check ({type(e).__name__}: {e})"
+    for key in ("schedule", "answers"):
+        typer.echo(f"  {item[key].label}: {item[key].line}")
+    for place in item["answers"].facts["unanswered"]:
+        typer.echo(f"     - {'.'.join(place)}")
+    typer.echo(f"  Finish setup: {summary(found)}")
 
 
 @sources_app.command("check")

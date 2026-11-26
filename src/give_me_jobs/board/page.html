@@ -141,6 +141,26 @@
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 </style>
 <style nonce="{{nonce}}">
+  /* job-board 12: the Finish setup checklist */
+  #setup {
+    background: var(--card); border: 1px solid var(--warn); border-radius: 8px; padding: 4px 14px 12px; margin: 6px 0;
+    max-width: 880px;
+  }
+  .setup-items { list-style: none; padding: 0; margin: 6px 0 10px; }
+  .setup-item { border-top: 1px solid var(--line); padding: 8px 0; font-size: 14px; }
+  .setup-item .setup-mark {
+    display: inline-block; min-width: 64px; margin-right: 6px; border-radius: 4px; padding: 1px 6px; font-size: 12px;
+    font-weight: 600; text-align: center;
+  }
+  .setup-item.done .setup-mark { color: var(--good); border: 1px solid var(--good); }
+  .setup-item.todo .setup-mark { color: var(--warn); background: var(--warn-bg); }
+  .setup-item.optional .setup-mark { color: var(--muted); border: 1px solid var(--line); }
+  .setup-item.done .setup-says { color: var(--muted); }
+  .setup-item .setup-how { margin: 4px 0; }
+  .setup-item details { margin: 4px 0; font-size: 13px; }
+  .setup-item summary { cursor: pointer; color: var(--accent); }
+</style>
+<style nonce="{{nonce}}">
   /* job-board 07: Pending questions, answered on the card */
   .question { border-top: 1px solid var(--line); padding: 8px 0; }
   .question label.asked { display: block; font-weight: 600; }
@@ -1150,6 +1170,100 @@ window.boardView = (() => {
     button.addEventListener("click", () => show(button.dataset.view));
   }
   if (latest) render(latest);  // a board that loaded before this script ran gets the board view too
+})();
+</script>
+<script nonce="{{nonce}}">
+"use strict";
+/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It runs the
+   same checks as `gmj doctor`, which takes a few seconds, so it is checked when the board opens, when the Candidate
+   asks, and on coming back to the board from the Preferences. An item left to do opens its Preferences section. */
+(() => {
+  const box = el("section");
+  box.id = "setup";
+  box.hidden = true;
+  box.setAttribute("aria-labelledby", "setup-title");
+  const main = document.querySelector("main");
+  main.insertBefore(box, main.querySelector("section"));
+  let checking = false;
+
+  function openSection(key) {  /* the Preferences page, scrolled to the section once its fields have loaded */
+    const sections = document.getElementById("preferences-sections");
+    const watch = new MutationObserver(() => {
+      watch.disconnect();
+      const target = document.getElementById(`preferences-${key}`) || document.getElementById(key);
+      if (!target) return;
+      target.scrollIntoView({block: "start"});
+      const heading = target.querySelector("h3");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({preventScroll: true});
+      }
+    });
+    watch.observe(sections, {childList: true});
+    setTimeout(() => watch.disconnect(), 15000);
+    document.querySelector('#views button[data-view="preferences"]').click();
+  }
+
+  function renderItem(item) {
+    const state = item.done ? "done" : item.required ? "todo" : "optional";
+    const node = el("li", `setup-item ${state}`);
+    node.append(el("span", "setup-mark", {done: "Done", todo: "To do", optional: "Optional"}[state]),
+                el("strong", null, item.name), document.createTextNode(" "), el("span", "setup-says", item.says));
+    if (item.empty && item.empty.length) {
+      const which = el("details");
+      which.append(el("summary", null, `Which ones (${item.empty.length})`), el("div", "line", item.empty.join(" · ")));
+      node.append(which);
+    }
+    if (item.fix) {
+      node.append(el("p", "line setup-how", item.fix.how));
+      if (item.fix.section) {
+        const open = el("button", null, item.fix.link);
+        open.type = "button";
+        open.addEventListener("click", () => openSection(item.fix.section));
+        node.append(open);
+      }
+    }
+    return node;
+  }
+
+  function renderSetup(setup) {
+    box.hidden = setup.done;
+    if (setup.done) return;
+    const title = el("h2", null, "Finish setup");
+    title.id = "setup-title";
+    const left = setup.left === 1 ? "1 step is left" : `${setup.left} steps are left`;
+    const again = el("button", null, "Check again");
+    again.type = "button";
+    again.addEventListener("click", () => check(true));
+    const status = el("p", "line");
+    status.setAttribute("role", "status");
+    const items = el("ul", "setup-items");
+    items.append(...setup.items.map(renderItem));
+    box.replaceChildren(title, el("p", "line", `${left} before the agent can do everything for you. This list goes `
+                                               + "away once they are done; optional ones never keep it here."),
+                        items, again, status);
+  }
+
+  async function check(asked) {
+    if (checking) return;
+    checking = true;
+    const status = box.querySelector('[role="status"]');
+    if (asked && status) status.textContent = "Checking…";
+    try {
+      renderSetup(await api("/api/setup"));
+    } catch (error) {  /* the board works without it; say so only when the Candidate asked */
+      if (asked && status) status.textContent = `The setup couldn't be checked: ${error.message}`;
+    } finally {
+      checking = false;
+    }
+  }
+
+  for (const button of document.querySelectorAll("#views button")) {
+    button.addEventListener("click", () => {
+      if (button.dataset.view === "board" && !box.hidden) check(false);
+    });
+  }
+  check(false);
 })();
 </script>
 <!-- live-refresh -->

@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 from .. import preferences
 from ..actions import Refused
-from ..config import read_settings
+from ..config import load_settings, read_settings
 from ..db import Tracker
 from . import detail, live, model, questions
 from . import search as latest_search  # job-board 09
@@ -281,6 +281,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.server.settings = saved.settings
         self._json(200, {"saved": True, "notes": saved.notes, "preferences": preferences.view(saved.settings)})
+
+    # ------------------------------------------------------------ job-board 12: the Finish setup checklist
+    READS["/api/setup"] = "_setup"
+
+    def _setup(self) -> None:
+        """The Finish setup checklist: the doctor's checks, run now on the workspace as `gmj doctor` runs them (the
+        environment file and the Preferences read again)."""
+        from . import checklist
+        self._json(200, checklist.view(load_settings(self.server.settings.root)))
 
     def _body(self):
         """The request's JSON body, or None when it can't be read."""

@@ -3,8 +3,9 @@ checked, and where it is saved.
 
 Every change is checked before anything is written, and refused with a plain reason when it would break the next
 Run. Saving writes only the Candidate's local Preferences (config/settings.local.yaml, git-ignored, ADR-0001) on
-top of the shared defaults (config/settings.yaml), which are only ever read. Secrets are never read into a value:
-the page learns only whether each one is set or missing."""
+top of the shared defaults (config/settings.yaml), which are only ever read; the Application answers on the page are
+saved only to the Candidate's personal answers file (see `answers`). Secrets are never read into a value: the page
+learns only whether each one is set or missing."""
 from __future__ import annotations
 
 import json
@@ -18,8 +19,10 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from . import scheduler, scoring
+from . import answers, scheduler, scoring
+from .apply import fields as form_fields
 from .config import Settings, read_settings
+from .textutil import fold
 
 LOCAL = Path("config") / "settings.local.yaml"  # the Candidate's own Preferences, inside the workspace
 LOCAL_HEADER = """\
@@ -216,8 +219,85 @@ def _address(f: Field, value: Any) -> str | None:
     return value.strip()
 
 
+MAX_ANSWER = 300  # the longest one-line Application answer, in characters
+MAX_LONG_ANSWER = 3000  # the longest answer to a specific question, in characters
+MOST_YEARS = 60
+
+
+def _typed(value: Any) -> str | None:
+    """Text the Candidate typed, without the spaces around it; None (unknown) when nothing was typed."""
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
+def _answer(f: Field, value: Any) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise Problem(f"{f.label}: type your answer, or leave it empty.")
+    typed = _typed(value)
+    if typed and ("\n" in typed or "\r" in typed):
+        raise Problem(f"{f.label}: keep your answer on one line.")
+    if typed and len(typed) > MAX_ANSWER:
+        raise Problem(f"{f.label}: keep your answer under {MAX_ANSWER} characters.")
+    return typed
+
+
+def _yes_no(f: Field, value: Any) -> bool | None:
+    if value is not None and not isinstance(value, bool):
+        raise Problem(f"{f.label}: choose yes, no, or not answered yet.")
+    return value
+
+
+def _years(f: Field, value: Any) -> int | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MOST_YEARS:
+        raise Problem(f"{f.label}: enter a whole number of years from 0 to {MOST_YEARS}, or leave it empty.")
+    return value
+
+
+def _licences(f: Field, value: Any) -> dict[str, bool]:
+    """Licences and certifications, by name, and whether the Candidate holds each one."""
+    incomplete = Problem(f"{f.label}: give each one its name, and say whether you hold it.")
+    if not isinstance(value, list):
+        raise incomplete
+    kept: dict[str, bool] = {}
+    for licence in value:
+        name = _typed(licence.get("name")) if isinstance(licence, dict) else None
+        if not name or not isinstance(licence.get("holds"), bool):
+            raise incomplete
+        if len(name) > MAX_TEXT or "\n" in name:
+            raise Problem(f"{f.label}: keep each name on one line, under {MAX_TEXT} characters.")
+        if name.casefold() not in {k.casefold() for k in kept}:
+            kept[name] = licence["holds"]
+    return kept
+
+
+def _approved(f: Field, value: Any) -> dict[str, str]:
+    """Answers to specific questions, by the question exactly as a form asks it."""
+    incomplete = Problem(f"{f.label}: give each question its answer, or remove it.")
+    if not isinstance(value, list):
+        raise incomplete
+    kept: dict[str, str] = {}
+    for item in value:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("question", "answer")):
+            raise incomplete
+        question, answer = _typed(item["question"]), _typed(item["answer"].replace("\r\n", "\n"))
+        if not question or not answer:
+            raise incomplete
+        if "\n" in question or len(question) > MAX_ANSWER:
+            raise Problem(f"{f.label}: keep each question on one line, under {MAX_ANSWER} characters.")
+        if len(answer) > MAX_LONG_ANSWER:
+            raise Problem(f"{f.label}: keep each answer under {MAX_LONG_ANSWER} characters.")
+        if fold(question) not in {fold(k) for k in kept}:  # forms are matched on the question, folded
+            kept[question] = answer
+    return kept
+
+
 CHECKS = {"lines": _lines, "number": _number, "choice": _choice, "toggle": _toggle, "days": _days, "time": _time,
-          "zone": _zone, "companies": _companies, "address": _address}
+          "zone": _zone, "companies": _companies, "address": _address,
+          "answer": _answer, "yes_no": _yes_no, "years": _years, "licences": _licences,
+          "approved": _approved}  # job-board 11: Application answers
 
 
 def _switches(f: Field, value: Any, current: dict) -> dict[str, bool]:
@@ -319,6 +399,100 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
               help="Only for a local model or another AI server, such as http://localhost:11434/v1 for Ollama."),
     ]),
 ]
+
+
+# ---------------------------------------------------------------- job-board 11: the Application answers
+def _as_written(value: Any) -> str | None:
+    """An answer as text, the way the file says it (an answer written by hand may be a date, a number, yes or no)."""
+    if value is None or isinstance(value, str):
+        return value
+    return ("Yes" if value else "No") if isinstance(value, bool) else str(value)
+
+
+@dataclass(frozen=True)
+class Answer(Field):
+    """One Application answer on the Preferences page: read from, and saved to, the Candidate's personal answers
+    file, never their Preferences. It stays unknown (null) until the Candidate types a value; a sensitive one is
+    marked, and never has a default or a suggestion."""
+    group: str = ""  # the part of the answers file it belongs to, as the Candidate reads it
+    sensitive: bool = False
+
+    def read(self, settings: Settings) -> Any:
+        section, _, name = self.setting.partition(".")
+        node = settings.answers.get(section) if isinstance(settings.answers, dict) else None
+        value = (node.get(name) if isinstance(node, dict) else None) if name else node
+        if self.kind == "licences":
+            return [{"name": str(k), "holds": v if isinstance(v, bool) else None}
+                    for k, v in (value.items() if isinstance(value, dict) else [])]
+        if self.kind == "approved":
+            return [{"question": str(k), "answer": _as_written(v)}
+                    for k, v in (value.items() if isinstance(value, dict) else [])]
+        if self.kind == "yes_no" and isinstance(value, bool):
+            return value
+        if self.kind == "years" and isinstance(value, int) and not isinstance(value, bool):
+            return value
+        return _as_written(value)
+
+    def shown(self, settings: Settings) -> dict:
+        out = {**super().shown(settings), "group": self.group, "sensitive": self.sensitive}
+        if self.kind == "approved":  # each question is sensitive or not by the classification that fills forms
+            out["sensitive_questions"] = [a["question"] for a in out["value"] if form_fields.sensitive(a["question"])]
+        return out
+
+
+def _answers(group: str, section: str, *fields: tuple, sensitive: bool = False) -> list[Answer]:
+    """One part of the answers file: (name, label, kind, help) per answer."""
+    return [Answer(f"{section}.{name}", f"{section}.{name}", label, kind, help=help, group=group,
+                   sensitive=sensitive) for name, label, kind, help in fields]
+
+
+ANSWERS = [
+    *_answers("About you", "identity",
+              ("preferred_name", "Preferred name", "answer", "Only if forms should call you something other than "
+                                                             "the name on your CV."),
+              ("country", "Country you live in", "answer", ""), ("state", "State or province", "answer", ""),
+              ("city", "City", "answer", ""),
+              ("timezone", "Time zone", "answer", "With its UTC offset, such as America/Sao_Paulo (UTC-3)."),
+              ("current_company", "Current company", "answer", ""),
+              ("current_title", "Current title", "answer", "Exactly as in your CV."),
+              ("years_pm_experience", "Years of experience in product", "years",
+               "As you would answer a form asking it."),
+              ("english_level", "English level", "answer", "Basic, intermediate, advanced, fluent or native."),
+              ("portuguese_level", "Portuguese level", "answer", "Basic, intermediate, advanced, fluent or native."),
+              ("spanish_level", "Spanish level", "answer", "Basic, intermediate, advanced, fluent or native."),
+              ("github_url", "GitHub address", "answer", ""),
+              ("portfolio_url", "Portfolio or personal website", "answer", "")),
+    *_answers("Work eligibility", "work_eligibility",
+              ("authorized_to_work_in_brazil", "Are you authorized to work in Brazil?", "yes_no", ""),
+              ("requires_sponsorship_for_brazil", "Do you need visa sponsorship to work in Brazil?", "yes_no", ""),
+              ("requires_sponsorship_us_uk_eu", "Do you need visa sponsorship to work in the US, the UK, the EU or "
+                                                "Canada?", "yes_no", ""),
+              ("nationality", "Nationality", "answer", ""),
+              ("willing_to_relocate", "Are you willing to relocate?", "yes_no", ""),
+              ("open_to_contractor_pj", "Are you open to working as a contractor (PJ)?", "yes_no", ""),
+              sensitive=True),
+    *_answers("Compensation", "compensation",
+              ("expected_text", "Expected compensation", "answer", "Exactly as a form should read it."),
+              ("brl_expected_text", "Expected compensation in reais (BRL)", "answer", "For forms that ask in reais."),
+              sensitive=True),
+    *_answers("Availability", "availability",
+              ("notice_period", "Notice period", "answer", ""), ("earliest_start", "Earliest start date", "answer", ""),
+              ("hours_overlap", "Working hours that overlap the employer's time zone", "answer",
+               "Such as: yes, 4 hours with US Eastern. An answer starting with no rules out postings that ask for "
+               "it.")),
+    *_answers("Consents", "consents",
+              ("accept_privacy_policy_to_apply", "Accept an employer's privacy policy when its form requires it to "
+                                                 "apply?", "yes_no", ""), sensitive=True),
+    Answer("licences_and_certifications", "licences_and_certifications", "Licences and certifications", "licences",
+           help="Each one as postings write it (such as PMP), and whether you hold it. The Knockout check counts "
+                "only these, never your Fact bank.", group="Licences and certifications"),
+    Answer("approved_answers", "approved_answers", "Answers to specific questions", "approved",
+           help="The question exactly as the form asks it, and your answer: used whenever a form asks it.",
+           group="Answers to specific questions"),
+]
+SECTIONS.append(("answers", "Application answers", ANSWERS))
+ANSWERS_NOTE = ("Saved only in your Application answers file ({file}), on this computer: it is never committed. An "
+                "empty answer is unknown: a form that asks it waits for you instead of being guessed.")
 FIELDS = {(section, f.key): f for section, _, fields in SECTIONS for f in fields}
 
 
@@ -331,7 +505,9 @@ SECRETS_HERE = "Secrets can't be seen or changed from the board: put them in the
 def view(settings: Settings) -> dict:
     """What the Preferences page shows: every section with its fields and their current values, and whether each
     secret is set or missing (never its value)."""
-    return {"sections": [{"key": key, "name": name, "fields": [f.shown(settings) for f in fields]}
+    return {"sections": [{"key": key, "name": name, "fields": [f.shown(settings) for f in fields],
+                          **({"note": ANSWERS_NOTE.format(file=settings.get("paths.answers"))} if key == "answers"
+                             else {})}
                          for key, name, fields in SECTIONS],
             "secrets": [{"name": label, "state": "set" if is_set else "missing",
                          "where": f"In the .env file, as {name}"} for name, label, is_set in _secrets(settings.root)]}
@@ -358,12 +534,21 @@ class Saved:
 
 def save(settings: Settings, changes: Any, confirm_auto: bool = False) -> Saved:
     """Check a change from the Preferences page ({section: {field: value}}) and save it to the Candidate's local
-    Preferences only. Refused (and nothing saved) when any value can't be taken."""
-    updates = _checked(settings, changes)
+    Preferences only, and its Application answers to their personal answers file only. Refused (and nothing saved)
+    when any value can't be taken."""
+    updates, answered = _checked(settings, changes)
     if updates.get("apply.mode") == "auto" and settings.get("apply.mode") != "auto" and confirm_auto is not True:
         raise Refused([{"section": "applying", "key": "mode", "reason": CONFIRM_AUTO}], confirm="auto")
+    if answered:
+        try:
+            answers.path(settings)
+        except answers.NotPersonal as e:
+            raise Refused([{"section": "answers", "reason": str(e)}]) from None
     with _saving:
-        _write(settings.root / LOCAL, updates)
+        if updates:
+            _write(settings.root / LOCAL, updates)
+        if answered:  # Application answers go only to the Candidate's personal answers file
+            answers.save(settings, answered)
         saved = read_settings(settings.root)
         notes = _rescheduled(settings, saved) + _key_missing(settings, saved)
     return Saved(saved, notes)
@@ -416,11 +601,12 @@ def _rescheduled(before: Settings, after: Settings) -> list[str]:
             f"weekly review on {weekly} at {after.get('schedule.weekly_time')} ({after.get('schedule.timezone')})."]
 
 
-def _checked(settings: Settings, changes: Any) -> dict[str, Any]:
-    """The settings to write, by dotted key, or Refused with every problem found."""
+def _checked(settings: Settings, changes: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The settings to write, and the Application answers to save, by dotted key; or Refused with every problem
+    found."""
     if not isinstance(changes, dict) or not changes:
         raise Refused([{"reason": NOTHING}])
-    problems, updates = [], {}
+    problems, updates, answered = [], {}, {}
     for section, values in changes.items():
         if section == "secrets" or not isinstance(values, dict):
             problems.append({"section": section, "reason": SECRETS_HERE if section == "secrets" else CANT_CHANGE})
@@ -430,13 +616,13 @@ def _checked(settings: Settings, changes: Any) -> dict[str, Any]:
             try:
                 if f is None:
                     raise Problem(CANT_CHANGE)
-                updates.update(f.check(value, f.read(settings)))
+                (answered if isinstance(f, Answer) else updates).update(f.check(value, f.read(settings)))
             except Problem as problem:
                 problems.append({"section": section, "key": key, "reason": str(problem)})
     problems = problems or _contradictions(settings, updates)
     if problems:
         raise Refused(problems)
-    return updates
+    return updates, answered
 
 
 def _after(settings: Settings, updates: dict[str, Any], section: str, key: str) -> Any:

@@ -43,7 +43,8 @@ def _fit(fit: dict, bullets: dict[str, str]) -> dict:
     with their evidence pairs, the lacking items, the gaps by kind, and what the score can't know."""
     gaps = [{"kind": words, "terms": [g["term"] for g in fit["gaps"] if g["kind"] == kind]}
             for kind, words in GAP_WORDS.items()]
-    return {"score": fit["total"], "word": BANDS[fit["band"]], "method": METHOD_WORDS[fit["method"]].capitalize(),
+    method = METHOD_WORDS[fit["method"]]  # "AI scoring" keeps its capitals: capitalize() would lower them
+    return {"score": fit["total"], "word": BANDS[fit["band"]], "method": method[:1].upper() + method[1:],
             "components": [{"label": c["label"], "points": c["points"], "weight": c["weight"], "found": c["found"],
                             "lacking": c["lacking"], "evidence": _pairs(c["evidence"], bullets)}
                            for c in fit["components"]],

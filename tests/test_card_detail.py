@@ -40,6 +40,14 @@ def test_the_detail_shows_the_eligibility_verdict_with_the_postings_own_words(ap
                      "including brazil, through our employer of record.…"]}
 
 
+def test_an_ai_scored_job_says_ai_scoring_with_ai_in_capitals(app, sample_jobs, board):
+    from helpers import ACME_RATINGS, ACME_REQUIREMENTS, evaluated
+    tracked(app, sample_jobs)
+    evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+
+    assert _detail(board)["fit"]["method"] == "AI scoring"
+
+
 def test_a_card_no_longer_tracked_says_so(app, sample_jobs, board):
     tracked(app, sample_jobs)
 

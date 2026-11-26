@@ -1,5 +1,6 @@
 """The board in a real browser (skipped if Playwright's Chromium isn't installed): one smoke test that opens the board,
-sees its columns and a card, drags the card from Submitted to In process, and sees it move."""
+sees its columns and compact cards, expands and collapses a card (by click and by keyboard, across a live refresh),
+opens its full detail from the corner button, drags it from Submitted to In process, and sees it move."""
 from datetime import date, timedelta
 
 import pytest
@@ -12,16 +13,18 @@ pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium n
 COLUMNS = ["Qualified", "Review", "Ready", "Needs you", "Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
 
 
-def test_a_card_dragged_from_submitted_to_in_process_moves_there(app, sample_jobs, board):
+def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_column(app, sample_jobs, board):
     from playwright.sync_api import expect, sync_playwright
-    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
     app.evaluate()
     uid = job_of(app, "Acme AI")["uid"]
-    sent = date.today() - timedelta(days=3)
+    sent = date.today() - timedelta(days=16)  # its follow-up came due two days ago
     app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
                                    application_date=sent.isoformat(),
                                    follow_up_date=(sent + timedelta(days=14)).isoformat())
     app.tracker.update_job(uid, stage="applied")
+    app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="manual")  # Needs you: apply with your own account
+    due = sent + timedelta(days=14)
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -32,8 +35,53 @@ def test_a_card_dragged_from_submitted_to_in_process_moves_there(app, sample_job
                 expect(page.get_by_role("region", name=name, exact=True)).to_be_visible()
             submitted = page.get_by_role("region", name="Submitted", exact=True)
             in_process = page.get_by_role("region", name="In process", exact=True)
+            needs_you = page.get_by_role("region", name="Needs you", exact=True)
+            detail = page.locator("#detail")
+
+            # Compact by default: company, title, scores, and only the urgent lines.
             card = submitted.get_by_role("article").filter(has_text="Acme AI")
-            expect(card).to_contain_text("Submitted 3 days ago")
+            expect(card.get_by_text("Senior Product Manager, AI Platform")).to_be_visible()
+            expect(card.get_by_text("Fit score", exact=False)).to_be_visible()
+            expect(card.get_by_text(f"Follow-up due since {due:%b} {due.day}, {due.year}")).to_be_visible()
+            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
+            expect(needs_you.get_by_role("article").filter(has_text="PayLatam").get_by_text(
+                "Apply on the employer's site with your own account")).to_be_visible()
+
+            # A click expands it in place, showing what cards show today; a second click collapses it.
+            card.get_by_text("Senior Product Manager, AI Platform").click()
+            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_visible()
+            expect(card).to_have_attribute("aria-expanded", "true")
+            expect(detail).not_to_be_visible()
+            card.get_by_text("Submitted 2 weeks ago").click()
+            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
+            expect(card).to_have_attribute("aria-expanded", "false")
+
+            # The corner button opens the full detail, by click or by Enter, and never toggles the card.
+            corner = card.get_by_role("button", name="Open the full detail", exact=True)
+            corner.click()
+            expect(detail).to_be_visible()
+            expect(detail).to_contain_text("Fit score breakdown")
+            expect(card).to_have_attribute("aria-expanded", "false")
+            detail.get_by_role("button", name="Close").click()
+            expect(detail).not_to_be_visible()
+            corner.focus()
+            page.keyboard.press("Enter")
+            expect(detail).to_contain_text("Fit score breakdown")
+            detail.get_by_role("button", name="Close").click()
+            expect(card).to_have_attribute("aria-expanded", "false")
+
+            # Enter expands it from the keyboard; it stays expanded, and focused, while the board refreshes live.
+            card.focus()
+            page.keyboard.press("Enter")
+            expect(card).to_have_attribute("aria-expanded", "true")
+            app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="closed")  # a change the page picks up
+            closed = page.get_by_role("region", name="Closed", exact=True)
+            expect(closed.get_by_role("article").filter(has_text="PayLatam")).to_be_visible(timeout=10_000)  # 3 s polls
+            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_visible()
+            expect(card).to_be_focused()
+            page.keyboard.press(" ")
+            expect(card).to_have_attribute("aria-expanded", "false")
+            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
 
             card.drag_to(in_process)
             asked = page.get_by_role("dialog")
@@ -41,8 +89,10 @@ def test_a_card_dragged_from_submitted_to_in_process_moves_there(app, sample_job
             asked.get_by_role("button", name="Interview", exact=True).click()
 
             moved = in_process.get_by_role("article").filter(has_text="Acme AI")
-            expect(moved).to_contain_text("Response: Interview")
+            expect(moved).to_be_visible()
             expect(submitted.get_by_role("article")).to_have_count(0)
+            moved.get_by_text("Senior Product Manager, AI Platform").click()
+            expect(moved.get_by_text("Response: Interview")).to_be_visible()
         finally:
             browser.close()
 

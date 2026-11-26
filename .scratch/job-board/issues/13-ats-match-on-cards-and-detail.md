@@ -18,6 +18,6 @@ models as data), transparent-scores 07 (Tailoring decision follows ATS match)
 
 **Status:** claimed
 
-- [ ] Cards show percent, "Estimate", the native label when available, and before → after when tailored
-- [ ] Detail shows requirements, ratings with evidence, the "up to" range, tier, the three checks, and the system's notes and tips
-- [ ] Jobs without a calculated ATS match show no ATS number anywhere
+- [x] Cards show percent, "Estimate", the native label when available, and before → after when tailored
+- [x] Detail shows requirements, ratings with evidence, the "up to" range, tier, the three checks, and the system's notes and tips
+- [x] Jobs without a calculated ATS match show no ATS number anywhere

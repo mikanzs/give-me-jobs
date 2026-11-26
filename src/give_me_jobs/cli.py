@@ -18,8 +18,10 @@ sources_app = typer.Typer(help="Job sources.")
 cv_app = typer.Typer(help="CV checks and tailoring.")
 schedule_app = typer.Typer(help="Recurring runs (cron / Task Scheduler).")
 interview_app = typer.Typer(help="Interview preparation.")
+cover_letter_app = typer.Typer(help="Cover letters: read one, approve it, have it rewritten, or drop it.")
 app.add_typer(sources_app, name="sources")
 app.add_typer(cv_app, name="cv")
+app.add_typer(cover_letter_app, name="cover-letter")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(interview_app, name="interview")
 
@@ -222,6 +224,10 @@ def show(uid: str):
         typer.echo(f"CV: {decision_words(j['cv_assessment'])} — " + " ".join(rep["reasons"]))
         typer.echo(f"   can be surfaced truthfully: {', '.join(rep['addable']) or 'nothing'} · "
                    f"not in your Fact bank, never added: {', '.join(rep['gaps']) or 'nothing'}")
+    from .cover_letter import NOT_NEEDED
+    letter = a.letters.state(j["uid"])
+    if letter != NOT_NEEDED:
+        typer.echo(f"Cover letter: {wording.cover_letter(letter)} (`gmj cover-letter show {j['uid'][:8]}`)")
     if j["notes"]:
         typer.echo(f"notes: {j['notes']}")
 
@@ -274,16 +280,48 @@ def cv_tailor(uid: str):
     typer.echo(json.dumps(r, indent=2, ensure_ascii=False))
 
 
-@app.command("cover-letter")
-def cover_letter(uid: str):
-    """Force a cover letter for a job."""
-    from .cover_letter import generate
+# ---------------------------------------------------------------- cover letters: a draft until you approve it
+def _letter(uid: str, change: str, done: str, *args) -> None:
+    """One change to a Job's Cover letter (the same operation the board makes); says why when it is refused."""
+    from .actions import Refused
     a = _app()
-    _require_fact_bank(a)
     j = _job(a, uid)
-    path, _ = generate(a.s, a.llm, a.profile, a.tax, j)
-    a.tracker.update_job(j["uid"], cover_letter=str(path))
-    typer.echo(path)
+    try:
+        getattr(a.letters, change)(j["uid"], *args)
+    except Refused as e:
+        typer.echo(str(e))
+        raise typer.Exit(1)
+    typer.echo(done)
+
+
+@cover_letter_app.command("show")
+def cover_letter_show(uid: str):
+    """Read a Job's Cover letter and where it stands (a draft is never sent until you approve it)."""
+    from . import wording
+    a = _app()
+    j = _job(a, uid)
+    typer.echo(wording.cover_letter(a.letters.state(j["uid"])))
+    for paragraph in a.letters.text(j["uid"]):
+        typer.echo(f"\n{paragraph}")
+
+
+@cover_letter_app.command("approve")
+def cover_letter_approve(uid: str):
+    """Approve a Job's draft Cover letter: it is the letter sent with the application."""
+    _letter(uid, "approve", "Approved: this letter is sent with the application.")
+
+
+@cover_letter_app.command("rewrite")
+def cover_letter_rewrite(uid: str, guidance: str = typer.Option("", help="What to change, in your own words")):
+    """Have the AI write a Job's Cover letter again (or for the first time), checked against your Fact bank. The new
+    letter is a draft: read it, then approve it."""
+    _letter(uid, "rewrite", "Rewritten: read it (`gmj cover-letter show`), then approve it.", guidance)
+
+
+@cover_letter_app.command("drop")
+def cover_letter_drop(uid: str):
+    """Apply to a Job without its Cover letter (only when the application form doesn't require one)."""
+    _letter(uid, "drop", "Dropped: this Job is applied to without a Cover letter.")
 
 
 # ---------------------------------------------------------------- apply

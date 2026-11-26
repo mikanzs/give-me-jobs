@@ -65,6 +65,7 @@ class BoardServer(ThreadingHTTPServer):
         self.settings = settings
         self.token = secrets.token_urlsafe(32)  # per launch: embedded in the page, required on every change
         self.clock = datetime.now  # what the board reads as now
+        self.ai = None  # the AI the board's changes use; None: the one the Preferences choose
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
@@ -114,6 +115,8 @@ class Handler(BaseHTTPRequestHandler):
     WRITES = {("POST", "/api/preferences"): "_save_preferences"}  # (method, path) -> handler; past the guard only
     WRITES[("POST", "/api/move")] = "_move"  # job-board 06: updates by dragging
     WRITES[("POST", "/api/questions/answer")] = "_answer_question"  # job-board 07: Pending questions on the card
+    WRITES.update({("POST", f"/api/cover-letter/{change}"): f"_{change}_letter"  # job-board 08: Cover letter approval
+                   for change in ("approve", "rewrite", "drop")})
 
     # ------------------------------------------------------------ the guard every request passes
     def _refusal(self) -> str | None:
@@ -184,6 +187,21 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": UNREADABLE})
             return
         self._json(*moves.request(self.server.settings, body))
+
+    # ------------------------------------------------------------ job-board 08: Cover letter approval
+    def _approve_letter(self) -> None:
+        self._letter("approve")
+
+    def _rewrite_letter(self) -> None:
+        self._letter("rewrite")
+
+    def _drop_letter(self) -> None:
+        self._letter("drop")
+
+    def _letter(self, change: str) -> None:
+        """A change to a card's Cover letter (see `letter.change`)."""
+        from . import letter
+        self._json(*letter.change(self.server, change, self._body()))
 
     # ------------------------------------------------------------ card detail (job-board 05)
     def _card_detail(self, key: str) -> None:

@@ -10,6 +10,7 @@ from datetime import datetime
 from .. import wording
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
+from . import ats as board_ats
 from .detail import SOURCES
 from .model import _days_ago, _iso_day, _moment, card_key, dropped
 
@@ -28,9 +29,9 @@ def _row(row, settings, now: datetime) -> dict:
     fit = fit_of(row, settings.thresholds)
     if fit:
         out["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
-    ats = ats_of(row)
+    ats = board_ats.summary(ats_of(row))  # job-board 13: as its card shows it
     if ats:
-        out["ats"] = {"percent": ats["percent"], "label": ats["label"]}
+        out["ats"] = ats
     out["eligibility"] = wording.eligibility(row["eligibility"])
     out["age"] = _age(row["published_at"], now)
     return out

@@ -7,9 +7,10 @@ import hashlib
 import re
 from datetime import date, datetime
 
-from .. import wording
+from .. import cover_letter, wording
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
+from . import ats as board_ats
 
 COLUMNS = [  # (key, name, side): the key is the page's handle on a column, the name what the Candidate reads
     ("qualified", "Qualified", "before"), ("review", "Review", "before"), ("ready", "Ready", "before"),
@@ -32,9 +33,8 @@ def card_key(uid: str) -> str:
 
 
 def draft_letter(row) -> bool:
-    """Whether the Job's Cover letter is a draft waiting for the Candidate: any letter prepared for it, until letters
-    can be approved."""
-    return bool(row["cover_letter"])
+    """Whether the Job's Cover letter is a draft waiting for the Candidate's approval."""
+    return cover_letter.state(row) == cover_letter.DRAFT
 
 
 def column(row, application) -> str:
@@ -122,6 +122,8 @@ EVENT_COLUMNS = {  # the columns a Job can be in right after an event of this ki
     "apply_prepared": {"ready", "needs_you"}, "apply_blocked": {"needs_you"}, "apply_manual": {"needs_you"},
     "apply_submitted": {"submitted"}, "apply_pending_verification": {"unconfirmed"},
     "submitted": {"submitted"}, "closed": {"closed"}, "unblocked": {"qualified"},
+    "letter_held": {"needs_you"}, "letter_approved": BEFORE, "letter_dropped": BEFORE,  # Cover letter approval
+    "letter_rewritten": BEFORE - {"ready"}, "letter_unblocked": {"qualified"},
 }
 
 
@@ -261,7 +263,7 @@ def _card(row, settings) -> dict:
         card["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
         card["strengths"] = [s["text"] for s in fit["strengths"]]
         card["lacking"] = [x["text"] for x in fit["lacking"]]
-    ats = ats_of(row)
+    ats = board_ats.summary(ats_of(row))  # job-board 13
     if ats:
-        card["ats"] = {"percent": ats["percent"], "label": ats["label"]}
+        card["ats"] = ats
     return card

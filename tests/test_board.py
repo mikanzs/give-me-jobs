@@ -193,7 +193,8 @@ def test_a_card_shows_the_ats_match_as_an_estimate_once_it_is_calculated(app, sa
     _tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)  # the AI read the posting and rated the CV
 
-    assert board.card("Acme AI")[1]["ats"] == {"percent": 73, "label": "Estimate (±10)"}
+    ats = board.card("Acme AI")[1]["ats"]
+    assert (ats["percent"], ats["label"]) == (73, "Estimate (±10)")
 
 
 def test_a_card_says_when_its_ats_match_is_only_a_rough_estimate(app, sample_jobs, board):

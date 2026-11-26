@@ -15,9 +15,13 @@ submit one. CLI commands offer approve, rewrite and drop too. See spec: Job boar
 
 **Blocked by:** 05 (Card detail)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] The letter states are: not needed, draft, approved, dropped, required-but-missing; prepare produces a draft
-- [ ] Assisted and auto apply refuse to submit with a draft; dry run proceeds
-- [ ] Approve moves the Job to Ready; rewrite regenerates through the guard, with optional guidance; drop is refused when the letter is required
-- [ ] The same operations are available as CLI commands
+- [x] The letter states are: not needed, draft, approved, dropped, required-but-missing; prepare produces a draft
+- [x] Assisted and auto apply refuse to submit with a draft; dry run proceeds
+- [x] Approve moves the Job to Ready; rewrite regenerates through the guard, with optional guidance; drop is refused when the letter is required
+- [x] The same operations are available as CLI commands
+
+## Comments
+
+- Implemented in ticket commit 7d63907; merged into `spec/job-board` in merge commit 5e3d173.

@@ -25,6 +25,11 @@ class Refused(Exception):
     """An update the tracker can't take; the message says why, in plain words."""
 
 
+def reuse_file(settings) -> Path:
+    """Where the answers the Candidate chose to reuse on other applications are kept."""
+    return settings.data_dir / "approved_answers.json"
+
+
 class Actions:
     def __init__(self, settings, tracker, approved_path: Path):
         self.s, self.tracker = settings, tracker

@@ -18,6 +18,7 @@ from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
 from ..explanation import BANDS, GAP_WORDS, METHOD_WORDS, fit_of
 from ..profile import Profile, Taxonomy
+from . import questions
 from .model import _moment, card_key
 from . import ats as board_ats
 from ..ats_match import ats_of
@@ -316,6 +317,7 @@ def detail(tracker, settings, row, now) -> dict:
     ats = board_ats.breakdown(ats_of(row), Profile(settings.profile, Taxonomy({})).references)  # job-board 13
     if ats:
         out["ats"] = ats
+    out["questions"] = questions.pending(tracker, settings, row)  # job-board 07: Pending questions, answered in place
     events = tracker.timeline(row["uid"])
     out["files"] = files(row, events, settings, now)
     out["timeline"] = timeline(events, now)

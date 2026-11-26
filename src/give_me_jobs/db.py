@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   ats_explanation TEXT,              -- json: the ATS match explanation (see ats_match.py)
   cv_assessment TEXT, cv_report TEXT, cv_version TEXT,
   cover_letter TEXT,
+  cover_letter_state TEXT,           -- not_needed | draft | approved | dropped | missing (see cover_letter.py)
+  cover_letter_required INTEGER,     -- 1 once the application form is known to require a Cover letter
   flags TEXT,                        -- json list (e.g. prompt-injection, duplicate-of)
   is_active INTEGER DEFAULT 1, active_checked_at TEXT,
   notes TEXT,
@@ -70,7 +72,8 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 """
 
-ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", "found_in_run": "INTEGER"}}
+ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", "found_in_run": "INTEGER",
+                          "cover_letter_state": "TEXT", "cover_letter_required": "INTEGER"}}
 """Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)

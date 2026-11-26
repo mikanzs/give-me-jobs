@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
-from .. import wording
+from .. import cover_letter, wording
 from ..actions import BY_YOU, NOT_INTERESTED
 from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
@@ -171,6 +171,13 @@ EVENTS = {  # each kind of timeline event, in plain words, from its stored detai
     "answered": lambda detail: f'You answered a Pending question: "{detail}"',
     "unblocked": lambda detail: "Every Pending question answered: back to Qualified",
     "closed": _closed,
+    # Cover letter approval (job-board 08)
+    "letter_held": lambda detail: "Not sent: the Cover letter is a draft waiting for your approval",
+    "letter_approved": lambda detail: "You approved the Cover letter",
+    "letter_rewritten": lambda detail: (f'The Cover letter was rewritten as you asked: "{detail}"' if detail
+                                        else "The Cover letter was rewritten"),
+    "letter_dropped": lambda detail: "You dropped the Cover letter: this Job is applied to without one",
+    "letter_unblocked": lambda detail: "The required Cover letter is written: back to Qualified",
 }
 
 
@@ -317,4 +324,37 @@ def detail(tracker, settings, row, now) -> dict:
     out["files"] = files(row, events, settings, now)
     out["timeline"] = timeline(events, now)
     out["links"] = _links(row)
+    letter = _cover_letter(row, settings)
+    if letter:
+        out["cover_letter"] = letter
+    return out
+
+
+# ------------------------------------------------- the Cover letter, and what the Candidate can do with it (job-board 08)
+def _offered(row, now: str) -> list[str]:
+    """What the Candidate can do with the letter now: approve a draft, have it rewritten, drop it while the form
+    doesn't require one. Nothing once the application is sent or the Job is Closed."""
+    if row["stage"] in ("applied", "closed"):
+        return []
+    can = {cover_letter.DRAFT: ["approve", "rewrite", "drop"], cover_letter.APPROVED: ["rewrite", "drop"],
+           cover_letter.DROPPED: ["rewrite"], cover_letter.MISSING: ["rewrite"]}[now]
+    return [c for c in can if not (c == "drop" and row["cover_letter_required"])]
+
+
+def _cover_letter(row, settings) -> dict | None:
+    """The Job's Cover letter as the card shows it: where it stands, its text to read, and what can be done with it.
+    None when the Job needs no letter."""
+    now = cover_letter.state(row)
+    if now == cover_letter.NOT_NEEDED:
+        return None
+    out = {"state": wording.cover_letter(now), "can": _offered(row, now)}
+    if row["cover_letter"]:
+        readable = servable(row["cover_letter"], settings)
+        text = cover_letter.paragraphs(str(readable)) if readable else []
+        if text:
+            out["text"] = text
+        else:
+            out["note"] = "The letter can't be shown here"
+    if row["cover_letter_required"] and now != cover_letter.MISSING:
+        out["required"] = "The application form requires a Cover letter, so it can't be dropped"
     return out

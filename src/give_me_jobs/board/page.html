@@ -165,6 +165,23 @@
   }
   .answer-row textarea { flex-basis: 280px; }
 </style>
+<!-- cover-letter -->
+<style nonce="{{nonce}}">
+  /* Cover letter approval (job-board 08) */
+  .letter {
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 2px 12px; margin: 6px 0;
+    max-height: 360px; overflow-y: auto;
+  }
+  .letter p { margin: 8px 0; }
+  .letter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .letter-guidance { display: grid; gap: 6px; margin: 6px 0; }
+  .letter-guidance textarea {
+    width: 100%; min-height: 64px; font: inherit; color: var(--text); background: var(--card);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
+  }
+  #cover-letter button:disabled, #cover-letter textarea:disabled { opacity: .6; cursor: default; }
+</style>
+<!-- /cover-letter -->
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
   #run.failed { color: var(--bad); }
@@ -1208,6 +1225,93 @@ document.addEventListener("visibilitychange", liveRefresh);
 document.getElementById("toggle").addEventListener("click", liveHighlight);  /* after the hidden cards are drawn */
 </script>
 <!-- /live-refresh -->
+<!-- cover-letter -->
+<script nonce="{{nonce}}">
+"use strict";
+/* Cover letter approval (job-board 08): the card detail shows the Job's Cover letter to read first, and lets the
+   Candidate approve it, ask for a rewrite (saying what to change, if they like) or drop it while the form doesn't
+   require one. Only an approved letter is ever sent. */
+const letterDrawDetail = renderDetail;
+renderDetail = function (detail) {
+  letterDrawDetail(detail);
+  if (detail.cover_letter) document.getElementById("detail-body").prepend(renderLetter(detail));
+};
+
+function letterBusy(busy) {
+  for (const control of document.querySelectorAll("#cover-letter button, #cover-letter textarea")) {
+    control.disabled = busy;
+  }
+}
+
+async function letterChange(change, detail, extra) {
+  const status = document.getElementById("cover-letter-status");
+  status.className = "line";
+  status.textContent = change === "rewrite" ? "Rewriting… the new letter is checked against your Fact bank"
+                                            : "Saving…";
+  letterBusy(true);
+  try {
+    const done = await api(`/api/cover-letter/${change}`,
+                           {method: "POST", body: JSON.stringify(Object.assign({card: detail.key}, extra || {}))});
+    renderDetail(done.detail);
+    document.getElementById("cover-letter-status").textContent = done.done;
+    load();  /* the card may have moved (Needs you → Ready) */
+  } catch (error) {
+    status.className = "reason";
+    status.textContent = error.message;
+    letterBusy(false);
+  }
+}
+
+function letterButton(label, onClick) {
+  const button = el("button", null, label);
+  button.type = "button";
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function renderLetter(detail) {
+  const letter = detail.cover_letter;
+  const node = part("Cover letter");
+  node.id = "cover-letter";
+  node.append(el("div", "score", letter.state));
+  if (letter.text) {
+    const box = el("div", "letter");
+    for (const paragraph of letter.text) box.append(el("p", null, paragraph));
+    node.append(box);
+  }
+  if (letter.note) node.append(el("p", "empty", letter.note));
+  if (letter.required) node.append(el("div", "line", letter.required));
+  const actions = el("div", "letter-actions");
+  const guidance = el("div", "letter-guidance");
+  guidance.hidden = true;
+  if (letter.can.includes("approve")) {
+    actions.append(letterButton("Approve the Cover letter", () => letterChange("approve", detail)));
+  }
+  if (letter.can.includes("rewrite")) {
+    actions.append(letterButton("Ask for a rewrite", () => {
+      guidance.hidden = false;
+      guidance.querySelector("textarea").focus();
+    }));
+    const label = el("label", null, "What to change (optional, in your own words). The new letter still uses only " +
+                                    "your Fact bank, and is a draft for you to approve.");
+    const words = el("textarea");
+    words.id = "cover-letter-guidance";
+    label.htmlFor = words.id;
+    guidance.append(label, words, letterButton("Rewrite it", () => letterChange("rewrite", detail,
+                                                                               {guidance: words.value})));
+  }
+  if (letter.can.includes("drop")) {
+    actions.append(letterButton("Drop it: apply without a Cover letter", () => letterChange("drop", detail)));
+  }
+  if (actions.childElementCount) node.append(actions, guidance);
+  const status = el("div", "line");
+  status.id = "cover-letter-status";
+  status.setAttribute("aria-live", "polite");
+  node.append(status);
+  return node;
+}
+</script>
+<!-- /cover-letter -->
 <!-- latest-search -->
 <script nonce="{{nonce}}">
 "use strict";

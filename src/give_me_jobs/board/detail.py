@@ -20,6 +20,8 @@ from ..explanation import BANDS, GAP_WORDS, METHOD_WORDS, fit_of
 from ..profile import Profile, Taxonomy
 from . import questions
 from .model import _moment, card_key
+from . import ats as board_ats
+from ..ats_match import ats_of
 
 
 def job(tracker, key: str):
@@ -319,6 +321,9 @@ def detail(tracker, settings, row, now) -> dict:
     fit = fit_of(row, settings.thresholds)
     if fit:
         out["fit"] = _fit(fit, {b.id: b.text for b in Profile(settings.profile, Taxonomy({})).bullets})
+    ats = board_ats.breakdown(ats_of(row), Profile(settings.profile, Taxonomy({})).references)  # job-board 13
+    if ats:
+        out["ats"] = ats
     out["questions"] = questions.pending(tracker, settings, row)  # job-board 07: Pending questions, answered in place
     events = tracker.timeline(row["uid"])
     out["files"] = files(row, events, settings, now)

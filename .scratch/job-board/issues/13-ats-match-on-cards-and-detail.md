@@ -16,8 +16,12 @@ Nothing is shown until the match has been calculated. See spec: Job board, Trans
 **Blocked by:** 05 (Card detail), transparent-scores 05 (The three separate checks), transparent-scores 06 (ATS
 models as data), transparent-scores 07 (Tailoring decision follows ATS match)
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Cards show percent, "Estimate", the native label when available, and before → after when tailored
 - [x] Detail shows requirements, ratings with evidence, the "up to" range, tier, the three checks, and the system's notes and tips
 - [x] Jobs without a calculated ATS match show no ATS number anywhere
+
+## Comments
+
+- Implemented in ticket commit edd5d07; merged into `spec/job-board` in merge commit fb99a5e.

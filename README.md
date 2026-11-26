@@ -27,7 +27,10 @@ suggested.
 Until setup is finished, a Finish setup checklist at the top of the board shows what is left (your Fact bank,
 Application answers, the AI option, the browser, the schedule, and optionally the email monitor), each with how to fix
 it. It runs the same checks as `gmj doctor`, whose last line lists the same items, and goes away once every required
-one is done.
+one is done. Of the Application answers, only those most forms ask (where you live, your current company and title)
+are required; the others, and every sensitive one, are listed but may stay unknown: a form that asks one waits for
+you. Opening the board never asks your AI option anything or starts the browser: **Check again** does, once, and the
+board keeps what it found until it stops.
 On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
@@ -94,6 +97,10 @@ These locations live only on your machine and are git-ignored:
 shape; the tests run on it. It is never used as your Fact bank: without your own `profile/master_profile.yaml`,
 `gmj doctor` reports **onboarding needed** and preparing or applying refuses, so a made-up person's facts never reach
 an employer. Change shared defaults in `config/settings.yaml` only when the change is meant for every candidate.
+The companies to watch start as the shared watchlist, `config/companies.yaml`. Once you save your own list (on the
+board's Preferences page, or as `search.companies` in `config/settings.local.yaml`), it replaces the shared watchlist
+completely: only your companies are watched, and companies added to the shared file later aren't, until you add them
+to your list. Remove `search.companies` from your local Preferences to go back to the shared watchlist.
 The Fit score follows your Preferences too: `scoring.fit.weights` (points per part of the score, scaled to add up to
 100 when they don't) and `scoring.fit.preferred_signals` (industries and signals you favour, e.g.
 `[Healthcare, Marketplace]`; empty by default, so no industry gets a bonus).

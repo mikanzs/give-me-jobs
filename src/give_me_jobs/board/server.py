@@ -18,16 +18,18 @@ import os
 import re
 import secrets
 import socket
+import traceback
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 from urllib.parse import quote
 
 from .. import preferences
 from ..actions import Refused
-from ..config import load_settings, read_settings
+from ..config import find_root, load_settings, read_settings
 from ..db import Tracker
 from . import detail, live, model, questions
 from . import search as latest_search  # job-board 09
@@ -66,6 +68,7 @@ class BoardServer(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)  # per launch: embedded in the page, required on every change
         self.clock = datetime.now  # what the board reads as now
         self.ai = None  # the AI the board's changes use; None: the one the Preferences choose
+        self.checked = {}  # the Finish setup checks that call the AI or start the browser, as last run (by item)
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
@@ -135,6 +138,9 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _handle(self) -> None:
+        # the body is read first, whatever the answer: a connection closed with a change left unread is reset, and
+        # the page would get no answer at all
+        self.raw_body = self._read_body()
         refusal = self._refusal()
         if refusal:
             self._json(403, {"error": refusal})
@@ -284,23 +290,38 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ job-board 12: the Finish setup checklist
     READS["/api/setup"] = "_setup"
+    WRITES[("POST", "/api/setup")] = "_check_setup"
 
     def _setup(self) -> None:
-        """The Finish setup checklist: the doctor's checks, run now on the workspace as `gmj doctor` runs them (the
-        environment file and the Preferences read again)."""
+        """The Finish setup checklist as opening the board shows it: the doctor's checks on the workspace (the
+        environment file and the Preferences read again), but for those that call the AI or start the browser: any
+        page may ask this, so they never run here (see `_check_setup`)."""
         from . import checklist
-        self._json(200, checklist.view(load_settings(self.server.settings.root)))
+        self._json(200, checklist.view(load_settings(self.server.settings.root), self.server.checked))
 
-    def _body(self):
-        """The request's JSON body, or None when it can't be read."""
+    def _check_setup(self) -> None:
+        """"Check again": every check of the checklist run now, as `gmj doctor` runs them; only from the board's own
+        page, as it spends a call to the AI."""
+        from . import checklist
+        self._json(200, checklist.check(load_settings(self.server.settings.root), self.server.checked))
+
+    def _read_body(self) -> bytes | None:
+        """The request's body as it came (empty when there is none), or None when it is larger than the board reads
+        or its size can't be told."""
         try:
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
-        if not 0 < size <= MAX_BODY:
+        if not 0 <= size <= MAX_BODY:
+            return None
+        return self.rfile.read(size) if size else b""
+
+    def _body(self):
+        """The request's JSON body, or None when it can't be read."""
+        if not self.raw_body:
             return None
         try:
-            return json.loads(self.rfile.read(size).decode("utf-8"))
+            return json.loads(self.raw_body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             return None
 
@@ -388,6 +409,39 @@ def running(settings, ports: list[int]) -> str | None:
     with ThreadPoolExecutor(max_workers=len(ports) or 1) as pool:
         found = list(pool.map(_instance_on, ports))
     return next((f"http://127.0.0.1:{port}/" for port, answer in zip(ports, found) if answer == mine), None)
+
+
+BOARD_LOG = Path("logs") / "board.log"  # in the data folder: why the board couldn't start, in full
+
+
+def could_not_start(error: BaseException) -> str:
+    """Why `gmj ui` couldn't start the board, in plain words; the details (the traceback) are added to the board's
+    log in the data folder, for whoever helps the Candidate."""
+    if isinstance(error, OSError) and "no free port" in str(error):
+        why = "every port it can use on this computer is taken. Close other programs, or restart the computer"
+    elif isinstance(error, FileNotFoundError):
+        why = "this isn't a give-me-jobs folder, or its settings are missing. Run setup again in it"
+    else:
+        why = (f"something went wrong while it started ({type(error).__name__}). Run setup again; if that doesn't "
+               f"help, the details are for whoever helps you")
+    try:
+        root = find_root()
+        try:
+            data = read_settings(root).data_dir
+        except Exception:  # the settings themselves may be what can't be read
+            data = root / "data"
+    except FileNotFoundError:
+        data = Path.cwd() / "data"
+    log = data / BOARD_LOG
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} the board couldn't start\n"
+                     f"{''.join(traceback.format_exception(error))}\n")
+        where = f" The details are in {log.relative_to(data.parent) if data.parent in log.parents else log}."
+    except OSError:
+        where = ""
+    return f"The Job board couldn't start: {why}.{where}"
 
 
 def launch(settings, ports: list[int] | None = None) -> tuple[str, BoardServer | None]:

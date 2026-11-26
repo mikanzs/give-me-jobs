@@ -15,7 +15,8 @@ COVER_LETTERS = {"not_needed": "No Cover letter: this Job doesn't need one",
                  "draft": "Draft: waiting for your approval (only an approved letter is ever sent)",
                  "approved": "Approved: this letter is sent with the application",
                  "dropped": "Dropped: this Job is applied to without a Cover letter",
-                 "missing": "The application form requires a Cover letter, and none could be written"}
+                 "missing": "The application form requires a Cover letter, and none could be written",
+                 "sent": "Sent with the application"}
 APPLY_MODES = {"dry_run": "Dry run", "assisted": "Assisted", "auto": "Auto"}
 RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
 

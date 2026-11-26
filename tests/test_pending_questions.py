@@ -2,9 +2,14 @@
 choice to reuse an answer on other applications, sensitive questions marked and never pre-filled, and the Job back in
 Qualified once its last question is answered.
 Seam 2: the board's JSON interface, in-process, against a throwaway workspace with the fictional example candidate."""
+import json
 import re
+import shutil
 
-from helpers import gmj_in_process, job_of
+from give_me_jobs.apply import engine
+from give_me_jobs.apply.engine import ApplyResult
+from give_me_jobs.textutil import fold
+from helpers import gmj_in_process, job_of, reloaded, remembered, serving
 
 NOT_ANSWERED = " — not answered in application_answers.yaml"  # how the apply step ends a reason it had no answer for
 NOTICE = ("What is your notice period?", "text", [], "notice period" + NOT_ANSWERED)
@@ -84,12 +89,12 @@ def test_answering_on_the_card_equals_answering_with_gmj_answer_including_reuse(
 
     assert _answer(board, NOTICE[0], "30 days", reuse=True).status_code == 200
     assert _answer(board, WHY_US[0], "I build AI platform products").status_code == 200
-    reused_by_the_board = app.actions.reused()
+    reused_by_the_board = remembered(app.s.root)
     _cli_answer("PayLatam", NOTICE[0], "30 days", "--remember")
     _cli_answer("PayLatam", WHY_US[0], "I build AI platform products")
 
     assert reused_by_the_board == {"What is your notice period?": "30 days"}  # only the answer chosen for reuse
-    assert app.actions.reused() == reused_by_the_board
+    assert remembered(app.s.root) == reused_by_the_board
     assert _answered(app, acme) == _answered(app, pay) == (
         {"What is your notice period?": "30 days", "Why do you want to work at Acme AI?": "I build AI platform products"},
         "qualified",
@@ -143,6 +148,66 @@ def test_sensitive_questions_are_flagged_and_never_pre_filled(app, sample_jobs, 
         assert "suggested" not in shown[question], question  # the Candidate decides it again, deliberately
 
 
+def _save_answers(board, approved: dict) -> None:
+    """Answers to specific questions saved on the Preferences page, as the page sends them."""
+    rows = [{"question": q, "answer": a} for q, a in approved.items()]
+    saved = board.http.post("/api/preferences", json={"changes": {"answers": {"approved_answers": rows}}},
+                            headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+    assert saved.status_code == 200, saved.text
+
+
+OLD_QUESTION = ("Do you have experience with Pix?", "text", [], "open question needs your answer")
+
+
+def test_an_answer_kept_for_reuse_is_one_of_your_application_answers(app, sample_jobs, board, workspace):
+    _blocked(app, sample_jobs, "Acme AI", NOTICE)
+
+    assert _answer(board, NOTICE[0], "30 days", reuse=True).status_code == 200
+
+    assert remembered(workspace) == {NOTICE[0]: "30 days"}  # on the Preferences page, with every other answer
+    assert not (workspace / "data" / "approved_answers.json").exists()
+
+
+def test_an_answer_changed_on_the_preferences_page_is_the_one_every_form_gets(app, sample_jobs, board, workspace,
+                                                                            monkeypatch):
+    old = {NOTICE[0]: "30 days", OLD_QUESTION[0]: "Yes, I launched instant payouts over Pix"}
+    (workspace / "data" / "approved_answers.json").write_text(json.dumps(old), encoding="utf-8")  # kept before
+    _save_answers(board, {NOTICE[0]: "60 days"})
+    _blocked(app, sample_jobs, "Acme AI", NOTICE, OLD_QUESTION)
+    given = []
+    monkeypatch.setattr(engine, "apply_to_job", lambda job, ctx, *a, **k: given.append(ctx.approved) or
+                        ApplyResult("prepared", "form filled, not submitted (dry run)"))
+
+    suggested = {q["question"]: q.get("suggested") for q in _questions(board)}
+    reloaded(workspace).apply(job_of(app, "Acme AI")["uid"], mode="dry_run")
+
+    assert suggested == {NOTICE[0]: "60 days", OLD_QUESTION[0]: old[OLD_QUESTION[0]]}  # yours first, the old below
+    assert given[0][fold(NOTICE[0])] == "60 days" and given[0][fold(OLD_QUESTION[0])] == old[OLD_QUESTION[0]]
+
+
+def test_remembering_an_answer_is_refused_while_the_answers_file_is_the_example_candidates(app, sample_jobs,
+                                                                                         workspace):
+    shutil.copytree(workspace / "profile", workspace / "profile.example")
+    (workspace / "config" / "settings.local.yaml").write_text(
+        "paths:\n  answers: profile.example/application_answers.yaml\n", encoding="utf-8")
+    example = (workspace / "profile.example" / "application_answers.yaml").read_bytes()
+    _blocked(app, sample_jobs, "Acme AI", NOTICE, WHY_US)
+
+    with serving(workspace) as board:
+        refused = _answer(board, NOTICE[0], "30 days", reuse=True)
+        still = [q["question"] for q in _questions(board)]
+    listed = gmj_in_process("pending").output
+    qid = re.search(rf"\[(\d+)\] Acme AI: {re.escape(WHY_US[0])}", listed).group(1)
+    by_cli = gmj_in_process("answer", qid, "I build AI platform products", "--remember")
+
+    assert refused.status_code == 400 and "fictional example candidate" in refused.json()["error"]
+    assert by_cli.exit_code == 1 and "fictional example candidate" in by_cli.output
+    assert "paths." not in refused.json()["error"] and "profile.example" in refused.json()["error"]
+    assert still == [NOTICE[0], WHY_US[0]]  # nothing was answered
+    assert (workspace / "profile.example" / "application_answers.yaml").read_bytes() == example
+    assert gmj_in_process("pending").output == listed
+
+
 WHY = {  # why the apply step left a question to the Candidate, as it records it -> as the card says it
     "mandatory privacy consent (enable consents.accept_privacy_policy_to_apply)":
         "A required privacy consent: your Application answers don't say whether you accept it",
@@ -174,7 +239,7 @@ def test_an_answer_the_board_cant_take_is_refused_in_plain_words_and_saved_nowhe
     card = board.card("Acme AI")[1]["key"]
     stale = next(q["key"] for q in _questions(board) if q["question"] == NOTICE[0])  # the page, opened earlier
     assert _answer(board, NOTICE[0], "30 days").status_code == 200
-    before = (_answered(app, uid), app.actions.reused())
+    before = (_answered(app, uid), remembered(app.s.root))
 
     blank = _answer(board, WHY_US[0], "   ", reuse=True)
     again = board.http.post("/api/questions/answer", json={"card": card, "question": stale, "answer": "60 days"},
@@ -186,5 +251,5 @@ def test_an_answer_the_board_cant_take_is_refused_in_plain_words_and_saved_nowhe
     assert (again.status_code, again.json()) == (
         400, {"error": "This question is already answered, or no longer open. Reload the board."})
     assert no_token.status_code == 403
-    assert (_answered(app, uid), app.actions.reused()) == before
+    assert (_answered(app, uid), remembered(app.s.root)) == before
     assert board.card("Acme AI")[1]["reason"] == "Answer 1 Pending question"

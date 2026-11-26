@@ -39,7 +39,7 @@ def request(settings, body: dict) -> tuple[int, dict]:
     HTTP status and what the page reads (the column the card is in now, or why the move was refused)."""
     tracker = Tracker(settings.data_dir / "tracker.db")
     try:
-        actions = Actions(settings, tracker, settings.data_dir / "approved_answers.json")
+        actions = Actions(settings, tracker)
         return 200, {"column": move(tracker, actions, body.get("card"), body.get("to"), body)}
     except NeedsDetail as needs:
         asked = {"choices": [{"key": k, "label": v} for k, v in needs.choices.items()]} if needs.choices else {}

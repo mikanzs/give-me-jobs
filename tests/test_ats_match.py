@@ -201,20 +201,21 @@ def test_show_presents_the_ats_match_as_an_estimate_with_each_requirement_and_it
     assert ats[1:9] == [
         "  Must-haves (3 of 4 met):",
         '    + B2B: met — "5+ years of product management experience in B2B SaaS or fintech"',
-        f'        Your CV (arp_spm_4): "{bullet["arp_spm_4"]}"',
-        f'        Your CV (arp_pm_1): "{bullet["arp_pm_1"]}"',
+        f'        Your CV: "{bullet["arp_spm_4"]}"',
+        f'        Your CV: "{bullet["arp_pm_1"]}"',
         '    + AI Agents: met — "Hands-on experience shipping LLM, AI agents or generative AI features"',
-        f'        Your CV (arp_spm_1): "{bullet["arp_spm_1"]}"',
+        f'        Your CV: "{bullet["arp_spm_1"]}"',
         '    + Event-driven Architecture: met — "event-driven architecture"',
-        f'        Your CV (arp_spm_5): "{bullet["arp_spm_5"]}"']
+        f'        Your CV: "{bullet["arp_spm_5"]}"']
     text = "\n".join(ats)
-    assert f'    ~ Cloud: partly met — "cloud (AWS)"\n        Your CV (arp_pm_1): "{bullet["arp_pm_1"]}"' in text
+    assert f'    ~ Cloud: partly met — "cloud (AWS)"\n        Your CV: "{bullet["arp_pm_1"]}"' in text
     assert "  Nice-to-haves (1 of 3 met):" in text
     assert '    - Startup: not met — "Startup experience (Series B)."' in text
     assert '    ? Portuguese: unknown — "Portuguese or Spanish is a plus"' in text
     assert "8 of 11 points" in text
     assert "not the employer's score" in text and "doesn't mean rejection" in text
     assert not _internal_codes(shown.output)
+    assert not re.search(r"\barp_\w+", shown.output)  # no Fact bank bullet id, only its words
 
 
 def test_show_labels_the_no_ai_match_a_rough_estimate_without_a_tier(app, sample_jobs):

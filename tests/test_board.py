@@ -400,6 +400,15 @@ def test_a_state_changing_call_needs_the_page_token_and_the_pages_own_origin(boa
     assert allowed.status_code == 405  # past the guard: the read-only board takes no changes yet
 
 
+def test_a_refused_change_is_always_answered_whatever_it_carries(board):
+    large = {"padding": "x" * 250_000}  # just under the largest change the board reads
+
+    answers = [board.http.post("/api/board", headers={"Origin": _own(board)}, json=large) for _ in range(40)]
+
+    assert [response.status_code for response in answers] == [403] * 40  # never a connection reset instead
+    assert all("only from the board's own page" in response.json()["error"] for response in answers)
+
+
 def test_each_launch_has_its_own_token(workspace, board):
     from give_me_jobs.board import server
     from give_me_jobs.config import load_settings

@@ -247,6 +247,15 @@ def answering(workspace: Path, section: str = "work_eligibility", **answers):
     return reloaded(workspace)
 
 
+def remembered(workspace: Path) -> dict[str, str]:
+    """The answers to specific questions among the Application answers, as the Preferences page shows them."""
+    from give_me_jobs import preferences
+    from give_me_jobs.config import read_settings
+    [field] = [f for section in preferences.view(read_settings(workspace))["sections"] for f in section["fields"]
+               if f["key"] == "approved_answers"]
+    return {row["question"]: row["answer"] for row in field["value"]}
+
+
 def cv_at(workspace: Path, name: str):
     """The agent, with its master CV at profile/<name>."""
     (workspace / "config" / "settings.local.yaml").write_text(f"paths:\n  master_cv: profile/{name}\n",

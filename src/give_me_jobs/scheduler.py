@@ -13,6 +13,8 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .processes import NO_WINDOW
+
 MARK = "# give-me-jobs"
 DAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
 DAY_NAMES = {"MON": "Monday", "TUE": "Tuesday", "WED": "Wednesday", "THU": "Thursday", "FRI": "Friday",
@@ -87,8 +89,16 @@ def _local_hm(hhmm: str, tz: str) -> tuple[int, int, int]:
     return local.hour, local.minute, (local.date() - target.date()).days
 
 
+def console_python() -> str:
+    """The Python the scheduled tasks run: the console one, as setup installs them, even from the board started
+    without a console (windowless pythonw.exe), so a Run's output goes to its log."""
+    exe = Path(sys.executable)
+    console = exe.with_name("python.exe")
+    return str(console) if exe.name.lower() == "pythonw.exe" and console.exists() else sys.executable
+
+
 def commands(settings) -> dict:
-    root, py = settings.root, sys.executable
+    root, py = settings.root, console_python()
     tz = settings.get("schedule.timezone", "America/Sao_Paulo")
     daily, weekly = settings.get("schedule.daily_time", "09:00"), settings.get("schedule.weekly_time", "08:30")
     wday, days = settings.get("schedule.weekly_day", "MON"), run_days(settings)
@@ -127,7 +137,7 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"{cmd[0]} not found on PATH")
-    return subprocess.run([exe, *cmd[1:]], **kw)
+    return subprocess.run([exe, *cmd[1:]], **NO_WINDOW, **kw)
 
 
 def install(settings) -> str:

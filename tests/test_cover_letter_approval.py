@@ -2,6 +2,9 @@
 is ever sent. Seam 1: the agent core against a throwaway workspace with the fictional example candidate, and the CLI
 in-process; then Seam 2: the board's JSON interface, in-process. The AI is faked, and so is the apply step's browser."""
 import re
+import sqlite3
+from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +12,7 @@ from give_me_jobs import pipeline
 from give_me_jobs.actions import Refused
 from give_me_jobs.apply import engine
 from give_me_jobs.apply.engine import ApplyResult
-from helpers import FakeAI, gmj_in_process, job_of
+from helpers import FakeAI, gmj_in_process, job_of, serving
 
 LETTER = {  # the AI's Cover letter for Acme AI, every fact from the example candidate's Fact bank
     "opening": "As a Product Manager with 8+ years in fintech and payments, I was drawn to how Acme AI automates "
@@ -302,6 +305,54 @@ def _letter_shown(board, company: str = "Acme AI") -> dict:
     response = board.get(f"/api/cards/{board.card(company)[1]['key']}")
     assert response.status_code == 200, response.text
     return response.json()["cover_letter"]
+
+
+def test_a_letter_sent_before_letters_needed_approval_reads_as_sent_never_as_a_draft(app, sample_jobs, workspace):
+    uid = _drafted(app, sample_jobs)
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
+                                   cover_letter=Path(app.tracker.job(uid)["cover_letter"]).name,
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied")
+    app.tracker.conn.close()
+    old = sqlite3.connect(workspace / "data" / "tracker.db")  # the tracker as it was before letters needed approval
+    for column in ("cover_letter_state", "cover_letter_required"):
+        old.execute(f"ALTER TABLE jobs DROP COLUMN {column}")
+    old.commit()
+    old.close()
+
+    shown = gmj_in_process("show", uid[:8])
+    with serving(workspace) as board:
+        column, letter = board.card("Acme AI")[0], _letter_shown(board)
+
+    assert shown.exit_code == 0, shown.output
+    assert "Cover letter: Sent with the application" in shown.output and "Draft" not in shown.output
+    assert (column, letter["state"], letter["can"]) == ("Submitted", "Sent with the application", [])
+
+
+@pytest.mark.parametrize("stage", ["qualified", "review", "prepared", "blocked"])
+def test_a_job_with_a_draft_letter_waits_in_needs_you_whatever_its_stage(app, sample_jobs, board, stage):
+    uid = _drafted(app, sample_jobs)
+    app.tracker.update_job(uid, stage=stage, notes="")
+
+    column, card = board.card("Acme AI")
+
+    assert (column, card["reason"]) == ("Needs you", "Approve the Cover letter")
+
+
+def test_after_a_required_letter_is_rewritten_the_job_waits_in_needs_you_for_its_approval(app, sample_jobs, board):
+    uid = _tracked(app, sample_jobs)
+    app.prepare(uid, check_live=False, form_requires_cover=True)  # no AI: Blocked, its required letter missing
+    app.llm = FakeAI(LETTER)
+
+    app.letters.rewrite(uid)
+
+    column, card = board.card("Acme AI")
+    assert (column, card["reason"]) == ("Needs you", "Approve the Cover letter")
+    assert card["in_column"] == "In this column for less than an hour"
+    opened = board.get(f"/api/cards/{card['key']}").json()
+    assert opened["timeline"][-1]["what"] == "The required Cover letter is written: it waits for your approval"
+    app.letters.approve(uid)
+    assert board.card("Acme AI")[0] == "Qualified"  # the next Run applies with it
 
 
 def test_approving_the_letter_from_the_card_makes_the_job_ready(app, sample_jobs, board, monkeypatch):

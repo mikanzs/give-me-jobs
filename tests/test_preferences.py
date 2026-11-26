@@ -2,7 +2,9 @@
 Seam 2: the board's JSON interface, in-process, against a throwaway workspace with the fictional example candidate."""
 import platform
 import re
+import sys
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 import yaml
@@ -213,6 +215,12 @@ def test_the_candidate_edits_the_companies_to_watch_and_the_next_run_watches_the
     from helpers import FakeBoards
     _, report = sources.discover(read_settings(workspace), http=FakeBoards({}))
     assert [k for k in report if ":" in k] == ["lever:paylatam", "ashby:ipe-pagamentos"]
+
+
+def test_the_page_says_a_saved_list_of_companies_replaces_the_shared_watchlist(board):
+    [companies] = [f for s in _preferences(board)["sections"] for f in s["fields"] if f["key"] == "companies"]
+
+    assert "replaces the shared watchlist" in companies["help"]
 
 
 @pytest.mark.parametrize("companies, reason", [
@@ -437,6 +445,21 @@ def test_saving_the_schedule_reinstalls_the_scheduled_tasks(workspace, board, sc
     assert _values(_preferences(board))["schedule"] == {"days": ["MON", "WED", "FRI"], "daily_time": "07:05",
                                                        "weekly_day": "SUN", "weekly_time": "18:00",
                                                        "timezone": _machine_zone()}
+
+
+@pytest.mark.skipif(platform.system() != "Windows", reason="the windowless Python exists only on Windows")
+def test_a_schedule_saved_from_the_board_started_without_a_console_runs_the_console_python(workspace, board,
+                                                                                         scheduler, monkeypatch):
+    _installed(workspace)
+    console = Path(sys.executable)
+    monkeypatch.setattr(sys, "executable", str(console.with_name("pythonw.exe")))  # the board the shortcut starts
+
+    response = _save(board, {"schedule": {"daily_time": "07:05"}})
+
+    assert response.status_code == 200, response.text
+    for task in ("run-daily", "run-weekly"):
+        wrapper = (workspace / "data" / f"{task}.cmd").read_text(encoding="utf-8")
+        assert f'"{console}" -m give_me_jobs.cli' in wrapper and "pythonw" not in wrapper  # its log stays readable
 
 
 def test_saving_anything_but_a_new_schedule_leaves_the_scheduled_tasks_alone(workspace, board, scheduler):

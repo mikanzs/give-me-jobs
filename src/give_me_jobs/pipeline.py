@@ -6,8 +6,8 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match, cover_letter, freshness, wording
-from .actions import Actions, reuse_file
+from . import answers, ats_match, cover_letter, freshness, wording
+from .actions import Actions
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -42,8 +42,7 @@ class App:
         self.fit_prefs = fit_preferences(settings)
         self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
         self.assessment = Assessment(settings, self.tracker, self.profile, self.tax, self.inputs)
-        self.approved_path = reuse_file(settings)
-        self.actions = Actions(settings, self.tracker, self.approved_path)  # the Candidate's own updates
+        self.actions = Actions(settings, self.tracker)  # the Candidate's own updates
         self.letters = cover_letter.Letters(self.tracker, self._write_letter)  # Cover letter approval
 
     # ------------------------------------------------------------------ ingest
@@ -248,8 +247,9 @@ class App:
 
     # ------------------------------------------------------------------- apply
     def _approved(self, uid: str) -> dict:
-        approved = {fold(k): v for k, v in (self.s.answers.get("approved_answers") or {}).items()}
-        approved.update({fold(k): v for k, v in self.actions.reused().items()})
+        """The answers a form for this Job gets, by question (folded): the Candidate's answers to specific questions
+        (see answers.approved), then their answers to this Job's own Pending questions."""
+        approved = {fold(k): v for k, v in answers.approved(self.s).items()}
         approved.update({fold(k): v for k, v in self.tracker.answered(uid).items()})
         return approved
 

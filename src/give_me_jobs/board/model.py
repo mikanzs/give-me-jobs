@@ -39,7 +39,9 @@ def draft_letter(row) -> bool:
 
 def column(row, application) -> str:
     """The column a Job is in (or HIDDEN), from its stage and, once sent, its Application. A Response the employer
-    sent outranks how the submission was recorded; otherwise only a confirmed submission is Submitted."""
+    sent outranks how the submission was recorded; otherwise only a confirmed submission is Submitted. Before
+    submitting, a Job whose Cover letter is a draft waits in Needs you for the Candidate's approval, whatever its
+    stage."""
     if row["stage"] == "applied":
         status = application["current_status"] if application else None
         if status in RESPONSES:
@@ -47,7 +49,8 @@ def column(row, application) -> str:
         return "submitted" if application and application["submission_status"] == "Submitted" else "unconfirmed"
     if row["stage"] == "prepared":
         return "needs_you" if draft_letter(row) else "ready"
-    return BEFORE_STAGES.get(row["stage"], HIDDEN)
+    where = BEFORE_STAGES.get(row["stage"], HIDDEN)
+    return "needs_you" if where in ("qualified", "review") and draft_letter(row) else where
 
 
 def _plural(n: int, word: str) -> str:
@@ -59,7 +62,7 @@ def needs(row, questions: int) -> str:
     notes = row["notes"] or ""
     if row["stage"] == "manual":
         return "Apply on the employer's site with your own account"
-    if row["stage"] == "prepared":
+    if row["stage"] == "prepared" or (row["stage"] in ("qualified", "review") and draft_letter(row)):
         return "Approve the Cover letter"
     if questions:
         return f"Answer {_plural(questions, 'Pending question')}"
@@ -67,7 +70,7 @@ def needs(row, questions: int) -> str:
         return "Review the CV for this Job"
     if notes.startswith("cover letter required"):
         return "The form requires a Cover letter, and none could be written"
-    return "Needs your review"
+    return "Approve the Cover letter" if draft_letter(row) else "Needs your review"
 
 
 NOT_INTERESTED = "not interested"  # why a Job the Candidate dismissed is Closed (stored as its notes)
@@ -123,7 +126,7 @@ EVENT_COLUMNS = {  # the columns a Job can be in right after an event of this ki
     "apply_submitted": {"submitted"}, "apply_pending_verification": {"unconfirmed"},
     "submitted": {"submitted"}, "closed": {"closed"}, "unblocked": {"qualified"},
     "letter_held": {"needs_you"}, "letter_approved": BEFORE, "letter_dropped": BEFORE,  # Cover letter approval
-    "letter_rewritten": BEFORE - {"ready"}, "letter_unblocked": {"qualified"},
+    "letter_rewritten": {"needs_you"}, "letter_unblocked": {"needs_you"},  # a draft waits for the Candidate
 }
 
 

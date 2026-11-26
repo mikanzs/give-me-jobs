@@ -199,7 +199,8 @@ def test_sensitive_answers_are_marked_and_have_no_default_or_suggestion(workspac
     for key in SENSITIVE:
         field = shown[key]
         assert field["value"] is None, key  # unknown in the example: nothing filled in for the Candidate
-        assert set(field) <= {"key", "label", "kind", "value", "help", "group", "sensitive"}, key  # no default
+        assert set(field) <= {"key", "label", "kind", "value", "help", "group", "sensitive", "required"}, key
+        assert field["required"] is False, key  # left unknown, a form asking it waits for the Candidate
         assert not SUGGESTION.search(field.get("help", "")), key  # and no value hinted at in its words
 
 

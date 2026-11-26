@@ -28,14 +28,30 @@ class Check:
     label: str  # the doctor's line for it: its label,
     line: str  # and what follows the label
     facts: dict[str, Any] = field(default_factory=dict)  # what the board words the item from
+    checked: bool = True  # False: not checked yet (a check that calls the AI or starts the browser, not run)
+
+
+LIVE = ("ai", "browser")  # the checks that call the AI or start the browser: they run only when asked
 
 
 def checkup(settings: Settings) -> list[Check]:
-    """Every item of the checklist, in its order. The slow checks (a browser launch, a call to the AI, the
-    scheduler) run at the same time."""
+    """Every item of the checklist, in its order, each checked now. The slow checks (a browser launch, a call to the
+    AI, the scheduler) run at the same time."""
     with ThreadPoolExecutor(max_workers=3) as pool:
         slow = [pool.submit(ai, settings), pool.submit(browser), pool.submit(schedule, settings)]
         return [fact_bank(settings), answers(settings), *(check.result() for check in slow), email(settings)]
+
+
+def quick(settings: Settings, last: dict[str, Check]) -> list[Check]:
+    """Every item of the checklist without calling the AI or starting the browser: those two as `last` found them
+    (the last full checkup's, by item), or not checked yet. An AI option that can't work at all (Claude Code not
+    installed, no key, no address) is known without calling it."""
+    known = last.get("ai")
+    now = ai(settings, call=False)
+    if not now.checked and known is not None and known.facts["provider"] == now.facts["provider"]:
+        now = known
+    return [fact_bank(settings), answers(settings), now, last.get("browser") or BROWSER_NOT_CHECKED,
+            schedule(settings), email(settings)]
 
 
 def finished(found: list[Check]) -> bool:
@@ -60,16 +76,36 @@ def fact_bank(settings: Settings) -> Check:
 
 
 def answers(settings: Settings) -> Check:
-    """The Application answers file exists and no answer in it is unknown: every answer the Preferences page asks,
-    and every other answer the file holds."""
+    """The Application answers file exists and no answer most forms ask is unknown (see
+    preferences.REQUIRED_ANSWERS). Every other unknown answer is listed too, but never keeps setup from being
+    finished: a form asking it waits for the Candidate."""
     if not settings.path("answers").exists():
         return Check("answers", "Application answers", True, False, "Application answers",
                      f"missing ({settings.get('paths.answers')}): forms needing them will be queued",
-                     {"missing": True, "unanswered": []})
+                     {"missing": True, "unanswered": [], "required": []})
     empty = unanswered(settings)
-    return Check("answers", "Application answers", True, not empty,
-                 f"Unanswered fields in application_answers.yaml ({len(empty)})", "forms needing them will be queued",
-                 {"missing": False, "unanswered": empty})
+    required = [place for place in empty if place in REQUIRED]
+    if required:
+        line = (f"{len(required)} that most forms ask unknown, {len(empty) - len(required)} others: forms needing "
+                f"them will be queued")
+    else:
+        line = f"ok, {len(empty)} others unknown: forms needing them will be queued" if empty else "ok"
+    return Check("answers", "Application answers", True, not required, "Application answers", line,
+                 {"missing": False, "unanswered": empty, "required": required})
+
+
+REQUIRED = {tuple(f.setting.split(".", 1)) for f in preferences.ANSWERS if f.required}  # their places in the file
+ASKED = {tuple(f.setting.split(".", 1)): f.label for f in preferences.ANSWERS}  # an answer's place -> its label
+
+
+def label(place: tuple[str, ...]) -> str:
+    """An unknown answer as the Candidate reads it: its label on the Preferences page, the question itself for an
+    answer to a specific question, or its name in the answers file in plain words."""
+    if place in ASKED:
+        return ASKED[place]
+    if place[0] in ("approved_answers", "licences_and_certifications") and len(place) > 1:
+        return place[1]
+    return place[-1].replace("_", " ").capitalize()
 
 
 def unanswered(settings: Settings) -> list[tuple[str, ...]]:
@@ -92,14 +128,21 @@ def unanswered(settings: Settings) -> list[tuple[str, ...]]:
     return found
 
 
-def ai(settings: Settings) -> Check:
+def ai(settings: Settings, call: bool = True) -> Check:
     """The AI option answers (for Claude Code: installed, and signed in). Choosing no AI is done too: scoring is then
-    rules-based only."""
+    rules-based only. Without `call`, an AI option that could work isn't asked: it is not checked yet."""
     llm = LLM(settings)
     configured = llm.available  # installed (Claude Code), or its key or address set
+    facts = {"provider": llm.provider, "configured": configured}
+    label = f"LLM ({llm.provider}/{llm.model})"
+    if not call and configured and llm.provider != "none":
+        return Check("ai", "AI option", True, False, label, "not checked yet", facts, checked=False)
     working, line = llm.check()
-    return Check("ai", "AI option", True, working or llm.provider == "none", f"LLM ({llm.provider}/{llm.model})",
-                 line, {"provider": llm.provider, "configured": configured})
+    return Check("ai", "AI option", True, working or llm.provider == "none", label, line, facts)
+
+
+BROWSER_NOT_CHECKED = Check("browser", "Browser automation", True, False, "Browser automation", "not checked yet",
+                            checked=False)
 
 
 def browser() -> Check:

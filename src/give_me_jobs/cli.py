@@ -85,7 +85,7 @@ def init():
 def doctor():
     """Check what can be automated on this machine, and what is left to finish setting up (the Job board shows the
     same Finish setup checklist)."""
-    from .doctor import checkup, summary
+    from .doctor import checkup, label, summary
     s = load_settings()
     found = checkup(s)
     item = {check.key: check for check in found}
@@ -96,8 +96,9 @@ def doctor():
     typer.echo(f"  Apply mode: {s.get('apply.mode')}")
     for key in ("schedule", "answers"):
         typer.echo(f"  {item[key].label}: {item[key].line}")
-    for place in item["answers"].facts["unanswered"]:
-        typer.echo(f"     - {'.'.join(place)}")
+    for place in item["answers"].facts["unanswered"]:  # each in plain words, as the board's checklist lists it
+        required = " (most forms ask it)" if place in item["answers"].facts["required"] else ""
+        typer.echo(f"     - {label(place)}{required}")
     typer.echo(f"  Finish setup: {summary(found)}")
 
 
@@ -345,12 +346,14 @@ def pending():
         j = a.tracker.job(q["job_uid"])
         typer.echo(f"[{q['id']}] {j['company'] if j else q['job_uid'][:8]}: {q['question'][:110]}\n      why: {q['reason']}"
                    + (f"\n      options: {q['options']}" if q["options"] not in (None, "[]") else ""))
-    typer.echo("\nAnswer with: gmj answer <id> \"text\" [--remember]   (sensitive defaults belong in profile/application_answers.yaml)")
+    typer.echo("\nAnswer with: gmj answer <id> \"text\" [--remember]   (--remember keeps it in your Application answers, "
+               "for every form that asks the same question)")
 
 
 @app.command()
-def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Reuse for the same question on other applications")):
-    """Answer a blocked question (then re-run `gmj apply <job>`)."""
+def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Keep it in your Application answers, for "
+                                                                          "every form that asks the same question")):
+    """Answer a Pending question (then re-run `gmj apply <job>`)."""
     from .actions import Refused
     a = _app()
     try:
@@ -363,9 +366,10 @@ def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Reuse
 
 @app.command()
 def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Assessment|Interview|Info Requested|Offer|Rejected|Withdrawn"),
-           note: str = "", submitted: bool = typer.Option(False, help="Mark a pending/manual application as confirmed "
-                                                                      "submitted (--note says what confirms it)")):
-    """Record a status change you learned about (calls, portal updates, manual applications)."""
+           note: str = "", submitted: bool = typer.Option(False, help="Mark an Unconfirmed Application, or a Manual "
+                                                                      "Job you applied to yourself, as Submitted "
+                                                                      "(--note says what confirms it)")):
+    """Record a status change you learned about (calls, portal updates, Jobs you applied to yourself)."""
     from .actions import Refused
     a = _app()
     j = _job(a, uid)
@@ -432,8 +436,16 @@ def run_weekly():
 @app.command()
 def ui():
     """Open the Job board in your browser. It runs on this computer only; if it is already running, that one opens."""
-    from .board import server
-    url, served = server.launch(load_settings())
+    from .board import server, shortcut
+    try:
+        url, served = server.launch(load_settings())
+    except Exception as e:  # started from the shortcut, nobody sees a terminal: say why where it is seen
+        said = server.could_not_start(e)
+        if shortcut.windowless():
+            shortcut.message_box(said)
+        else:
+            typer.echo(said, err=True)
+        raise typer.Exit(1)
     if served is None:
         typer.echo(f"The board is already running: {url}")
         return

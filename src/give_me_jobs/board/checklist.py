@@ -10,20 +10,45 @@ from ..config import Settings
 
 WITHOUT_AI = "Until it works, Fit scores are rules-based only, and there are no Tailored CVs or Cover letters."
 OPTIONS = dict(preferences.AI_OPTIONS)
-ASKED = {tuple(f.setting.split(".", 1)): f.label for f in preferences.ANSWERS}  # an answer's place -> its label
 
 
-def view(settings: Settings) -> dict:
-    """The checklist as the page shows it: every item in order, how many required ones are left, and whether setup
-    is done (every required item done; an optional one never keeps it showing)."""
+def view(settings: Settings, last: dict[str, doctor.Check]) -> dict:
+    """The checklist as opening the board shows it, without calling the AI or starting the browser: those two items
+    as "Check again" last found them (`last`, kept for as long as the board runs), or not checked yet."""
+    return _shown(doctor.quick(settings, last))
+
+
+def check(settings: Settings, last: dict[str, doctor.Check]) -> dict:
+    """The checklist with every check run now, as "Check again" asks; what the AI and browser checks found is kept
+    in `last`."""
     found = doctor.checkup(settings)
+    last.update({c.key: c for c in found if c.key in doctor.LIVE})
+    return _shown(found)
+
+
+def _shown(found: list[doctor.Check]) -> dict:
+    """The checklist as the page shows it: every item in order, how many required ones are left (and how many of
+    them aren't checked yet), and whether setup is done (every required item done; an optional one never keeps it
+    showing)."""
     return {"done": doctor.finished(found), "left": sum(1 for c in found if c.required and not c.done),
-            "items": [_item(check) for check in found]}
+            "unchecked": sum(1 for c in found if not c.checked), "items": [_item(check) for check in found]}
+
+
+NOT_CHECKED = {  # an item whose check calls the AI or starts the browser, before "Check again" ran it
+    "ai": "{option}: not checked yet since the board started. Check again asks it one short question to see "
+          "whether it answers.",
+    "browser": "The browser the agent fills in application forms with: not checked yet since the board started. "
+               "Check again starts it to see whether it works.",
+}
 
 
 def _item(check: doctor.Check) -> dict:
+    if not check.checked:
+        says = NOT_CHECKED[check.key].format(option=OPTIONS.get(check.facts.get("provider"), "Your AI option"))
+        return {"name": check.name, "required": check.required, "done": False, "checked": False, "says": says,
+                "fix": None}
     says, fix, more = WORDS[check.key](check)
-    return {"name": check.name, "required": check.required, "done": check.done, "says": says,
+    return {"name": check.name, "required": check.required, "done": check.done, "checked": True, "says": says,
             "fix": None if check.done else fix, **more}
 
 
@@ -43,26 +68,26 @@ def _fact_bank(check: doctor.Check):
 
 
 def _answers(check: doctor.Check):
+    """Done once every answer most forms ask is filled in; every other empty answer is listed too, without keeping
+    the checklist here (left unknown, a form asking it waits for the Candidate)."""
     fix = _fix("Fill them in under Application answers. The sensitive ones are marked there: only you decide them.",
                "answers", "Application answers in Preferences")
     if check.facts["missing"]:
         return ("You have no Application answers yet, so every form question that needs one waits for you.", fix,
-                {"empty": []})
-    empty = [_label(place) for place in check.facts["unanswered"]]
+                {"empty": [], "required_empty": []})
+    empty = [doctor.label(place) for place in check.facts["unanswered"]]
+    required = [doctor.label(place) for place in check.facts["required"]]
+    listed = {"empty": empty, "required_empty": required}
+    if required:
+        count = "1 Application answer" if len(required) == 1 else f"{len(required)} Application answers"
+        verb = "asks is" if len(required) == 1 else "ask are"
+        return (f"{count} most forms {verb} empty ({', '.join(required)}), so applying waits for you.", fix,
+                listed)
     if not empty:
-        return "Every Application answer is filled in.", None, {"empty": []}
-    count = "1 Application answer is" if len(empty) == 1 else f"{len(empty)} Application answers are"
-    return f"{count} empty, so a form that asks one waits for you.", fix, {"empty": empty}
-
-
-def _label(place: tuple[str, ...]) -> str:
-    """An unknown answer as the Candidate reads it: its label on the Preferences page, the question itself for an
-    answer to a specific question, or its name in the answers file in plain words."""
-    if place in ASKED:
-        return ASKED[place]
-    if place[0] in ("approved_answers", "licences_and_certifications") and len(place) > 1:
-        return place[1]
-    return place[-1].replace("_", " ").capitalize()
+        return "Every Application answer is filled in.", None, listed
+    others = "1 other is" if len(empty) == 1 else f"{len(empty)} others are"
+    return (f"Every Application answer most forms ask is filled in. {others} empty: a form that asks one waits for "
+            f"you.", None, listed)
 
 
 def _ai(check: doctor.Check):
@@ -105,12 +130,17 @@ def _schedule(check: doctor.Check):
 def _email(check: doctor.Check):
     if check.done:
         return "On: confirmations and Responses are read from your email.", None, {}
-    said = ("On, but the email address or its app password isn't set, so no email is read." if check.facts["on"]
-            else "Off: Submissions are confirmed only from the application page, and Responses aren't read from your "
-                 "email.")
-    return (said, _fix("Put the email address and an app password in the .env file as IMAP_USER and IMAP_PASSWORD, "
-                       "then turn the email monitor on in config/settings.local.yaml (monitor: email_enabled: true).",
-                       "secrets", "Secrets in Preferences"), {})
+    if check.facts["on"]:
+        return ("On, but the email address or its app password isn't set, so no email is read.",
+                _fix(f"Put the email address and an app password in the .env file as {SECRETS}, then check again.",
+                     "secrets", "Secrets in Preferences"), {})
+    return ("Off: Submissions are confirmed only from the application page, and Responses aren't read from your "
+            "email.",
+            _fix(f"Turn the email monitor on in your Preferences, and put the email address and an app password in "
+                 f"the .env file as {SECRETS}.", "email", "Email monitor in Preferences"), {})
+
+
+SECRETS = " and ".join(doctor.EMAIL_SECRETS)  # the names the Secrets section of the Preferences shows them by
 
 
 WORDS = {"fact_bank": _fact_bank, "answers": _answers, "ai": _ai, "browser": _browser, "schedule": _schedule,

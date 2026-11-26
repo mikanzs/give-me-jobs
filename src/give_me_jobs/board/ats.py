@@ -37,20 +37,6 @@ TIERS = {  # what each tier means (Workday HiredScore's logic; see ats_match.tie
 
 TONES = {"met": "good", "partly_met": "partial", "not_met": "bad", "unknown": "unknown"}  # how the page marks a rating
 ROUGH_RATINGS = {"met": "in your CV", "not_met": "not in your CV"}
-FIELDS = {"language": "Language", "education": "Education", "certification": "Certification"}
-
-
-def _evidence(where: str, refs: list[str], references: dict[str, str]) -> list[dict]:
-    """What backs a rating, as the Candidate reads it: the text of each Fact bank bullet or entry it cites (a
-    language, education entry or certification named as such). A reference no longer in the Fact bank isn't shown."""
-    out = []
-    for ref in refs:
-        if ref not in references:
-            continue
-        kind = ref.split(":", 1)[0] if ":" in ref else None
-        text = f"{FIELDS[kind]}: {references[ref]}" if kind in FIELDS else references[ref]
-        out.append({"from": where, "text": text})
-    return out
 
 
 SURFACE = "Could be surfaced by tailoring: your Fact bank proves it, your CV doesn't name it"
@@ -67,10 +53,10 @@ def _requirement(r: dict, rough: bool, references: dict[str, str]) -> dict:
     out = {"skill": r["skill"], "rating": words, "tone": TONES[r["rating"]]}
     if r["quote"]:
         out["quote"] = r["quote"]
-    evidence = _evidence("Your CV", r["evidence"], references)
+    evidence = ats_match.evidence("Your CV", r["evidence"], references)
     if r.get("surface"):
         out["note"] = SURFACE
-        evidence += _evidence("Your Fact bank", r["proof"], references)
+        evidence += ats_match.evidence("Your Fact bank", r["proof"], references)
     elif r["kind"] == "must_have" and r["rating"] == "not_met" and "proof" in r and not r["proof"]:
         out["note"] = UNPROVEN
     out["evidence"] = evidence

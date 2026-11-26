@@ -359,7 +359,9 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
               {"company_boards": True, "linkedin_alert_emails": True}, options=SOURCES),
         Field("companies", "search.companies", "Companies to watch", "companies",
               help="Each company's own job board: its hiring system, and the board name at the end of the board's "
-                   "address (gitlab for boards.greenhouse.io/gitlab).", options=HIRING_SYSTEMS),
+                   "address (gitlab for boards.greenhouse.io/gitlab). Once saved, your list replaces the shared "
+                   "watchlist: only the companies here are watched, and companies added to the shared list later "
+                   "aren't, unless you add them here.", options=HIRING_SYSTEMS),
         Field("max_age_days", "search.max_age_days", "Freshness: oldest posting to consider (days)", "number", 14,
               "Older postings are filtered out, unless the posting has no date.", 1, 365),
         Field("apply_threshold", "scoring.apply_threshold", "Qualified at a Fit score of at least", "number", 75,
@@ -393,6 +395,11 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
               f"One per line, in your own words, such as fintech or B2B. A Job whose posting mentions them earns "
               f"the points for {scoring.LABELS['company_strategy']}.", 0, 30),
     ]),
+    ("email", "Email monitor", [
+        Field("enabled", "monitor.email_enabled", "Read confirmations and Responses from your email", "toggle",
+              False, "Read only, never sent from. It signs in with the email address and app password in the .env "
+                     "file (see Secrets below)."),
+    ]),
     ("ai", "AI", [
         Field("provider", "llm.provider", "AI option", "choice", "none", options=AI_OPTIONS),
         Field("base_url", "llm.base_url", "AI server address", "address",
@@ -416,6 +423,7 @@ class Answer(Field):
     marked, and never has a default or a suggestion."""
     group: str = ""  # the part of the answers file it belongs to, as the Candidate reads it
     sensitive: bool = False
+    required: bool = False  # most forms ask it: setup isn't finished while it is unknown (never a sensitive one)
 
     def read(self, settings: Settings) -> Any:
         section, _, name = self.setting.partition(".")
@@ -434,16 +442,24 @@ class Answer(Field):
         return _as_written(value)
 
     def shown(self, settings: Settings) -> dict:
-        out = {**super().shown(settings), "group": self.group, "sensitive": self.sensitive}
+        out = {**super().shown(settings), "group": self.group, "sensitive": self.sensitive, "required": self.required}
         if self.kind == "approved":  # each question is sensitive or not by the classification that fills forms
             out["sensitive_questions"] = [a["question"] for a in out["value"] if form_fields.sensitive(a["question"])]
         return out
 
 
+REQUIRED_ANSWERS = {f"identity.{name}" for name in ("country", "state", "city", "timezone", "current_company",
+                                                    "current_title")}
+"""The answers most forms ask (where the Candidate lives, and their current role): setup isn't finished while one is
+unknown. Every other answer is optional, and a sensitive one is never required: left unknown, a form asking it
+waits for the Candidate as a Pending question."""
+
+
 def _answers(group: str, section: str, *fields: tuple, sensitive: bool = False) -> list[Answer]:
     """One part of the answers file: (name, label, kind, help) per answer."""
     return [Answer(f"{section}.{name}", f"{section}.{name}", label, kind, help=help, group=group,
-                   sensitive=sensitive) for name, label, kind, help in fields]
+                   sensitive=sensitive, required=not sensitive and f"{section}.{name}" in REQUIRED_ANSWERS)
+            for name, label, kind, help in fields]
 
 
 ANSWERS = [

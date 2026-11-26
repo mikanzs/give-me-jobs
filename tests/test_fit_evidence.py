@@ -100,12 +100,13 @@ def test_show_puts_the_postings_words_next_to_the_fact_bank_bullet_and_names_eac
                          "APIs, Platform, Event-driven Architecture, B2B")
     assert lines[domain + 3:domain + 5] == [
         'The posting: "Own the roadmap for our payouts API platform."',
-        'Your Fact bank (arp_spm_3): "Led the payouts API platform from pilot to general availability, growing the '
+        'Your Fact bank: "Led the payouts API platform from pilot to general availability, growing the '
         'team from 4 to 11 people across engineering, design and data."']
     assert "- Technical and domain alignment: required by the posting, not proven by your Fact bank: SaaS" in lines
     assert "Not in your CV: Generative AI" in lines
     assert "You may have it, but your Fact bank doesn't prove it: RAG, Evals, SaaS" in lines
     assert "not_in_cv" not in shown.output and "unproven" not in shown.output
+    assert "arp_" not in shown.output  # a Fact bank bullet by its words, never its id
 
 
 def test_a_quote_the_posting_no_longer_contains_is_never_shown(app):

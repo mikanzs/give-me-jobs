@@ -6,7 +6,7 @@ import pytest
 from give_me_jobs.actions import Refused
 from give_me_jobs.textutil import today
 
-from helpers import gmj_in_process, job_of
+from helpers import gmj_in_process, job_of, remembered
 
 
 def _tracked(app, sample_jobs, company: str, stage: str) -> str:
@@ -201,7 +201,7 @@ def test_gmj_answer_saves_an_answer_and_can_reuse_it(app, sample_jobs):
     assert (saved.exit_code, saved.output) == (0, "saved\n")
     assert (missing.exit_code, missing.output) == (1, "question not found\n")
     assert app.tracker.job(uid)["stage"] == "qualified"
-    assert app.actions.reused() == {"Notice period?": "30 days"}
+    assert remembered(app.s.root) == {"Notice period?": "30 days"}  # one of the Application answers now
 
 
 def test_a_job_already_applied_to_is_withdrawn_not_dismissed(app, sample_jobs):

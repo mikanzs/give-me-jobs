@@ -52,13 +52,18 @@ title or skill the candidate profile doesn't hold, whatever the guidance says.""
 NOT_NEEDED, DRAFT, APPROVED, DROPPED, MISSING = "not_needed", "draft", "approved", "dropped", "missing"
 """A Job's Cover letter states: not needed; a draft waiting for the Candidate; approved by them (the only letter ever
 sent); dropped by them (applied to without one); or required by the form but impossible to write (Blocked)."""
+SENT = "sent"
+"""Once the Job has an Application, its letter went with it: never a draft any more, whatever was recorded (a letter
+sent before letters needed approval has no state recorded at all)."""
 
 
 def state(row) -> str:
-    """The Job's Cover letter state. A letter recorded without the Candidate's approval is a draft, however it got
-    there (a Job prepared before letters could be approved has no state recorded at all)."""
+    """The Job's Cover letter state. Before the Job has an Application, a letter recorded without the Candidate's
+    approval is a draft, however it got there."""
     recorded = row["cover_letter_state"]
     if row["cover_letter"]:
+        if row["stage"] == "applied":
+            return SENT
         return APPROVED if recorded == APPROVED else DRAFT
     return recorded if recorded in (DROPPED, MISSING) else NOT_NEEDED
 

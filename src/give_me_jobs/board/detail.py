@@ -179,7 +179,7 @@ EVENTS = {  # each kind of timeline event, in plain words, from its stored detai
     "letter_rewritten": lambda detail: (f'The Cover letter was rewritten as you asked: "{detail}"' if detail
                                         else "The Cover letter was rewritten"),
     "letter_dropped": lambda detail: "You dropped the Cover letter: this Job is applied to without one",
-    "letter_unblocked": lambda detail: "The required Cover letter is written: back to Qualified",
+    "letter_unblocked": lambda detail: "The required Cover letter is written: it waits for your approval",
 }
 
 
@@ -360,6 +360,6 @@ def _cover_letter(row, settings) -> dict | None:
             out["text"] = text
         else:
             out["note"] = "The letter can't be shown here"
-    if row["cover_letter_required"] and now != cover_letter.MISSING:
+    if row["cover_letter_required"] and now not in (cover_letter.MISSING, cover_letter.SENT):
         out["required"] = "The application form requires a Cover letter, so it can't be dropped"
     return out

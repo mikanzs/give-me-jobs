@@ -103,6 +103,42 @@ def test_a_card_moves_among_submitted_in_process_offer_and_closed(app, sample_jo
     assert f"Application: Submitted · {said}" in _show(uid)
 
 
+def _timeline(board, company: str = "Acme AI") -> list[str]:
+    """What the card detail's timeline says happened to the company's Job, oldest first."""
+    opened = board.get(f"/api/cards/{board.card(company)[1]['key']}")
+    assert opened.status_code == 200, opened.text
+    return [event["what"] for event in opened.json()["timeline"]]
+
+
+def test_every_move_appears_in_the_jobs_timeline(app, sample_jobs, board):
+    uid = _tracked(app, sample_jobs)
+    _manual(app, uid)
+    dismissed = _tracked(app, sample_jobs, "PayLatam")
+
+    moves = [_move(board, "Acme AI", "submitted", evidence="I applied myself on their site"),
+             _move(board, "Acme AI", "in_process", response="interview"), _move(board, "Acme AI", "offer"),
+             _move(board, "Acme AI", "closed", ended="withdrawn"),
+             _move(board, "PayLatam", "closed", ended="not_interested")]
+
+    assert [moved.status_code for moved in moves] == [200] * 5
+    assert _timeline(board)[-5:] == ["Submitted, confirmed by you: I applied myself on their site",
+                                     "Waiting for a Response", "Response: interview", "Offer", "Withdrawn by you"]
+    assert _timeline(board, "PayLatam")[-1] == "Closed: you're not interested"
+    assert app.tracker.job(dismissed)["stage"] == "closed"
+
+
+def test_moving_back_into_submitted_keeps_the_confirmation_that_was_seen(app, sample_jobs, board):
+    uid = _tracked(app, sample_jobs)
+    _sent(app, uid, "Submitted", "In Review")
+    app.tracker.record_application(uid, confirmation_evidence="thank you page, application id GH-48213")
+
+    moved = _move(board, "Acme AI", "submitted", evidence="the recruiter said it's back in the pile")
+
+    assert (moved.status_code, moved.json()) == (200, {"column": "Submitted"})
+    assert "Application: Submitted (thank you page, application id GH-48213)" in _show(uid)
+    assert "Submitted, confirmed by you: the recruiter said it's back in the pile" in _timeline(board)
+
+
 def _manual(app, uid: str) -> None:
     app.tracker.update_job(uid, stage="manual", notes="site requires an account login — apply manually")
 

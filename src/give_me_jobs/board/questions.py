@@ -7,7 +7,8 @@ import hmac
 import json
 import re
 
-from ..actions import Actions, Refused, reuse_file
+from .. import answers
+from ..actions import Actions, Refused
 from ..apply import fields
 from ..textutil import fold
 
@@ -51,19 +52,16 @@ def why(reason: str | None) -> str:
     return "Needs your answer"  # never the stored words themselves: they may name files and codes
 
 
-def _reused(settings, tracker) -> dict[str, str]:
-    """The answers the Candidate gave for reuse on other applications (in their Application answers, or answering
-    with reuse), by question as the agent matches it."""
-    given = {fold(k): v for k, v in (settings.answers.get("approved_answers") or {}).items()}
-    given.update({fold(k): v for k, v in Actions(settings, tracker, reuse_file(settings)).reused().items()})
-    return {k: str(v) for k, v in given.items() if v is not None and str(v).strip()}
+def _reused(settings) -> dict[str, str]:
+    """The Candidate's answers to specific questions (see answers.approved), by question as the agent matches it."""
+    return {fold(k): v for k, v in answers.approved(settings).items()}
 
 
 def pending(tracker, settings, row) -> list[dict]:
     """The Job's open Pending questions, oldest first: each with its key, the form's words, why it waits on the
     Candidate, whether it is sensitive, and the form's choices (if any). A question the Candidate already answered
     for reuse carries that answer as a suggestion, unless it is sensitive: those are never pre-filled."""
-    reused, out = _reused(settings, tracker), []
+    reused, out = _reused(settings), []
     for q in tracker.open_questions(row["uid"]):
         options = [o for o in json.loads(q["options"] or "[]") if o and not PLACEHOLDER.fullmatch(o)]
         entry = {"key": question_key(q), "question": q["question"], "why": why(q["reason"]),
@@ -81,5 +79,4 @@ def answer(tracker, settings, row, key: str, text, reuse: bool) -> bool:
     q = next((q for q in tracker.open_questions(row["uid"]) if hmac.compare_digest(question_key(q), str(key))), None)
     if q is None:
         raise Refused(NOT_OPEN)
-    return Actions(settings, tracker, reuse_file(settings)).answer(q["id"], text if isinstance(text, str) else "",
-                                                                     remember=reuse)
+    return Actions(settings, tracker).answer(q["id"], text if isinstance(text, str) else "", remember=reuse)

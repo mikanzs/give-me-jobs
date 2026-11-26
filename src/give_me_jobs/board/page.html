@@ -154,7 +154,9 @@
   }
   .setup-item.done .setup-mark { color: var(--good); border: 1px solid var(--good); }
   .setup-item.todo .setup-mark { color: var(--warn); background: var(--warn-bg); }
-  .setup-item.optional .setup-mark { color: var(--muted); border: 1px solid var(--line); }
+  .setup-item.optional .setup-mark, .setup-item.unchecked .setup-mark {
+    color: var(--muted); border: 1px solid var(--line);
+  }
   .setup-item.done .setup-says { color: var(--muted); }
   .setup-item .setup-how { margin: 4px 0; }
   .setup-item details { margin: 4px 0; font-size: 13px; }
@@ -1129,6 +1131,7 @@ window.boardView = (() => {
       const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
       item.append(editor.node);
       if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
+      if (field.required) item.append(el("p", "help", "Most forms ask this: setup isn't finished while it's empty."));
       if (field.help) item.append(el("p", "help", field.help));
       const problem = el("p", "field-problem");
       problem.hidden = true;
@@ -1174,9 +1177,10 @@ window.boardView = (() => {
 </script>
 <script nonce="{{nonce}}">
 "use strict";
-/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It runs the
-   same checks as `gmj doctor`, which takes a few seconds, so it is checked when the board opens, when the Candidate
-   asks, and on coming back to the board from the Preferences. An item left to do opens its Preferences section. */
+/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It is read
+   when the board opens and on coming back to the board from the Preferences, without asking the AI or starting the
+   browser: those two are checked only when the Candidate presses "Check again", which runs every check as
+   `gmj doctor` does. An item left to do opens its Preferences section. */
 (() => {
   const box = el("section");
   box.id = "setup";
@@ -1205,9 +1209,10 @@ window.boardView = (() => {
   }
 
   function renderItem(item) {
-    const state = item.done ? "done" : item.required ? "todo" : "optional";
+    const state = item.done ? "done" : !item.checked ? "unchecked" : item.required ? "todo" : "optional";
     const node = el("li", `setup-item ${state}`);
-    node.append(el("span", "setup-mark", {done: "Done", todo: "To do", optional: "Optional"}[state]),
+    node.append(el("span", "setup-mark",
+                   {done: "Done", unchecked: "Not checked", todo: "To do", optional: "Optional"}[state]),
                 el("strong", null, item.name), document.createTextNode(" "), el("span", "setup-says", item.says));
     if (item.empty && item.empty.length) {
       const which = el("details");
@@ -1239,18 +1244,22 @@ window.boardView = (() => {
     status.setAttribute("role", "status");
     const items = el("ul", "setup-items");
     items.append(...setup.items.map(renderItem));
-    box.replaceChildren(title, el("p", "line", `${left} before the agent can do everything for you. This list goes `
-                                               + "away once they are done; optional ones never keep it here."),
-                        items, again, status);
+    const intro = el("p", "line", `${left} before the agent can do everything for you. This list goes away once they `
+                                  + "are done; optional ones never keep it here.");
+    if (setup.unchecked) {
+      intro.append(` ${setup.unchecked === 1 ? "1 isn't" : `${setup.unchecked} aren't`} checked yet: Check again `
+                   + "starts the browser and asks your AI option one short question.");
+    }
+    box.replaceChildren(title, intro, items, again, status);
   }
 
-  async function check(asked) {
+  async function check(asked) {  /* asked: "Check again", every check run now; else the checklist as it stands */
     if (checking) return;
     checking = true;
     const status = box.querySelector('[role="status"]');
     if (asked && status) status.textContent = "Checking…";
     try {
-      renderSetup(await api("/api/setup"));
+      renderSetup(await (asked ? api("/api/setup", {method: "POST", body: "{}"}) : api("/api/setup")));
     } catch (error) {  /* the board works without it; say so only when the Candidate asked */
       if (asked && status) status.textContent = `The setup couldn't be checked: ${error.message}`;
     } finally {

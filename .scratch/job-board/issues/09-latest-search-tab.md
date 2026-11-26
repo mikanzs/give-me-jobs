@@ -14,6 +14,6 @@ same detail as its card. See spec: Job board (Runs, Latest search).
 
 **Status:** claimed
 
-- [ ] The interface returns a Run's Jobs ranked by Fit score, with filtered-out Jobs separated and carrying their reasons
-- [ ] Earlier Runs are selectable, newest first
-- [ ] Rows open the shared card detail
+- [x] The interface returns a Run's Jobs ranked by Fit score, with filtered-out Jobs separated and carrying their reasons
+- [x] Earlier Runs are selectable, newest first
+- [x] Rows open the shared card detail

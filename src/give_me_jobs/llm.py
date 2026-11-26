@@ -25,7 +25,7 @@ class LLMUnavailable(RuntimeError):
 
 class Provider:
     """One AI option. `complete` answers one prompt and `chat` one conversation, each with the given model;
-    `check` is the doctor's verdict on whether the option can answer."""
+    `check` is the doctor's verdict on whether the option can answer: whether it works, and the doctor's words."""
 
     model: str | None = None
     fast_model: str | None = None
@@ -40,8 +40,8 @@ class Provider:
     def chat(self, system: str, messages: list[dict], model: str, max_tokens: int) -> str:
         raise LLMUnavailable("No LLM configured.")
 
-    def check(self) -> str:
-        return "ok" if self.available else f"not configured → {WITHOUT_AI}"
+    def check(self) -> tuple[bool, str]:
+        return (True, "ok") if self.available else (False, f"not configured → {WITHOUT_AI}")
 
 
 class NoAI(Provider):
@@ -134,19 +134,20 @@ class ClaudeCode(Provider):
     def chat(self, system, messages, model, max_tokens):  # one prompt per turn: the whole transcript, oldest first
         return self.run(system, transcript(messages), model)
 
-    def check(self) -> str:
+    def check(self) -> tuple[bool, str]:
         """Installed, and does one minimal tool-free call get an answer?"""
         exe = self.executable
         if not exe:
-            return f"Claude Code not found → install it (https://claude.com/claude-code) and sign in; until then {WITHOUT_AI}"
+            return False, (f"Claude Code not found → install it (https://claude.com/claude-code) and sign in; until "
+                           f"then {WITHOUT_AI}")
         try:
             self.run("This is a connection check.", "Reply with the single word OK.", self.fast_model)
         except LLMUnavailable as e:
-            return (f"Claude Code found ({exe}) but not answering ({e}): not signed in or usage limit reached → run "
-                    f"`claude` to sign in or check your usage; until then {WITHOUT_AI}")
+            return False, (f"Claude Code found ({exe}) but not answering ({e}): not signed in or usage limit reached → "
+                           f"run `claude` to sign in or check your usage; until then {WITHOUT_AI}")
         except Exception as e:
-            return f"Claude Code found ({exe}) but the sign-in check failed ({e})"
-        return f"Claude Code found and signed in ({exe})"
+            return False, f"Claude Code found ({exe}) but the sign-in check failed ({e})"
+        return True, f"Claude Code found and signed in ({exe})"
 
     def run(self, system: str, prompt: str, model: str) -> str:
         exe = self.executable
@@ -234,8 +235,9 @@ class LLM:
     def available(self) -> bool:
         return not self.unavailable_reason and self._ai.available
 
-    def check(self) -> str:
-        """The doctor's verdict on the AI (for Claude Code: installed, and signed in)."""
+    def check(self) -> tuple[bool, str]:
+        """The doctor's verdict on the AI (for Claude Code: installed, and signed in): whether it works, and the
+        doctor's words."""
         return self._ai.check()
 
     def complete(self, system: str, user: str, *, fast: bool = False, max_tokens: int | None = None, temperature: float = 0.2) -> str:

@@ -1,0 +1,28 @@
+# 04: Location tags
+
+**What to build:** Rule-based tags from the Job's location field, workplace and description, reusing the Eligibility
+module's terms and evidence snippets:
+- **National** (a Brazil-based role) or **International** (an employer abroad hiring remotely). At most one; neither
+  when the posting doesn't say.
+- **Remote: Brazil**, **Remote: LATAM**, **Remote: US** and **Remote: anywhere**, each only when the posting says the
+  employer hires remotely from there. A Job can carry several.
+
+Where they show:
+- compact cards (and therefore expanded ones) and Latest search rows;
+- the card detail lists each tag with the posting's own words, next to the Eligibility verdict.
+
+Eligibility rules don't change: US-only Jobs stay filtered out. Add the tags to `GLOSSARY.md` (see spec for the
+definitions; _Avoid_ "remote-friendly").
+
+Design check (see spec) of cards with several tags, at both widths and in both themes.
+
+See spec: Card at a glance (Location tags; Design check).
+
+**Blocked by:** 01 (Compact cards that expand in place)
+
+**Status:** ready-for-agent
+
+- [ ] Table tests cover Brazil-only, LATAM, worldwide, US + LATAM, US-only (filtered out) and a Brazilian location with no remote statement
+- [ ] Cards and Latest search rows show the tags; the detail shows each tag's evidence
+- [ ] No internal codes; glossary updated
+- [ ] Design check done

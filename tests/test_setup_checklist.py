@@ -130,6 +130,18 @@ def test_the_empty_application_answers_are_listed_in_the_candidates_words(board,
     assert "Country you live in" not in answers["empty"]  # the example candidate gave it
     assert not any("." in name or "_" in name for name in answers["empty"])  # no names from inside the file
     assert f"{len(answers['empty'])} others are empty" in answers["says"]
+    assert "LinkedIn profile address" not in answers["empty"]  # empty, but forms use the one on the CV
+
+
+def test_an_empty_linkedin_answer_is_listed_only_when_the_cv_has_no_linkedin_either(board, workspace, no_browser):
+    fact_bank = workspace / "profile" / "master_profile.yaml"
+    profile = yaml.safe_load(fact_bank.read_text(encoding="utf-8"))
+    del profile["contact"]["linkedin"]
+    fact_bank.write_text(yaml.safe_dump(profile, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    [answers] = [item for item in checklist(board)["items"] if item["name"] == "Application answers"]
+    assert "LinkedIn profile address" in answers["empty"]
+    assert "LinkedIn profile address" not in answers["required_empty"]  # optional: it never keeps the checklist
 
 
 @needs_chromium

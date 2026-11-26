@@ -14,6 +14,7 @@ identity:
   english_level: Fluent
   portuguese_level: Native
   spanish_level: Intermediate
+  linkedin_url: null   # empty: forms use the LinkedIn address on the CV (master_profile.yaml)
   github_url: null
   portfolio_url: null
 

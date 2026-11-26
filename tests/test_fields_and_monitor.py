@@ -34,6 +34,19 @@ def test_identity_fields():
     assert resolve(F("How many years of product management experience do you have?"), c).value == "6"
 
 
+def test_linkedin_comes_from_the_application_answers_and_else_from_the_cv():
+    from_cv = ctx()
+    assert resolve(F("LinkedIn Profile"), from_cv).value == "https://linkedin.com/in/x"
+    assert resolve(F("Website", required=True), from_cv).value == "https://linkedin.com/in/x"
+
+    answered = ctx({"identity.linkedin_url": "https://www.linkedin.com/in/marina-ventura-example"})
+    assert resolve(F("LinkedIn Profile"), answered).value == "https://www.linkedin.com/in/marina-ventura-example"
+    assert resolve(F("LinkedIn URL", required=False), answered).value == (
+        "https://www.linkedin.com/in/marina-ventura-example")
+    assert resolve(F("Website", required=True), answered).value == (
+        "https://www.linkedin.com/in/marina-ventura-example")
+
+
 def test_sensitive_fields_block_until_answered():
     c = ctx()
     for q in ["Will you now or in the future require visa sponsorship?",

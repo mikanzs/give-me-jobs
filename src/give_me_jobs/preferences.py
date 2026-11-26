@@ -19,9 +19,9 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from . import answers, scheduler, scoring
+from . import answers, llm, scheduler, scoring, wording
 from .apply import fields as form_fields
-from .config import Settings, read_settings
+from .config import MAX_AGE_DAYS, MAX_PER_DAY, Schedule, Settings, Thresholds, read_settings, write_yaml
 from .textutil import fold
 
 LOCAL = Path("config") / "settings.local.yaml"  # the Candidate's own Preferences, inside the workspace
@@ -337,19 +337,15 @@ def _listed(words: list[str]) -> str:
     return ", ".join(words[:-1]) + " or " + words[-1] if len(words) > 1 else "".join(words)
 
 
-APPLY_MODES = (("dry_run", "Dry run: fill in the forms and capture them, never submit"),
-               ("assisted", "Assisted: you confirm each submit"),
-               ("auto", "Auto: submit when every guard passes"))
+APPLY_MODES = tuple((mode, f"{wording.apply_mode(mode)}: {means}") for mode, means in (
+    ("dry_run", "fill in the forms and capture them, never submit"), ("assisted", "you confirm each submit"),
+    ("auto", "submit when every guard passes")))
 WEEK = tuple(scheduler.DAY_NAMES.items())  # (day as Task Scheduler names it, the day's name)
-SOURCES = (("company_boards", "Companies to watch, on their own job boards"), ("remotive", "Remotive"),
-           ("remoteok", "Remote OK"), ("himalayas", "Himalayas"), ("jobicy", "Jobicy"), ("getonbrd", "Get on Board"),
-           ("weworkremotely", "We Work Remotely"), ("linkedin_alert_emails", "Your LinkedIn job-alert emails"))
-AI_OPTIONS = (("claude_code", "Claude Code, with your Claude subscription"),
-              ("anthropic", "Anthropic API key, paid per use"),
-              ("openai_compatible", "A local model or another AI server (Ollama, LM Studio, OpenRouter)"),
-              ("none", "No AI: rules-based scoring only"))
-HIRING_SYSTEMS = (("greenhouse", "Greenhouse"), ("lever", "Lever"), ("ashby", "Ashby"), ("workable", "Workable"),
-                  ("smartrecruiters", "SmartRecruiters"))  # the systems whose public job boards the Run reads
+SOURCES = (("company_boards", "Companies to watch, on their own job boards"),
+           *((site, wording.source(site)) for site in wording.JOB_SITES),
+           ("linkedin_alert_emails", "Your LinkedIn job-alert emails"))
+AI_OPTIONS = tuple((name, option.label) for name, option in llm.PROVIDERS.items())
+HIRING_SYSTEMS = tuple((system, wording.source(system)) for system in wording.HIRING_SYSTEMS)
 
 SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the page's order
     ("search", "Search", [
@@ -362,30 +358,33 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
                    "address (gitlab for boards.greenhouse.io/gitlab). Once saved, your list replaces the shared "
                    "watchlist: only the companies here are watched, and companies added to the shared list later "
                    "aren't, unless you add them here.", options=HIRING_SYSTEMS),
-        Field("max_age_days", "search.max_age_days", "Freshness: oldest posting to consider (days)", "number", 14,
+        Field("max_age_days", "search.max_age_days", "Freshness: oldest posting to consider (days)", "number",
+              MAX_AGE_DAYS,
               "Older postings are filtered out, unless the posting has no date.", 1, 365),
-        Field("apply_threshold", "scoring.apply_threshold", "Qualified at a Fit score of at least", "number", 75,
-              "Only Qualified Jobs are applied to.", 0, 100),
+        Field("apply_threshold", "scoring.apply_threshold", "Qualified at a Fit score of at least", "number",
+              Thresholds().apply, "Only Qualified Jobs are applied to.", 0, 100),
         Field("review_threshold", "scoring.review_threshold", "Review queue at a Fit score of at least", "number",
-              65, "Below this a Job is a low fit.", 0, 100),
+              Thresholds().review, "Below this a Job is a low fit.", 0, 100),
         Field("heuristic_prefilter", "scoring.heuristic_prefilter",
-              "Ask the AI only from a rules-based score of at least", "number", 45,
+              "Ask the AI only from a rules-based score of at least", "number", Thresholds().prefilter,
               "Saves AI usage: Jobs under this are scored without the AI.", 0, 100),
     ]),
     ("applying", "Applying", [
         Field("mode", "apply.mode", "Apply mode", "choice", "dry_run", options=APPLY_MODES),
-        Field("max_per_day", "apply.max_per_day", "Most applications submitted per day", "number", 5,
+        Field("max_per_day", "apply.max_per_day", "Most applications submitted per day", "number", MAX_PER_DAY,
               "Counts submissions in auto mode.", 1, 50),
         Field("show_browser", "apply.headless", "Show the browser while applying", "toggle", True,
               "Assisted mode always shows it.", invert=True),
     ]),
     ("schedule", "Schedule", [
-        Field("days", "schedule.days", "Run days", "days", scheduler.WEEKDAYS.split(","), options=WEEK),
-        Field("daily_time", "schedule.daily_time", "Run time", "time", "09:00", "24-hour clock, such as 09:00."),
-        Field("weekly_day", "schedule.weekly_day", "Weekly review day", "choice", "MON", options=WEEK),
-        Field("weekly_time", "schedule.weekly_time", "Weekly review time", "time", "08:30",
+        Field("days", "schedule.days", "Run days", "days", list(Schedule().days), options=WEEK),
+        Field("daily_time", "schedule.daily_time", "Run time", "time", Schedule().daily_time,
+              "24-hour clock, such as 09:00."),
+        Field("weekly_day", "schedule.weekly_day", "Weekly review day", "choice", Schedule().weekly_day,
+              options=WEEK),
+        Field("weekly_time", "schedule.weekly_time", "Weekly review time", "time", Schedule().weekly_time,
               "24-hour clock, such as 08:30."),
-        Field("timezone", "schedule.timezone", "Time zone", "zone", "America/Sao_Paulo",
+        Field("timezone", "schedule.timezone", "Time zone", "zone", Schedule().timezone,
               "The times above are in this time zone, such as America/Sao_Paulo."),
     ]),
     ("fit", "Fit score", [
@@ -570,15 +569,13 @@ def save(settings: Settings, changes: Any, confirm_auto: bool = False) -> Saved:
     return Saved(saved, notes)
 
 
-KEYS = {"anthropic": "ANTHROPIC_API_KEY"}  # AI option -> the secret it can't work without
-
-
 def _key_missing(before: Settings, after: Settings) -> list[str]:
     """When the Candidate just chose an AI option whose key isn't set, where to put it."""
     provider = after.get("llm.provider")
-    if provider == before.get("llm.provider") or provider not in KEYS:
+    option = llm.PROVIDERS.get(provider)
+    if provider == before.get("llm.provider") or option is None or not option.secret:
         return []
-    name, label, is_set = next(s for s in _secrets(after.root) if s[0] == KEYS[provider])
+    name, label, is_set = next(s for s in _secrets(after.root) if s[0] == option.secret)
     return [] if is_set else [f"Saved. The {label} is missing: put it in the .env file as {name}."]
 
 
@@ -609,12 +606,12 @@ def _rescheduled(before: Settings, after: Settings) -> list[str]:
         return [NOT_UPDATED.format(why=f"{type(e).__name__}: {str(e)[:160]}")]
     if done.startswith("crontab not found"):
         return [NOT_UPDATED.format(why="crontab not found")]
-    days = scheduler.run_days(after)
-    when = scheduler.days_words(days)
+    schedule = after.schedule
+    when = scheduler.days_words(scheduler.run_days(after))
     runs = "every day" if when == "every day" else f"on {when}"
-    weekly = scheduler.DAY_NAMES.get(after.get("schedule.weekly_day"), after.get("schedule.weekly_day"))
-    return [f"Your schedule on this computer was updated: Runs {runs} at {after.get('schedule.daily_time')}, and the "
-            f"weekly review on {weekly} at {after.get('schedule.weekly_time')} ({after.get('schedule.timezone')})."]
+    weekly = scheduler.DAY_NAMES.get(schedule.weekly_day, schedule.weekly_day)
+    return [f"Your schedule on this computer was updated: Runs {runs} at {schedule.daily_time}, and the weekly "
+            f"review on {weekly} at {schedule.weekly_time} ({schedule.timezone})."]
 
 
 def _checked(settings: Settings, changes: Any) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -641,26 +638,24 @@ def _checked(settings: Settings, changes: Any) -> tuple[dict[str, Any], dict[str
     return updates, answered
 
 
-def _after(settings: Settings, updates: dict[str, Any], section: str, key: str) -> Any:
-    """A field's stored value once this change is saved."""
-    f = FIELDS[(section, key)]
-    return updates[f.setting] if f.setting in updates else settings.get(f.setting, f.default)
-
-
 def _contradictions(settings: Settings, updates: dict[str, Any]) -> list[dict]:
     """Values that are each fine, but can't stand together once the change is saved."""
-    problems = []
-    apply, review, prefilter = (_whole(_after(settings, updates, "search", k))
-                                for k in ("apply_threshold", "review_threshold", "heuristic_prefilter"))
-    if None not in (apply, review) and review > apply:
+    problems, after = [], settings.with_changes(updates)
+    try:
+        t = after.thresholds
+    except (TypeError, ValueError):  # a threshold written by hand that isn't a number: nothing to compare
+        t = None
+    if t and t.review > t.apply:
         problems.append({"section": "search", "key": "review_threshold", "reason":
-                         f"The Review queue threshold ({review}) can't be above the Qualified threshold ({apply})."})
-    elif None not in (review, prefilter) and prefilter > review:
+                         f"The Review queue threshold ({t.review}) can't be above the Qualified threshold "
+                         f"({t.apply})."})
+    elif t and t.prefilter > t.review:
         problems.append({"section": "search", "key": "heuristic_prefilter", "reason":
-                         f"The threshold for asking the AI ({prefilter}) can't be above the Review queue threshold "
-                         f"({review})."})
-    if (_after(settings, updates, "ai", "provider") == "openai_compatible"
-            and not _after(settings, updates, "ai", "base_url") and not os.environ.get("OPENAI_BASE_URL")):
+                         f"The threshold for asking the AI ({t.prefilter}) can't be above the Review queue threshold "
+                         f"({t.review})."})
+    option = llm.PROVIDERS.get(after.get("llm.provider"))
+    if (option is not None and option.needs_address and not after.get("llm.base_url")
+            and not os.environ.get("OPENAI_BASE_URL")):
         problems.append({"section": "ai", "key": "base_url", "reason": NO_SERVER})
     return problems
 
@@ -668,25 +663,8 @@ def _contradictions(settings: Settings, updates: dict[str, Any]) -> list[dict]:
 NO_SERVER = "AI server address: enter your AI server's address to use a local model or another AI server."
 
 
-def _whole(value: Any) -> int | None:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _write(path: Path, updates: dict[str, Any]) -> None:
     """The local Preferences with these settings changed; everything else in the file stays as it was."""
     raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
     raw = raw if isinstance(raw, dict) else {}
-    for dotted, value in updates.items():
-        node = raw
-        *parents, last = dotted.split(".")
-        for part in parents:
-            node[part] = node[part] if isinstance(node.get(part), dict) else {}
-            node = node[part]
-        node[last] = value
-    text = LOCAL_HEADER + yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
-    temporary = path.with_name(path.name + ".saving")
-    temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)  # never a half-written file, even if the board stops mid-save
+    write_yaml(path, LOCAL_HEADER, Settings(path.parent, raw).with_changes(updates).raw)

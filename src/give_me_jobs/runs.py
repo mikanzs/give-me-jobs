@@ -48,7 +48,7 @@ def _steps(app, from_file: Path | None, mode: str, note: str | None, this_run: d
 
 def _apply(app, mode: str, from_file: Path | None, results: list) -> None:
     for j in app.apply_queue(mode):
-        if mode == "auto" and app.tracker.applications_today() >= int(app.s.get("apply.max_per_day", 5)):
+        if mode == "auto" and app.tracker.applications_today() >= app.s.max_per_day:
             break
         try:
             prep = app.prepare(j["uid"], check_live=not bool(from_file)) if not j["cv_version"] else {"status": "prepared"}

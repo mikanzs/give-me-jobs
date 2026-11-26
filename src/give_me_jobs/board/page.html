@@ -340,6 +340,28 @@ async function api(path, options = {}) {
   return data;
 }
 
+/* The page's views: one shows at a time, switched from the #views buttons. A part of the page that must act when a
+   view shows (load its data, redraw) registers with onView; nothing else wires the buttons. */
+const VIEWS = {board: document.querySelector("main"), latest: document.getElementById("latest-page"),
+               preferences: document.getElementById("preferences-page")};
+const viewShown = [];
+
+function onView(callback) {
+  viewShown.push(callback);
+}
+
+function showView(which) {
+  for (const [name, node] of Object.entries(VIEWS)) node.hidden = name !== which;
+  for (const button of document.querySelectorAll("#views button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === which));
+  }
+  for (const callback of viewShown) callback(which);
+}
+
+for (const button of document.querySelectorAll("#views button")) {
+  button.addEventListener("click", () => showView(button.dataset.view));
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -787,22 +809,14 @@ window.boardView = (() => {
 })();
 
 (() => {
-  const boardPage = document.querySelector("main");
-  const preferencesPage = document.getElementById("preferences-page");
-
-  function show(which) {
-    boardPage.hidden = which !== "board";
-    preferencesPage.hidden = which !== "preferences";
-    for (const button of document.querySelectorAll("#views button")) {
-      button.setAttribute("aria-pressed", String(button.dataset.view === which));
-    }
+  onView(which => {
     if (which === "preferences") {
       renderBoardView();
       loadPreferences();
-    } else if (latest) {
-      render(latest);
+    } else if (which === "board" && latest) {
+      render(latest);  /* with the board view as the Preferences left it */
     }
-  }
+  });
 
   /* ---------------------------------------------------------------- the board view */
   function memoryLine() {
@@ -1066,14 +1080,11 @@ window.boardView = (() => {
     status.className = `status ${kind || ""}`;
   }
 
-  async function send(body) {
+  async function send(body) {  /* a refusal comes back as what to show, like a save */
     try {
-      const response = await fetch("/api/preferences", {
-        method: "POST", credentials: "same-origin", cache: "no-store", body: JSON.stringify(body),
-        headers: {"Accept": "application/json", "Content-Type": "application/json", "X-Board-Token": TOKEN}});
-      return {ok: response.ok, data: await response.json()};
+      return {ok: true, data: await api("/api/preferences", {method: "POST", body: JSON.stringify(body)})};
     } catch (error) {
-      return {ok: false, data: {error: `The board couldn't be reached: ${error.message}`}};
+      return {ok: false, data: error.data || {error: `The board couldn't be reached: ${error.message}`}};
     }
   }
 
@@ -1169,9 +1180,6 @@ window.boardView = (() => {
     }));
   }
 
-  for (const button of document.querySelectorAll("#views button")) {
-    button.addEventListener("click", () => show(button.dataset.view));
-  }
   if (latest) render(latest);  // a board that loaded before this script ran gets the board view too
 })();
 </script>
@@ -1205,7 +1213,7 @@ window.boardView = (() => {
     });
     watch.observe(sections, {childList: true});
     setTimeout(() => watch.disconnect(), 15000);
-    document.querySelector('#views button[data-view="preferences"]').click();
+    showView("preferences");
   }
 
   function renderItem(item) {
@@ -1267,11 +1275,9 @@ window.boardView = (() => {
     }
   }
 
-  for (const button of document.querySelectorAll("#views button")) {
-    button.addEventListener("click", () => {
-      if (button.dataset.view === "board" && !box.hidden) check(false);
-    });
-  }
+  onView(which => {
+    if (which === "board" && !box.hidden) check(false);
+  });
   check(false);
 })();
 </script>
@@ -1611,12 +1617,9 @@ function renderLetter(detail) {
     }
   }
 
-  for (const button of document.querySelectorAll("#views button")) {
-    button.addEventListener("click", () => {  /* after the page switcher's own handler, which hides the others */
-      page.hidden = button.dataset.view !== "latest";
-      if (!page.hidden) loadSearch();
-    });
-  }
+  onView(which => {
+    if (which === "latest") loadSearch();
+  });
 
   picker.addEventListener("change", () => {
     picked = picker.selectedIndex > 0 ? picker.value : null;

@@ -9,7 +9,7 @@ from give_me_jobs.textutil import today
 from helpers import gmj_in_process, job_of, remembered
 
 
-def _tracked(app, sample_jobs, company: str, stage: str) -> str:
+def _at_stage(app, sample_jobs, company: str, stage: str) -> str:
     """One sample Job, tracked and at this stage; its uid."""
     app.ingest([j for j in sample_jobs if j.company == company])
     uid = job_of(app, company)["uid"]
@@ -26,7 +26,7 @@ def _timeline(app, uid: str) -> list[tuple[str, str]]:
 
 
 def test_confirming_an_application_you_made_yourself_records_it_as_submitted(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam", "manual")  # its site needs the Candidate's own account
+    uid = _at_stage(app, sample_jobs, "PayLatam", "manual")  # its site needs the Candidate's own account
 
     app.actions.confirm_submission(uid, "I applied myself on their site")
 
@@ -40,7 +40,7 @@ def test_confirming_an_application_you_made_yourself_records_it_as_submitted(app
 
 
 def test_confirming_an_unconfirmed_application_keeps_when_it_was_sent(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "Acme AI", "applied")
+    uid = _at_stage(app, sample_jobs, "Acme AI", "applied")
     app.tracker.record_application(uid, submission_status="Pending", current_status="Unconfirmed",
                                    application_date="2026-11-02", follow_up_date="2026-11-16",
                                    cv_version="AcmeAI_SeniorProductManagerAIPlatform_CV_2026-11-02.docx")
@@ -56,7 +56,7 @@ def test_confirming_an_unconfirmed_application_keeps_when_it_was_sent(app, sampl
 
 
 def test_a_submission_is_never_confirmed_without_evidence(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam", "manual")
+    uid = _at_stage(app, sample_jobs, "PayLatam", "manual")
 
     with pytest.raises(Refused) as refused:
         app.actions.confirm_submission(uid, "  ")
@@ -69,7 +69,7 @@ def test_a_submission_is_never_confirmed_without_evidence(app, sample_jobs):
 
 
 def test_a_response_you_learned_about_is_recorded_in_the_timeline(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "Acme AI", "manual")
+    uid = _at_stage(app, sample_jobs, "Acme AI", "manual")
     app.actions.confirm_submission(uid, "application id GH-48213")
 
     app.actions.record_status(uid, "Interview", "call with the hiring manager on Friday")
@@ -79,7 +79,7 @@ def test_a_response_you_learned_about_is_recorded_in_the_timeline(app, sample_jo
 
 
 def test_a_status_is_one_the_tracker_knows_whatever_its_case(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "Acme AI", "manual")
+    uid = _at_stage(app, sample_jobs, "Acme AI", "manual")
     app.actions.confirm_submission(uid, "application id GH-48213")
 
     app.actions.record_status(uid, "in review")
@@ -93,7 +93,7 @@ def test_a_status_is_one_the_tracker_knows_whatever_its_case(app, sample_jobs):
 
 
 def test_a_status_needs_an_application(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam", "qualified")
+    uid = _at_stage(app, sample_jobs, "PayLatam", "qualified")
 
     with pytest.raises(Refused) as refused:
         app.actions.record_status(uid, "Interview")
@@ -103,7 +103,7 @@ def test_a_status_needs_an_application(app, sample_jobs):
 
 
 def test_a_job_you_are_not_interested_in_is_closed_with_that_reason(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam", "qualified")
+    uid = _at_stage(app, sample_jobs, "PayLatam", "qualified")
 
     app.actions.dismiss(uid)
     with pytest.raises(Refused):  # once is enough
@@ -124,8 +124,8 @@ def test_an_update_to_a_job_the_tracker_doesnt_know_is_refused(app):
 
 
 def test_a_dismissed_jobs_pending_questions_no_longer_wait_on_you(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam", "blocked")
-    other = _tracked(app, sample_jobs, "Acme AI", "blocked")
+    uid = _at_stage(app, sample_jobs, "PayLatam", "blocked")
+    other = _at_stage(app, sample_jobs, "Acme AI", "blocked")
     for job in (uid, other):
         app.tracker.add_question(job, "Do you require visa sponsorship?", "select", ["Yes", "No"], "visa sponsorship")
 
@@ -138,7 +138,7 @@ def test_a_dismissed_jobs_pending_questions_no_longer_wait_on_you(app, sample_jo
 
 def _blocked_on(app, sample_jobs, company: str, *questions: str) -> tuple[str, list[int]]:
     """One sample Job, Blocked on these Pending questions; its uid and the questions' ids."""
-    uid = _tracked(app, sample_jobs, company, "blocked")
+    uid = _at_stage(app, sample_jobs, company, "blocked")
     for q in questions:
         app.tracker.add_question(uid, q, "text", None, "not in your Application answers")
     return uid, [q["id"] for q in app.tracker.open_questions(uid)]
@@ -173,7 +173,7 @@ def test_a_pending_question_is_answered_with_something(app, sample_jobs):
 
 # ------------------------------------------------- the CLI calls the same operations and says what it always said
 def test_gmj_status_confirms_a_submission_and_records_responses(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam", "manual")
+    uid = _at_stage(app, sample_jobs, "PayLatam", "manual")
 
     no_evidence = gmj_in_process("status", uid[:8], "Applied", "--submitted")
     confirmed = gmj_in_process("status", uid[:8], "Applied", "--submitted", "--note", "I applied myself on their site")
@@ -205,7 +205,7 @@ def test_gmj_answer_saves_an_answer_and_can_reuse_it(app, sample_jobs):
 
 
 def test_a_job_already_applied_to_is_withdrawn_not_dismissed(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "Acme AI", "applied")
+    uid = _at_stage(app, sample_jobs, "Acme AI", "applied")
     app.tracker.record_application(uid, submission_status="Pending", current_status="Unconfirmed",
                                    application_date="2026-11-02")
 

@@ -5,17 +5,10 @@ example candidate."""
 from datetime import datetime
 
 from give_me_jobs import runs
-from helpers import job_of, jobs_file, serving
+from helpers import jobs_file, serving, tracked
 
 NOON = datetime(2026, 11, 25, 12, 0, 10)
 ACME, GRINGO = 0, 3  # sample jobs: qualified, filtered out (US only)
-
-
-def _tracked(app, sample_jobs, company: str = "Acme AI") -> str:
-    """This company's sample Job found and evaluated; its uid."""
-    app.ingest([j for j in sample_jobs if j.company == company])
-    app.evaluate()
-    return job_of(app, company)["uid"]
 
 
 def _at(board, when: datetime) -> None:
@@ -31,7 +24,7 @@ def _version(board) -> str:
 
 
 def test_the_version_stays_the_same_while_nothing_on_the_board_changes(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     _at(board, NOON)
 
     first = _version(board)
@@ -41,7 +34,7 @@ def test_the_version_stays_the_same_while_nothing_on_the_board_changes(app, samp
 
 
 def test_a_job_moving_to_another_column_changes_the_version_and_keeps_its_card(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     _at(board, NOON)
     before = _version(board)
     column, card = board.card("Acme AI")

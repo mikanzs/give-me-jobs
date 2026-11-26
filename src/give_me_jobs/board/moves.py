@@ -3,6 +3,7 @@ record into an impossible state are refused. Every move calls the Candidate's ow
 same operations as `gmj status`, so the board, the CLI and the reports never disagree."""
 from __future__ import annotations
 
+from .. import wording
 from ..actions import Actions, Refused
 from ..db import Tracker
 from . import model
@@ -47,14 +48,7 @@ def request(settings, body: dict) -> tuple[int, dict]:
     except Refused as refused:
         return 409, {"error": str(refused)}
     finally:
-        tracker.conn.close()
-
-
-def _find(tracker, key):
-    row = next((r for r in tracker.jobs() if model.card_key(r["uid"]) == key), None)
-    if row is None:
-        raise Refused("This Job is no longer on the board. Reload the board and try again.")
-    return row
+        tracker.close()
 
 
 def _choice(field: str, given, choices: dict[str, str], reason: str) -> str:
@@ -92,7 +86,9 @@ def move(tracker, actions: Actions, key, to, details: dict) -> str:
     """Moves the Job whose card key is `key` to the column `to`, recording what the move means. Returns the name of
     the column the Job is in now. Raises Refused (NeedsDetail, when the move only lacks a detail) with a plain
     reason, having changed nothing."""
-    row = _find(tracker, key)
+    row = model.card(tracker, key)
+    if row is None:
+        raise Refused(model.GONE)
     uid = row["uid"]
     where = model.column(row, tracker.application(uid))
     _allowed(row, where, to)
@@ -107,13 +103,13 @@ def move(tracker, actions: Actions, key, to, details: dict) -> str:
         actions.confirm_submission(uid, evidence)
     elif to == "in_process":
         response = _choice("response", details.get("response"),
-                           {k: model.RESPONSE_WORDS[s] for k, s in RESPONSES.items()},
+                           {k: wording.status(s) for k, s in RESPONSES.items()},
                            "Say which Response it is: in review, assessment, interview, or information requested.")
         actions.record_status(uid, RESPONSES[response])
     elif to == "offer":
         actions.record_status(uid, "Offer")
     elif to == "closed":
-        ended = _choice("ended", details.get("ended"), {k: model.ENDED[s] for k, s in ENDINGS.items()},
+        ended = _choice("ended", details.get("ended"), {k: wording.status(s) for k, s in ENDINGS.items()},
                         "Say how it ended: rejected, or withdrawn by you.")
         actions.record_status(uid, ENDINGS[ended])
     return NAMES[model.column(tracker.job(uid), tracker.application(uid))]

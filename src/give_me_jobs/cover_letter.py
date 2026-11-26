@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from .actions import Refused
+from .actions import Refused, job
 from .cv.guard import check_text
 from .cv.render import render_letter
 from .cv.tailor import output_name
@@ -104,10 +104,10 @@ class Letters:
     def approve(self, uid: str) -> None:
         """The Candidate read the draft and approves it: it is the letter sent with the application."""
         j = self._changeable(uid)
-        now = state(j)
-        if now == APPROVED:
+        letter = state(j)
+        if letter == APPROVED:
             raise Refused("This Cover letter is already approved.")
-        if now != DRAFT:
+        if letter != DRAFT:
             raise Refused("This Job has no Cover letter to approve.")
         self.tracker.update_job(j["uid"], cover_letter_state=APPROVED)
         self.tracker.event(j["uid"], "letter_approved", Path(j["cover_letter"]).name)
@@ -119,19 +119,16 @@ class Letters:
         if j["cover_letter_required"]:
             raise Refused("The application form requires a Cover letter, so it can't be dropped: approve it, or ask "
                           "for a rewrite.")
-        now = state(j)
-        if now == DROPPED:
+        letter = state(j)
+        if letter == DROPPED:
             raise Refused("This Cover letter is already dropped.")
-        if now not in (DRAFT, APPROVED):
+        if letter not in (DRAFT, APPROVED):
             raise Refused("This Job has no Cover letter to drop.")
         self.tracker.update_job(j["uid"], cover_letter="", cover_letter_state=DROPPED)
         self.tracker.event(j["uid"], "letter_dropped", Path(j["cover_letter"]).name)
 
     def _job(self, uid: str):
-        j = self.tracker.job(uid)
-        if j is None:
-            raise Refused("Job not found")
-        return j
+        return job(self.tracker, uid)
 
     def _changeable(self, uid: str):
         """The Job, while its letter can still change: not once its application is sent, nor once it is Closed."""

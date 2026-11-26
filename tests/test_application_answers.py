@@ -9,11 +9,6 @@ import yaml
 ANSWERS_FILE = "profile/application_answers.yaml"
 
 
-def _token(board) -> str:
-    """The per-launch token embedded in the served page."""
-    return re.search(r'<meta name="board-token" content="([^"]+)">', board.get("/").text).group(1)
-
-
 def _answers(board) -> dict:
     """The Application answers section of the Preferences page, by field."""
     response = board.get("/api/preferences")
@@ -67,7 +62,7 @@ def test_the_preferences_page_shows_every_application_answer_and_unknown_ones_st
 def _save(board, answers: dict):
     """A change to the Application answers saved from the Preferences page, as the page sends it."""
     return board.http.post("/api/preferences", json={"changes": {"answers": answers}},
-                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
 
 
 def _files(workspace) -> dict:

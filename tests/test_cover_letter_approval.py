@@ -1,7 +1,6 @@
 """Cover letter approval: a prepared Cover letter is a draft until the Candidate approves it; only an approved letter
 is ever sent. Seam 1: the agent core against a throwaway workspace with the fictional example candidate, and the CLI
 in-process; then Seam 2: the board's JSON interface, in-process. The AI is faked, and so is the apply step's browser."""
-import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -12,7 +11,7 @@ from give_me_jobs import pipeline
 from give_me_jobs.actions import Refused
 from give_me_jobs.apply import engine
 from give_me_jobs.apply.engine import ApplyResult
-from helpers import FakeAI, gmj_in_process, job_of, serving
+from helpers import FakeAI, gmj_in_process, serving, tracked
 
 LETTER = {  # the AI's Cover letter for Acme AI, every fact from the example candidate's Fact bank
     "opening": "As a Product Manager with 8+ years in fintech and payments, I was drawn to how Acme AI automates "
@@ -26,15 +25,8 @@ LETTER = {  # the AI's Cover letter for Acme AI, every fact from the example can
     "tie": "Both show how I ship agentic workflows in regulated B2B products."}
 
 
-def _tracked(app, sample_jobs, company: str = "Acme AI") -> str:
-    """This company's sample Job found and evaluated; its uid."""
-    app.ingest([j for j in sample_jobs if j.company == company])
-    app.evaluate()
-    return job_of(app, company)["uid"]
-
-
 def test_preparing_a_job_worth_a_letter_writes_a_draft(app, sample_jobs):
-    uid = _tracked(app, sample_jobs)  # Fit score 91: worth a letter
+    uid = tracked(app, sample_jobs)  # Fit score 91: worth a letter
     app.llm = FakeAI(LETTER)
 
     prepared = app.prepare(uid, check_live=False)
@@ -44,7 +36,7 @@ def test_preparing_a_job_worth_a_letter_writes_a_draft(app, sample_jobs):
 
 
 def test_a_job_not_worth_a_letter_needs_none(app, sample_jobs):
-    uid = _tracked(app, sample_jobs, "PayLatam")  # below the letter's Fit score, and no form asking for one
+    uid = tracked(app, sample_jobs, "PayLatam")  # below the letter's Fit score, and no form asking for one
     app.llm = ai = FakeAI(LETTER)
 
     app.prepare(uid, check_live=False)
@@ -54,7 +46,7 @@ def test_a_job_not_worth_a_letter_needs_none(app, sample_jobs):
 
 
 def test_a_required_letter_that_cant_be_written_blocks_the_job(app, sample_jobs):
-    uid = _tracked(app, sample_jobs)  # no AI: no letter can be written
+    uid = tracked(app, sample_jobs)  # no AI: no letter can be written
 
     prepared = app.prepare(uid, check_live=False, form_requires_cover=True)
 
@@ -64,7 +56,7 @@ def test_a_required_letter_that_cant_be_written_blocks_the_job(app, sample_jobs)
 
 
 def test_a_letter_recorded_without_the_candidates_approval_is_a_draft(app, sample_jobs, tmp_path):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.prepare(uid, check_live=False)  # no AI: no letter
     app.tracker.update_job(uid, cover_letter=str(tmp_path / "letter.docx"))  # one recorded some other way
 
@@ -73,7 +65,7 @@ def test_a_letter_recorded_without_the_candidates_approval_is_a_draft(app, sampl
 
 def _drafted(app, sample_jobs, form_requires_cover: bool = False) -> str:
     """Acme AI found, evaluated and prepared with a draft Cover letter; its uid."""
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.llm = FakeAI(LETTER)
     app.prepare(uid, check_live=False, form_requires_cover=form_requires_cover)
     return uid
@@ -90,7 +82,7 @@ def test_approving_a_draft_makes_it_the_letter_that_is_sent(app, sample_jobs):
 def test_only_a_draft_can_be_approved(app, sample_jobs):
     uid = _drafted(app, sample_jobs)
     app.letters.approve(uid)
-    plain = _tracked(app, sample_jobs, "PayLatam")
+    plain = tracked(app, sample_jobs, "PayLatam")
     app.prepare(plain, check_live=False)
 
     with pytest.raises(Refused, match="already approved"):
@@ -230,7 +222,7 @@ def test_a_dropped_letter_the_form_turns_out_to_require_is_written_again_as_a_dr
 
 
 def test_a_required_letter_that_couldnt_be_written_can_be_written_again(app, sample_jobs):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.prepare(uid, check_live=False, form_requires_cover=True)  # no AI: Blocked
     app.llm = FakeAI(LETTER)
 
@@ -246,7 +238,7 @@ def test_a_required_letter_that_couldnt_be_written_can_be_written_again(app, sam
 def test_a_letter_cant_change_once_the_application_is_sent_or_the_job_closed(app, sample_jobs):
     uid = _drafted(app, sample_jobs)
     app.actions.confirm_submission(uid, "I applied myself on their site")
-    closed = _tracked(app, sample_jobs, "PayLatam")
+    closed = tracked(app, sample_jobs, "PayLatam")
     app.letters.rewrite(closed)  # a letter after all
     app.actions.dismiss(closed)
 
@@ -289,15 +281,10 @@ def test_the_cli_says_why_a_change_is_refused(app, sample_jobs):
 
 
 # ------------------------------------------------- the same operations from the card (Seam 2: the board's interface)
-def _token(board) -> str:
-    """The per-launch token embedded in the served page."""
-    return re.search(r'<meta name="board-token" content="([^"]+)">', board.get("/").text).group(1)
-
-
 def _change(board, change: str, company: str = "Acme AI", **body):
     """A change to the Cover letter on this company's card, as the page sends it."""
     return board.http.post(f"/api/cover-letter/{change}", json={"card": board.card(company)[1]["key"], **body},
-                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
 
 
 def _letter_shown(board, company: str = "Acme AI") -> dict:
@@ -340,7 +327,7 @@ def test_a_job_with_a_draft_letter_waits_in_needs_you_whatever_its_stage(app, sa
 
 
 def test_after_a_required_letter_is_rewritten_the_job_waits_in_needs_you_for_its_approval(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.prepare(uid, check_live=False, form_requires_cover=True)  # no AI: Blocked, its required letter missing
     app.llm = FakeAI(LETTER)
 
@@ -439,7 +426,7 @@ def test_a_change_to_the_letter_from_another_page_is_refused(app, sample_jobs, b
 
     no_token = board.http.post("/api/cover-letter/approve", json=card, headers={"Origin": board.server.url.rstrip("/")})
     elsewhere = board.http.post("/api/cover-letter/approve", json=card,
-                                headers={"Origin": "http://evil.example", "X-Board-Token": _token(board)})
+                                headers={"Origin": "http://evil.example", "X-Board-Token": board.token()})
 
     assert (no_token.status_code, elsewhere.status_code) == (403, 403)
     assert app.letters.state(uid) == "draft"
@@ -449,7 +436,7 @@ def test_a_change_to_a_card_no_longer_tracked_says_so(app, sample_jobs, board):
     _drafted(app, sample_jobs)
 
     response = board.http.post("/api/cover-letter/approve", json={"card": "0123456789abcdef"},
-                               headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                               headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
 
     assert response.status_code == 404
     assert response.json() == {"error": "This Job isn't on the board any more. Reload the board."}

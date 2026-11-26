@@ -1,7 +1,6 @@
 """The Preferences page: what the Candidate can change from the board, how a change is checked, and where it is saved.
 Seam 2: the board's JSON interface, in-process, against a throwaway workspace with the fictional example candidate."""
 import platform
-import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -10,11 +9,6 @@ import pytest
 import yaml
 
 from helpers import gmj_in_process
-
-
-def _token(board) -> str:
-    """The per-launch token embedded in the served page."""
-    return re.search(r'<meta name="board-token" content="([^"]+)">', board.get("/").text).group(1)
 
 
 def _preferences(board) -> dict:
@@ -46,7 +40,7 @@ def test_the_preferences_page_shows_the_shared_defaults_with_the_candidates_own_
 def _save(board, changes: dict, **flags):
     """A change saved from the Preferences page, as the page sends it."""
     return board.http.post("/api/preferences", json={"changes": changes, **flags},
-                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
 
 
 def _files(workspace) -> dict:

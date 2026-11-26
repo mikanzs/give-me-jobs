@@ -4,10 +4,10 @@ opaque card keys."""
 from __future__ import annotations
 
 import hashlib
-import re
 from datetime import date, datetime
 
-from .. import cover_letter, wording
+from .. import cover_letter, records, wording
+from ..actions import NOT_INTERESTED
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
@@ -23,13 +23,22 @@ COLUMNS = [  # (key, name, side): the key is the page's handle on a column, the 
 HIDDEN = "hidden"  # low-fit, filtered-out and not yet scored Jobs: behind the toggle, not in a column
 BEFORE_STAGES = {"qualified": "qualified", "review": "review", "blocked": "needs_you", "manual": "needs_you",
                  "closed": "closed", "low_fit": HIDDEN, "filtered_out": HIDDEN, "new": HIDDEN}
-RESPONSES = {"In Review": "in_process", "Assessment": "in_process", "Interview": "in_process",
-             "Info Requested": "in_process", "Offer": "offer", "Rejected": "closed", "Withdrawn": "closed"}
+RESPONSES = {**{status: "in_process" for status in wording.RESPONSES}, "Offer": "offer",
+             **{status: "closed" for status in wording.ENDINGS}}  # a status since submitting -> its column
 
 
 def card_key(uid: str) -> str:
     """A Job's opaque key on the board: stable, and never its id."""
     return hashlib.sha256(f"board card {uid}".encode()).hexdigest()[:16]
+
+
+def card(tracker, key: str):
+    """The tracked Job whose card has this key, or None (see GONE)."""
+    return next((row for row in tracker.jobs() if card_key(row["uid"]) == key), None)
+
+
+GONE = "This Job isn't on the board any more. Reload the board."  # what the board says when `card` finds none
+UNREADABLE = "The board couldn't read this change. Reload the board and try again."  # a change it can't read
 
 
 def draft_letter(row) -> bool:
@@ -66,29 +75,21 @@ def needs(row, questions: int) -> str:
         return "Approve the Cover letter"
     if questions:
         return f"Answer {_plural(questions, 'Pending question')}"
-    if notes.startswith("CV manual review"):
+    if notes.startswith(records.CV_REVIEW):
         return "Review the CV for this Job"
-    if notes.startswith("cover letter required"):
+    if notes.startswith(records.COVER_LETTER_REQUIRED):
         return "The form requires a Cover letter, and none could be written"
     return "Approve the Cover letter" if draft_letter(row) else "Needs your review"
-
-
-NOT_INTERESTED = "not interested"  # why a Job the Candidate dismissed is Closed (stored as its notes)
-ENDED = {"Rejected": "Rejected", "Withdrawn": "Withdrawn by you"}
 
 
 def ended(row, application) -> str:
     """Why a Closed Job ended."""
     status = application["current_status"] if application else None
-    if row["stage"] == "applied" and status in ENDED:
-        return ENDED[status]
+    if row["stage"] == "applied" and status in wording.ENDINGS:
+        return wording.status(status)
     if (row["notes"] or "").strip() == NOT_INTERESTED:
         return "Not interested"
     return "The posting was taken down"
-
-
-STALE = re.compile(r"stale: published (\d+) days ago")
-TITLE = re.compile(r"title contains '([^']+)'")
 
 
 def dropped(row, settings) -> str:
@@ -98,14 +99,14 @@ def dropped(row, settings) -> str:
         return "Not scored yet"
     if row["stage"] == "low_fit":
         return f"Low fit: its Fit score is below {settings.thresholds.review}, the lowest the Review queue takes"
-    stale = STALE.match(notes)
+    stale = records.STALE.read(notes)
     if stale:
-        return (f"Filtered out: the posting was {stale.group(1)} days old "
-                f"(your limit is {settings.get('search.max_age_days', 14)} days)")
+        return (f"Filtered out: the posting was {stale['days']} days old "
+                f"(your limit is {settings.max_age_days} days)")
     if row["role_tier"] in ("excluded", "none"):
-        title = TITLE.match(notes)
+        title = records.TITLE_EXCLUDED.read(notes)
         return "Filtered out: not a role you're searching for" + (
-            f" (the title contains '{title.group(1)}')" if title else "")
+            f" (the title contains '{title['words']}')" if title else "")
     if row["eligibility"] == "INELIGIBLE":
         return f"Filtered out: {wording.eligibility_evidence(row['eligibility'], row['eligibility_evidence'])}"
     return "Filtered out"
@@ -116,9 +117,8 @@ SENT = {"unconfirmed", "submitted", "in_process", "offer", "closed"}
 STAGE_COLUMNS = {"qualified": {"qualified"}, "review": {"review"}, "prepared": {"ready", "needs_you"},
                  "blocked": {"needs_you"}, "manual": {"needs_you"}, "applied": SENT, "closed": {"closed"},
                  "low_fit": {HIDDEN}, "filtered_out": {HIDDEN}, "new": {HIDDEN}}
-STATUS_COLUMNS = sorted({"Applied": {"submitted", "unconfirmed"}, "Unconfirmed": {"unconfirmed"},
-                         **{status: {where} for status, where in RESPONSES.items()}}.items(),
-                        key=lambda status_columns: -len(status_columns[0]))  # the longest status name matches first
+STATUS_COLUMNS = {"Applied": {"submitted", "unconfirmed"}, "Unconfirmed": {"unconfirmed"},
+                  **{status: {where} for status, where in RESPONSES.items()}}
 EVENT_COLUMNS = {  # the columns a Job can be in right after an event of this kind (missing: it moves nothing)
     "discovered": {HIDDEN},
     "prepared": BEFORE,  # tailoring moves nothing by itself, but a Run may make the Job Ready at once
@@ -133,10 +133,12 @@ EVENT_COLUMNS = {  # the columns a Job can be in right after an event of this ki
 def _could_be_in(event) -> set[str] | None:
     """The columns a Job can be in right after this timeline event; None when the event moves nothing."""
     detail = event["detail"] or ""
-    if event["kind"] == "evaluated":  # "<stage> score=..."
-        return STAGE_COLUMNS.get(detail.split(" ", 1)[0])
-    if event["kind"] == "status":  # "<status> <note>"
-        return next((c for s, c in STATUS_COLUMNS if detail == s or detail.startswith(s + " ")), None)
+    if event["kind"] == "evaluated":
+        scored = records.EVALUATED.read(detail)
+        return STAGE_COLUMNS.get(scored["stage"]) if scored else None
+    if event["kind"] == "status":
+        status = records.read_status_event(detail, STATUS_COLUMNS)
+        return STATUS_COLUMNS[status[0]] if status else None
     return EVENT_COLUMNS.get(event["kind"])
 
 
@@ -192,10 +194,6 @@ def follow_up(on: date, today: date) -> dict:
     return {"text": "Follow up today" if on == today else f"Follow-up due since {_day(on)}", "due": True}
 
 
-RESPONSE_WORDS = {"In Review": "In review", "Assessment": "Assessment", "Interview": "Interview",
-                  "Info Requested": "Information requested"}
-
-
 def _times(card: dict, where: str, events: list, application, now: datetime) -> None:
     """The card's times: how long it has been in its column, and once sent, how long ago and when to follow up."""
     since = entered(events, where)
@@ -209,7 +207,7 @@ def _times(card: dict, where: str, events: list, application, now: datetime) -> 
     if due is not None and where in ("submitted", "unconfirmed"):
         card["follow_up"] = follow_up(due, now.date())
     if where == "in_process":
-        card["response"] = RESPONSE_WORDS[application["current_status"]]
+        card["response"] = wording.status(application["current_status"])
 
 
 def _moment(at: datetime, now: datetime) -> str:
@@ -233,11 +231,7 @@ def header(run: dict | None, now: datetime) -> dict:
 def board(tracker, settings, now: datetime) -> dict:
     """The whole board: its columns with their cards, the Jobs behind the toggle, and the header."""
     applications = {a["job_uid"]: a for a in tracker.applications()}
-    questions = dict(tracker.conn.execute(
-        "SELECT job_uid, COUNT(*) FROM pending_questions WHERE answer IS NULL GROUP BY job_uid").fetchall())
-    timelines: dict[str, list] = {}
-    for event in tracker.conn.execute("SELECT job_uid, at, kind, detail FROM events ORDER BY id"):
-        timelines.setdefault(event["job_uid"], []).append(event)
+    questions, timelines = tracker.open_question_counts(), tracker.timelines()
     columns = {key: [] for key, _, _ in [*COLUMNS, (HIDDEN, None, None)]}
     for row in tracker.jobs():
         application = applications.get(row["uid"])

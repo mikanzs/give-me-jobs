@@ -4,20 +4,10 @@ from datetime import date, timedelta
 
 import pytest
 
-from helpers import job_of
+from helpers import chromium_ok, job_of
 
 
-def _chromium_ok():
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        return True
-    except Exception:
-        return False
-
-
-pytestmark = pytest.mark.skipif(not _chromium_ok(), reason="playwright chromium not installed")
+pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
 
 COLUMNS = ["Qualified", "Review", "Ready", "Needs you", "Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
 

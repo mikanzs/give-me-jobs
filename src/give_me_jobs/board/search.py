@@ -11,7 +11,6 @@ from .. import wording
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
-from .detail import SOURCES
 from .model import _days_ago, _iso_day, _moment, card_key, dropped
 
 
@@ -25,7 +24,7 @@ def _row(row, settings, now: datetime) -> dict:
     """One Job as its row shows it: company, title and source; its Fit score with its word; its ATS match, only once
     one has been calculated; its Eligibility; and the posting's age."""
     out = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
-           "source": SOURCES.get(row["source"], (row["source"] or "").replace("_", " ").title())}
+           "source": wording.source(row["source"])}
     fit = fit_of(row, settings.thresholds)
     if fit:
         out["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
@@ -48,17 +47,17 @@ def run_key(run_id: int) -> str:
     return hashlib.sha256(f"board run {run_id}".encode()).hexdigest()[:16]
 
 
-def _found(n: int) -> str:
+def _new_jobs(n: int) -> str:
     """How many Jobs a Run found first (its new Jobs)."""
     return f"{n} new Job{'' if n == 1 else 's'}" if n else "No new Jobs"
 
 
-def _run(run: dict, found: int, now: datetime) -> dict:
+def _run(run: dict, new: int, now: datetime) -> dict:
     """A Run as the picker offers it: when it started, its Apply mode, how it ended, and how many Jobs it found
     first."""
     return {"key": run_key(run["id"]), "when": _moment(datetime.fromisoformat(run["started_at"]), now),
             "mode": wording.apply_mode(run["apply_mode"]), "status": wording.run_status(run["status"]),
-            "found": _found(found)}
+            "found": _new_jobs(new)}
 
 
 def _picked(recorded: list[dict], key: str | None) -> dict | None:
@@ -76,13 +75,11 @@ def search(tracker, settings, now: datetime, key: str | None = None) -> dict | N
     run = _picked(recorded, key)
     if key is not None and run is None:
         return None
-    counted = dict(tracker.conn.execute(
-        "SELECT found_in_run, COUNT(*) FROM jobs WHERE found_in_run IS NOT NULL GROUP BY found_in_run").fetchall())
-    found = tracker.conn.execute("SELECT * FROM jobs WHERE found_in_run=? ORDER BY rowid",
-                                 (run["id"] if run else None,)).fetchall()
-    kept = [_row(row, settings, now) for row in found if row["stage"] != "filtered_out"]
+    new_by_run = tracker.found_counts()
+    rows = tracker.found_in(run["id"] if run else None)
+    kept = [_row(row, settings, now) for row in rows if row["stage"] != "filtered_out"]
     kept.sort(key=lambda r: -r["fit"]["score"] if "fit" in r else 1)
     filtered = [{**_row(row, settings, now), "reason": _why(row, settings)}
-                for row in found if row["stage"] == "filtered_out"]
-    return {"runs": [_run(r, counted.get(r["id"], 0), now) for r in recorded],
+                for row in rows if row["stage"] == "filtered_out"]
+    return {"runs": [_run(r, new_by_run.get(r["id"], 0), now) for r in recorded],
             "run": run_key(run["id"]) if run else None, "jobs": kept, "filtered": filtered}

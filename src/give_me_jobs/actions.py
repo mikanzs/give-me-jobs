@@ -25,6 +25,14 @@ class Refused(Exception):
     """An update the tracker can't take; the message says why, in plain words."""
 
 
+def job(tracker, uid: str):
+    """The tracked Job with this id (or id prefix); Refused when there is none."""
+    j = tracker.job(uid)
+    if j is None:
+        raise Refused("Job not found")
+    return j
+
+
 class Actions:
     def __init__(self, settings, tracker):
         self.s, self.tracker = settings, tracker
@@ -57,8 +65,7 @@ class Actions:
         unless_known = {"confirmation_evidence": BY_YOU + evidence, "application_date": today(),
                         "application_url": j["apply_url"],
                         "cv_version": Path(j["cv_version"]).name if j["cv_version"] else "master",
-                        "follow_up_date": add_business_days(
-                            date.today(), int(self.s.get("monitor.follow_up_business_days", 10))).isoformat()}
+                        "follow_up_date": add_business_days(date.today(), self.s.follow_up_days).isoformat()}
         fields.update({k: v for k, v in unless_known.items() if not (had and had[k])})
         app_id = self.tracker.record_application(j["uid"], **fields)
         self.tracker.update_job(j["uid"], stage="applied")
@@ -106,10 +113,7 @@ class Actions:
         self.tracker.event(j["uid"], "closed", NOT_INTERESTED)
 
     def _job(self, uid: str):
-        j = self.tracker.job(uid)
-        if j is None:
-            raise Refused("Job not found")
-        return j
+        return job(self.tracker, uid)
 
     @staticmethod
     def _status(status: str) -> str:

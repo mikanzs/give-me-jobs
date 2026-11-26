@@ -135,10 +135,10 @@ def ai(settings: Settings, call: bool = True) -> Check:
     configured = llm.available  # installed (Claude Code), or its key or address set
     facts = {"provider": llm.provider, "configured": configured}
     label = f"LLM ({llm.provider}/{llm.model})"
-    if not call and configured and llm.provider != "none":
+    if not call and configured and not llm.option.without_ai:
         return Check("ai", "AI option", True, False, label, "not checked yet", facts, checked=False)
     working, line = llm.check()
-    return Check("ai", "AI option", True, working or llm.provider == "none", label, line, facts)
+    return Check("ai", "AI option", True, working or llm.option.without_ai, label, line, facts)
 
 
 BROWSER_NOT_CHECKED = Check("browser", "Browser automation", True, False, "Browser automation", "not checked yet",

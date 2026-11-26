@@ -11,17 +11,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from give_me_jobs import db, runs
-from helpers import ACME_RATINGS, ACME_REQUIREMENTS, evaluated, gmj_in_process, job_of, jobs_file, serving
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, evaluated, gmj_in_process, job_of, jobs_file, serving, texts,
+                     tracked)
 
 BEFORE = ["Qualified", "Review", "Ready", "Needs you"]
 AFTER = ["Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
-
-
-def _tracked(app, sample_jobs, company: str = "Acme AI") -> str:
-    """This company's sample Job found and evaluated; its uid."""
-    app.ingest([j for j in sample_jobs if j.company == company])
-    app.evaluate()
-    return job_of(app, company)["uid"]
 
 
 def _sent(app, uid: str, submission: str, status: str, days_ago: int = 0) -> None:
@@ -74,7 +68,7 @@ STATES = {  # how a Job got where it is -> the column the board puts it in
 @pytest.mark.parametrize("state", STATES)
 def test_every_stage_and_application_status_has_its_column(app, sample_jobs, board, state):
     job, sent, column = STATES[state]
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     if job:
         app.tracker.update_job(uid, **job)
     if sent:
@@ -106,7 +100,7 @@ NEEDS = {  # what a Job in Needs you needs from the Candidate
 @pytest.mark.parametrize("need", NEEDS)
 def test_needs_you_says_what_each_job_needs_from_the_candidate(app, sample_jobs, board, need):
     job, questions, reason = NEEDS[need]
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, **job)
     _questions(app, uid, *questions)
 
@@ -116,7 +110,7 @@ def test_needs_you_says_what_each_job_needs_from_the_candidate(app, sample_jobs,
 
 
 def test_answered_questions_no_longer_count_as_needed(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, stage="blocked")
     _questions(app, uid, "Are you authorized to work in Brazil?", "Expected salary?")
     app.tracker.answer_question(app.tracker.open_questions(uid)[0]["id"], "Yes")
@@ -137,7 +131,7 @@ CLOSED = {  # why a Job is Closed
 @pytest.mark.parametrize("why", CLOSED)
 def test_closed_says_why_each_job_ended(app, sample_jobs, board, why):
     job, sent, reason = CLOSED[why]
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     if job:
         app.tracker.update_job(uid, **job)
     if sent:
@@ -174,7 +168,7 @@ def test_low_fit_and_filtered_out_jobs_sit_behind_the_toggle_with_why_each_was_d
 
 
 def test_a_card_shows_the_top_strengths_and_lacking_items_of_its_fit_explanation(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     card = board.card("Acme AI")[1]
 
@@ -190,7 +184,7 @@ def test_a_card_shows_the_top_strengths_and_lacking_items_of_its_fit_explanation
 
 
 def test_a_card_shows_the_ats_match_as_an_estimate_once_it_is_calculated(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
     evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)  # the AI read the posting and rated the CV
 
     ats = board.card("Acme AI")[1]["ats"]
@@ -198,13 +192,13 @@ def test_a_card_shows_the_ats_match_as_an_estimate_once_it_is_calculated(app, sa
 
 
 def test_a_card_says_when_its_ats_match_is_only_a_rough_estimate(app, sample_jobs, board):
-    _tracked(app, sample_jobs)  # no AI: the rough estimate stands in
+    tracked(app, sample_jobs)  # no AI: the rough estimate stands in
 
     assert board.card("Acme AI")[1]["ats"]["label"] == "Rough estimate (no AI)"
 
 
 def test_a_card_leaves_the_ats_match_off_until_it_has_been_calculated(app, sample_jobs, board):
-    uid = _tracked(app, sample_jobs)
+    uid = tracked(app, sample_jobs)
     app.tracker.update_job(uid, ats_explanation=None)  # scored before ATS matches were worked out
     app.ingest([j for j in sample_jobs if j.company == "Gringo Corp"])
     app.evaluate()  # filtered out before any ATS match
@@ -220,14 +214,6 @@ CODES = re.compile(r"\b[a-z]+_[a-z_]+\b"  # snake_case: stage, mode, component a
                    re.IGNORECASE)
 
 
-def _texts(node) -> list[str]:
-    if isinstance(node, dict):
-        return [t for k, v in node.items() if k != "key" for t in _texts(v)]
-    if isinstance(node, list):
-        return [t for v in node for t in _texts(v)]
-    return [str(node)]
-
-
 def test_cards_carry_no_internal_ids_or_codes(app, sample_jobs, board):
     app.ingest(sample_jobs)
     app.evaluate()
@@ -241,12 +227,12 @@ def test_cards_carry_no_internal_ids_or_codes(app, sample_jobs, board):
 
     served = board.board()
     cards = [c for column in served["columns"] for c in column["cards"]] + served["hidden"]["cards"]
-    texts = _texts(cards)
+    shown = texts(cards)
 
-    assert len(cards) == 11 and texts
-    assert [t for t in texts if CODES.search(t)] == []
+    assert len(cards) == 11 and shown
+    assert [t for t in shown if CODES.search(t)] == []
     ids = [r["uid"] for r in app.tracker.jobs()] + [a["app_id"] for a in app.tracker.applications()]
-    assert [i for i in ids if any(i[:8] in t for t in [*texts, *(c["key"] for c in cards)])] == []
+    assert [i for i in ids if any(i[:8] in t for t in [*shown, *(c["key"] for c in cards)])] == []
 
 
 def _happened(monkeypatch, **ago) -> None:
@@ -278,7 +264,7 @@ def test_a_card_says_how_long_it_has_been_in_its_column(app, sample_jobs, board,
 def test_a_card_after_submitting_says_how_long_ago_it_was_sent_and_when_to_follow_up(app, sample_jobs, board,
                                                                                     monkeypatch):
     _happened(monkeypatch, days=12)
-    acme = _tracked(app, sample_jobs)
+    acme = tracked(app, sample_jobs)
     _happened(monkeypatch, days=6)
     app.tracker.event(acme, "apply_submitted", '{"detail": "confirmation page seen"}')
     app.tracker.record_application(acme, submission_status="Submitted", current_status="Applied",
@@ -308,7 +294,7 @@ def test_a_card_after_submitting_says_how_long_ago_it_was_sent_and_when_to_follo
 
 
 def test_an_unconfirmed_card_says_it_was_sent_not_submitted(app, sample_jobs, board):
-    acme = _tracked(app, sample_jobs)
+    acme = tracked(app, sample_jobs)
     _sent(app, acme, "Pending", "Unconfirmed", days_ago=1)
 
     column, card = board.card("Acme AI")
@@ -378,13 +364,8 @@ def test_a_request_from_another_site_is_refused(board, origin):
     assert board.get("/api/board", headers={"Origin": _own(board)}).status_code == 200
 
 
-def _token(board) -> str:
-    """The per-launch token embedded in the served page."""
-    return re.search(r'<meta name="board-token" content="([^"]+)">', board.get("/").text).group(1)
-
-
 def test_a_state_changing_call_needs_the_page_token_and_the_pages_own_origin(board):
-    token = _token(board)
+    token = board.token()
     refused = {
         "no token": {"Origin": _own(board)},
         "another token": {"Origin": _own(board), "X-Board-Token": token[::-1]},
@@ -414,7 +395,7 @@ def test_each_launch_has_its_own_token(workspace, board):
     from give_me_jobs.config import load_settings
     other = server.start(load_settings(workspace), ports=[0])
     try:
-        assert other.token != board.server.token and _token(board) == board.server.token
+        assert other.token != board.server.token and board.token() == board.server.token
     finally:
         other.server_close()
 
@@ -425,7 +406,7 @@ def test_no_secret_is_ever_served(app, sample_jobs, workspace, monkeypatch):
     for name, value in secrets.items():  # in the environment, and in the workspace's .env
         monkeypatch.setenv(name, value)
     (workspace / ".env").write_text("".join(f"{k}={v}\n" for k, v in secrets.items()), encoding="utf-8")
-    _tracked(app, sample_jobs)
+    tracked(app, sample_jobs)
 
     with serving(workspace) as board:
         responses = [board.get(path) for path in ("/", "/api/board", "/api/nothing", "/api/board?x=1")]

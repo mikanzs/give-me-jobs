@@ -12,28 +12,24 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
-from .. import cover_letter, wording
+from .. import cover_letter, records, wording
 from ..actions import BY_YOU, NOT_INTERESTED
 from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
 from ..explanation import BANDS, GAP_WORDS, METHOD_WORDS, fit_of
 from ..profile import Profile, Taxonomy
 from . import questions
+from . import model
 from .model import _moment, card_key
 from . import ats as board_ats
 from ..ats_match import ats_of
 
 
-def job(tracker, key: str):
-    """The tracked Job whose card has this key, or None."""
-    return next((row for row in tracker.jobs() if card_key(row["uid"]) == key), None)
-
-
 def _eligibility(row) -> dict:
-    """The Eligibility verdict, and the posting's own words it rests on (stored as "<CODE>: <evidence>; ...")."""
+    """The Eligibility verdict, and the posting's own words it rests on."""
     code = row["eligibility"]
-    said = (row["eligibility_evidence"] or "").removeprefix(f"{code}: ").strip() if code else ""
-    return {"verdict": wording.eligibility(code), "evidence": [part for part in said.split("; ") if part]}
+    return {"verdict": wording.eligibility(code),
+            "evidence": records.eligibility_evidence(code, row["eligibility_evidence"]) if code else []}
 
 
 def _pairs(evidence: list[dict], bullets: dict[str, str]) -> list[dict]:
@@ -58,42 +54,29 @@ def _fit(fit: dict, bullets: dict[str, str]) -> dict:
 
 
 # ------------------------------------------------- the timeline, in plain words
-SOURCES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workable": "Workable",
-           "smartrecruiters": "SmartRecruiters", "remotive": "Remotive", "remoteok": "Remote OK",
-           "himalayas": "Himalayas", "jobicy": "Jobicy", "getonbrd": "Get on Board",
-           "weworkremotely": "We Work Remotely"}
 SCORING = {"heuristic": "rules-based scoring", "llm": "AI scoring"}
-STATUS_WORDS = {"Applied": "Waiting for a Response", "Unconfirmed": "Unconfirmed", "In Review": "Response: in review",
-                "Assessment": "Response: assessment", "Interview": "Response: interview",
-                "Info Requested": "Response: information requested", "Offer": "Offer", "Rejected": "Rejected",
-                "Withdrawn": "Withdrawn by you"}
-EVALUATED = re.compile(r"(\S+) score=(\d+) \((\w+)\) eligibility=(\w+)")
-PREPARED = re.compile(r"cv=.* \((\w+)\); cover=(yes|no)\b")
-QUESTIONS = re.compile(r"(\d+) question\(s\) need your answer")
 
 
 def _found_on(detail: str) -> str:
     """Where a Job was found (stored as "<source>: <url>"), by the name the Candidate knows it by."""
-    source = detail.split(":", 1)[0].strip()
-    return SOURCES.get(source, source.replace("_", " ").title())
+    return wording.source(detail.split(":", 1)[0].strip())
 
 
 def _evaluated(detail: str) -> str:
-    match = EVALUATED.match(detail)
-    if not match:
+    scored = records.EVALUATED.read(detail)
+    if not scored:
         return "Scored"
-    stage, score, method, eligibility = match.groups()
-    return (f"Scored: Fit score {score} ({SCORING.get(method, 'scored')}) · {wording.stage(stage)} · "
-            f"{wording.eligibility(eligibility)}")
+    return (f"Scored: Fit score {scored['score']} ({SCORING.get(scored['method'], 'scored')}) · "
+            f"{wording.stage(scored['stage'])} · {wording.eligibility(scored['eligibility'])}")
 
 
 def _prepared(detail: str) -> str:
-    match = PREPARED.match(detail)
-    if not match:
+    made = records.PREPARED.read(detail)
+    if not made:
         return "Application materials made"
-    decision, cover = match.groups()
+    decision = made["decision"]
     cv = "your CV as it is" if decision == cv_ats.READY else f"a Tailored CV ({decision_words(decision).lower()})"
-    return f"Application materials made: {cv}, {'a Cover letter' if cover == 'yes' else 'no Cover letter'}"
+    return f"Application materials made: {cv}, {'a Cover letter' if made['cover'] == 'yes' else 'no Cover letter'}"
 
 
 def _apply_detail(detail: str) -> str:
@@ -115,16 +98,16 @@ def _filled(said: str) -> str:
 
 
 def _blocked(said: str) -> str:
-    questions = QUESTIONS.match(said)
-    if questions:
-        n = int(questions.group(1))
+    waiting = records.QUESTIONS_WAITING.read(said)
+    if waiting:
+        n = int(waiting["count"])
         return f"Blocked: {n} Pending question{'' if n == 1 else 's'} need{'s' if n == 1 else ''} your answer"
     return f"Blocked: {said}" if said else "Blocked"
 
 
 def _submitted(said: str) -> str:
-    seen = said.removeprefix("confirmation observed: ")
-    return f"Submitted: the confirmation was seen ({seen})" if seen != said else "Submitted"
+    seen = records.CONFIRMATION_SEEN.read(said)
+    return f"Submitted: the confirmation was seen ({seen['seen']})" if seen else "Submitted"
 
 
 APPLIED = {  # what the apply step's outcome says, from what it recorded
@@ -140,12 +123,11 @@ APPLIED = {  # what the apply step's outcome says, from what it recorded
 
 def _status(detail: str) -> str:
     """A status recorded on the Application (stored as "<status> <note>")."""
-    status = next((s for s in sorted(STATUS_WORDS, key=len, reverse=True)
-                   if detail == s or detail.startswith(s + " ")), None)
-    if status is None:
+    read = records.read_status_event(detail, wording.APPLICATION_STATUSES)
+    if read is None:
         return "Status changed"
-    note = detail[len(status):].strip()
-    return f"{STATUS_WORDS[status]} ({note})" if note else STATUS_WORDS[status]
+    status, note = read
+    return f"{wording.status_said(status)} ({note})" if note else wording.status_said(status)
 
 
 def _closed(detail: str) -> str:
@@ -296,7 +278,7 @@ def files(row, events, settings, now: datetime) -> list[dict]:
 def file(tracker, settings, key: str, fkey: str) -> tuple[Path, str, bool] | None:
     """The file to serve for this card and file key: its path, content type, and whether it opens outside the
     browser. None unless it is recorded on that very Job and the board may serve it (see `servable`)."""
-    row = job(tracker, key)
+    row = model.card(tracker, key)
     if row is None:
         return None
     for _, path, _ in recorded(row, tracker.timeline(row["uid"])):
@@ -336,23 +318,23 @@ def detail(tracker, settings, row, now) -> dict:
 
 
 # ------------------------------------------------- the Cover letter, and what the Candidate can do with it (job-board 08)
-def _offered(row, now: str) -> list[str]:
+def _offered(row, letter: str) -> list[str]:
     """What the Candidate can do with the letter now: approve a draft, have it rewritten, drop it while the form
     doesn't require one. Nothing once the application is sent or the Job is Closed."""
     if row["stage"] in ("applied", "closed"):
         return []
     can = {cover_letter.DRAFT: ["approve", "rewrite", "drop"], cover_letter.APPROVED: ["rewrite", "drop"],
-           cover_letter.DROPPED: ["rewrite"], cover_letter.MISSING: ["rewrite"]}[now]
+           cover_letter.DROPPED: ["rewrite"], cover_letter.MISSING: ["rewrite"]}[letter]
     return [c for c in can if not (c == "drop" and row["cover_letter_required"])]
 
 
 def _cover_letter(row, settings) -> dict | None:
     """The Job's Cover letter as the card shows it: where it stands, its text to read, and what can be done with it.
     None when the Job needs no letter."""
-    now = cover_letter.state(row)
-    if now == cover_letter.NOT_NEEDED:
+    letter = cover_letter.state(row)
+    if letter == cover_letter.NOT_NEEDED:
         return None
-    out = {"state": wording.cover_letter(now), "can": _offered(row, now)}
+    out = {"state": wording.cover_letter(letter), "can": _offered(row, letter)}
     if row["cover_letter"]:
         readable = servable(row["cover_letter"], settings)
         text = cover_letter.paragraphs(str(readable)) if readable else []
@@ -360,6 +342,6 @@ def _cover_letter(row, settings) -> dict | None:
             out["text"] = text
         else:
             out["note"] = "The letter can't be shown here"
-    if row["cover_letter_required"] and now not in (cover_letter.MISSING, cover_letter.SENT):
+    if row["cover_letter_required"] and letter not in (cover_letter.MISSING, cover_letter.SENT):
         out["required"] = "The application form requires a Cover letter, so it can't be dropped"
     return out

@@ -6,18 +6,10 @@ import pytest
 import yaml
 from playwright.sync_api import expect
 
-
-def _chromium_ok():
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        return True
-    except Exception:
-        return False
+from helpers import chromium_ok
 
 
-pytestmark = pytest.mark.skipif(not _chromium_ok(), reason="playwright chromium not installed")
+pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
 
 NO_STORAGE = """
 for (const name of ["localStorage", "sessionStorage"]) {
@@ -50,7 +42,7 @@ def _columns(page) -> list[str]:
     return page.locator(".column h3").evaluate_all("nodes => nodes.map(n => n.firstChild.textContent)")
 
 
-def _tracked(app, sample_jobs) -> None:
+def _all_tracked(app, sample_jobs) -> None:
     app.ingest(sample_jobs)
     app.evaluate()
 
@@ -67,7 +59,7 @@ def _board_view(page, hide: str | None = None, sort: str | None = None) -> None:
 
 
 def test_the_board_works_when_the_browser_cant_store_anything(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    _all_tracked(app, sample_jobs)
 
     with _browser(board, storage=False) as page:
         assert "Review" in _columns(page) and page.locator(".card").count() > 0
@@ -80,7 +72,7 @@ def test_the_board_works_when_the_browser_cant_store_anything(app, sample_jobs, 
 
 
 def test_the_board_view_is_remembered_in_the_browser(app, sample_jobs, board):
-    _tracked(app, sample_jobs)
+    _all_tracked(app, sample_jobs)
 
     with _browser(board) as page:
         _board_view(page, hide="Review", sort="Company, A to Z")
@@ -100,7 +92,7 @@ def _local(workspace) -> dict:
 
 
 def test_the_candidate_changes_preferences_on_the_page(app, sample_jobs, board, workspace):
-    _tracked(app, sample_jobs)
+    _all_tracked(app, sample_jobs)
     shared = (workspace / "config" / "settings.yaml").read_bytes()
 
     with _browser(board) as page:

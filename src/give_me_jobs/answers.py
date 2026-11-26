@@ -7,14 +7,13 @@ saved under the answers to specific questions, which the Preferences page shows 
 from __future__ import annotations
 
 import json
-import os
 import threading
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from .config import EXAMPLE_PROFILE_DIR, Settings
+from .config import EXAMPLE_PROFILE_DIR, Settings, write_yaml
 from .textutil import fold
 
 HEADER = """\
@@ -88,12 +87,7 @@ def save(settings: Settings, answers: dict[str, Any]) -> None:
                 continue
             raw[section] = raw[section] if isinstance(raw.get(section), dict) else {}
             raw[section][name] = value
-        notes = "".join(line + "\n" for line in _opening_notes(text)) or HEADER
-        file.parent.mkdir(parents=True, exist_ok=True)
-        temporary = file.with_name(file.name + ".saving")
-        temporary.write_text(notes.rstrip("\n") + "\n\n" + yaml.safe_dump(raw, sort_keys=False, allow_unicode=True),
-                             encoding="utf-8")
-        os.replace(temporary, file)  # never a half-written file, even if the board stops mid-save
+        write_yaml(file, "".join(line + "\n" for line in _opening_notes(text)) or HEADER, raw)
         settings.__dict__.pop("answers", None)  # `settings.answers` reads the file again next time
 
 

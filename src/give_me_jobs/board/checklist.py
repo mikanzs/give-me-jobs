@@ -5,11 +5,9 @@ fix it, which Preferences section to open (`section`: a Preferences section's ke
 checklist once every required item is done (`done`). Nothing here reads a secret's value: only whether it is set."""
 from __future__ import annotations
 
-from .. import doctor, preferences
+from .. import doctor
 from ..config import Settings
-
-WITHOUT_AI = "Until it works, Fit scores are rules-based only, and there are no Tailored CVs or Cover letters."
-OPTIONS = dict(preferences.AI_OPTIONS)
+from ..llm import PROVIDERS, WITHOUT_AI
 
 
 def view(settings: Settings, last: dict[str, doctor.Check]) -> dict:
@@ -44,7 +42,8 @@ NOT_CHECKED = {  # an item whose check calls the AI or starts the browser, befor
 
 def _item(check: doctor.Check) -> dict:
     if not check.checked:
-        says = NOT_CHECKED[check.key].format(option=OPTIONS.get(check.facts.get("provider"), "Your AI option"))
+        option = PROVIDERS.get(check.facts.get("provider"))
+        says = NOT_CHECKED[check.key].format(option=option.label if option else "Your AI option")
         return {"name": check.name, "required": check.required, "done": False, "checked": False, "says": says,
                 "fix": None}
     says, fix, more = WORDS[check.key](check)
@@ -91,25 +90,18 @@ def _answers(check: doctor.Check):
 
 
 def _ai(check: doctor.Check):
-    provider, option = check.facts["provider"], OPTIONS.get(check.facts["provider"], "The AI option you chose")
-    if provider == "none":
-        return ("No AI, as you chose: Fit scores are rules-based only, and there are no Tailored CVs or Cover "
-                "letters.", None, {})
+    """The AI option chosen, in its own words (see llm.Provider): working, or what is wrong and how to fix it."""
+    option = PROVIDERS.get(check.facts["provider"])
+    if option is not None and option.without_ai:
+        return f"No AI, as you chose: {WITHOUT_AI}.", None, {}
     if check.done:
-        return f"{option}: working.", None, {}
-    other = "or choose another AI option."
-    if provider == "claude_code" and not check.facts["configured"]:
-        says, how = "Claude Code isn't installed on this computer.", f"Install Claude Code and sign in to it, {other}"
-    elif provider == "claude_code":
-        says = "Claude Code is installed but isn't answering: it isn't signed in, or its usage limit is reached."
-        how = f"Sign in to Claude Code (run claude once), or wait for your usage limit to reset, {other}"
-    elif provider == "anthropic":
-        says, how = "The Anthropic API key isn't set.", f"Put your key in the .env file as ANTHROPIC_API_KEY, {other}"
-    elif provider == "openai_compatible":
-        says, how = "There's no AI server address.", f"Enter your AI server's address, {other}"
-    else:
+        return f"{option.label if option else 'The AI option you chose'}: working.", None, {}
+    if option is None:
         says, how = "The AI option you chose isn't one the agent knows.", "Choose an AI option."
-    return f"{says} {WITHOUT_AI}", _fix(how, "ai", "AI in Preferences"), {}
+    else:
+        says, how = option.failing if check.facts["configured"] else option.missing
+        how += ", or choose another AI option."
+    return f"{says} Until it works, {WITHOUT_AI}.", _fix(how, "ai", "AI in Preferences"), {}
 
 
 def _browser(check: doctor.Check):

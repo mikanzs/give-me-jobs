@@ -21,6 +21,7 @@ import socket
 import traceback
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -31,8 +32,8 @@ from .. import preferences
 from ..actions import Refused
 from ..config import find_root, load_settings, read_settings
 from ..db import Tracker
-from . import detail, live, model, questions
-from . import search as latest_search  # job-board 09
+from . import checklist, detail, letter, live, model, moves, questions
+from . import search as latest_search
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
 PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
@@ -44,10 +45,8 @@ SAFE_METHODS = ("GET", "HEAD")
 ONLY_HERE = "The board answers only from this computer, at its own address."
 ANOTHER_SITE = "Refused: this request came from another site."
 NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload the board and try again."
-GONE = "This Job isn't on the board any more. Reload the board."
 NO_FILE = "That file can't be opened from the board."
-NO_RUN = "That Run isn't on the board any more. Reload the board."  # job-board 09
-UNREADABLE = "The board couldn't read this change. Reload the board and try again."
+NO_RUN = "That Run isn't on the board any more. Reload the board."
 MAX_BODY = 256 * 1024  # the largest change the board reads, in bytes
 
 PAGE_POLICY = ("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; "
@@ -109,17 +108,28 @@ class Handler(BaseHTTPRequestHandler):
     server: BoardServer
     server_version = "give-me-jobs board"
     sys_version = ""
-    READS = {"/": "_page", "/index.html": "_page", "/api/board": "_board", "/api/instance": "_instance"}
-    PATTERNS = [  # reads naming a card (and one of its files) by opaque key: the path's parts are their arguments
-        (re.compile(r"/api/cards/([0-9a-f]{16})"), "_card_detail"),
-        (re.compile(r"/api/cards/([0-9a-f]{16})/files/([0-9a-f]{16})"), "_card_file"),
+    # Every route, in one place: each names its handler, then the arguments it is called with (a pattern's parts,
+    # opaque keys, come after them). A read answers GET and HEAD; a change answers only its own method, past the guard.
+    READS = {
+        "/": ("_page",), "/index.html": ("_page",), "/api/instance": ("_instance",),
+        "/api/board": ("_board",), "/api/board/version": ("_version",),  # the board, and live refresh (04)
+        "/api/preferences": ("_preferences",),  # the Preferences page (10)
+        "/api/setup": ("_setup",),  # the Finish setup checklist (12)
+        "/api/search": ("_search",),  # the Latest search tab (09)
+    }
+    PATTERNS = [  # reads naming a card, one of its files or a Run, by opaque key
+        (re.compile(r"/api/cards/([0-9a-f]{16})"), ("_card_detail",)),  # card detail (05)
+        (re.compile(r"/api/cards/([0-9a-f]{16})/files/([0-9a-f]{16})"), ("_card_file",)),
+        (re.compile(r"/api/search/([0-9a-f]{16})"), ("_search",)),  # an earlier Run (09)
     ]
-    READS["/api/preferences"] = "_preferences"  # job-board 10: the Preferences page
-    WRITES = {("POST", "/api/preferences"): "_save_preferences"}  # (method, path) -> handler; past the guard only
-    WRITES[("POST", "/api/move")] = "_move"  # job-board 06: updates by dragging
-    WRITES[("POST", "/api/questions/answer")] = "_answer_question"  # job-board 07: Pending questions on the card
-    WRITES.update({("POST", f"/api/cover-letter/{change}"): f"_{change}_letter"  # job-board 08: Cover letter approval
-                   for change in ("approve", "rewrite", "drop")})
+    WRITES = {  # (method, path) -> handler
+        ("POST", "/api/move"): ("_move",),  # updates by dragging (06)
+        ("POST", "/api/questions/answer"): ("_answer_question",),  # Pending questions on the card (07)
+        **{("POST", f"/api/cover-letter/{change}"): ("_letter", change)  # Cover letter approval (08)
+           for change in ("approve", "rewrite", "drop")},
+        ("POST", "/api/preferences"): ("_save_preferences",),  # the Preferences page (10)
+        ("POST", "/api/setup"): ("_check_setup",),  # "Check again" on the Finish setup checklist (12)
+    }
 
     # ------------------------------------------------------------ the guard every request passes
     def _refusal(self) -> str | None:
@@ -146,164 +156,39 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": refusal})
             return
         path = self.path.split("?", 1)[0]
-        if (self.command, path) in self.WRITES:
-            getattr(self, self.WRITES[(self.command, path)])()
-            return
-        read, args = self._read(path)
-        if read is None:
-            self._json(404, {"error": "Not found"})
-        elif self.command not in SAFE_METHODS:
-            self._json(405, {"error": "The board can't be changed this way."})
-        else:
-            getattr(self, read)(*args)
+        route = self.WRITES.get((self.command, path))
+        if route is None:
+            route = self._read(path)
+            if route is None:
+                self._json(404, {"error": "Not found"})
+                return
+            if self.command not in SAFE_METHODS:
+                self._json(405, {"error": "The board can't be changed this way."})
+                return
+        name, *args = route
+        getattr(self, name)(*args)
 
-    def _read(self, path: str) -> tuple[str | None, tuple]:
-        """The read serving this path and its arguments, or (None, ()) when there is none."""
+    def _read(self, path: str) -> tuple | None:
+        """The read serving this path, with its arguments; None when there is none."""
         if path in self.READS:
-            return self.READS[path], ()
-        for pattern, read in self.PATTERNS:
+            return self.READS[path]
+        for pattern, route in self.PATTERNS:
             match = pattern.fullmatch(path)
             if match:
-                return read, match.groups()
-        return None, ()
+                return (*route, *match.groups())
+        return None
 
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
-    # ------------------------------------------------------------ what it serves
-    def _instance(self) -> None:
-        """Which board this is, so `gmj ui` can tell this workspace's running board from anything else."""
-        self._json(200, {"app": APP, "workspace": fingerprint(self.server.settings)})
-
-    def _board(self) -> None:
-        self._json(200, self._read_board())
-
-    def _read_board(self) -> dict:
+    # ------------------------------------------------------------ what every handler shares
+    @contextmanager
+    def _tracker(self):
+        """The workspace's tracker, open for this request only."""
         tracker = Tracker(self.server.settings.data_dir / "tracker.db")
         try:
-            return model.board(tracker, self.server.settings, self.server.clock())
+            yield tracker
         finally:
-            tracker.conn.close()
-
-    # ------------------------------------------------------------ job-board 06: updates by dragging
-    def _move(self) -> None:
-        """A card dragged to another column (see `moves.request`)."""
-        from . import moves
-        body = self._body()
-        if not isinstance(body, dict):
-            self._json(400, {"error": UNREADABLE})
-            return
-        self._json(*moves.request(self.server.settings, body))
-
-    # ------------------------------------------------------------ job-board 08: Cover letter approval
-    def _approve_letter(self) -> None:
-        self._letter("approve")
-
-    def _rewrite_letter(self) -> None:
-        self._letter("rewrite")
-
-    def _drop_letter(self) -> None:
-        self._letter("drop")
-
-    def _letter(self, change: str) -> None:
-        """A change to a card's Cover letter (see `letter.change`)."""
-        from . import letter
-        self._json(*letter.change(self.server, change, self._body()))
-
-    # ------------------------------------------------------------ card detail (job-board 05)
-    def _card_detail(self, key: str) -> None:
-        """What opening a card shows."""
-        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
-        try:
-            row = detail.job(tracker, key)
-            if row is None:
-                self._json(404, {"error": GONE})
-                return
-            self._json(200, detail.detail(tracker, self.server.settings, row, self.server.clock()))
-        finally:
-            tracker.conn.close()
-
-    def _card_file(self, key: str, fkey: str) -> None:
-        """One of a card's files, opened from its detail: only a file recorded on that Job and really inside the
-        data folder (see detail.servable), and never for another site's page."""
-        if (self.headers.get("Sec-Fetch-Site") or "same-origin").lower() not in ("same-origin", "none"):
-            self._json(403, {"error": ANOTHER_SITE})
-            return
-        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
-        try:
-            found = detail.file(tracker, self.server.settings, key, fkey)
-        finally:
-            tracker.conn.close()
-        if found is None:
-            self._json(404, {"error": NO_FILE})
-            return
-        path, kind, outside = found
-        disposition = f"attachment; filename*=UTF-8''{quote(path.name)}" if outside else "inline"
-        self._send(200, path.read_bytes(), kind, FILE_POLICY, {"Content-Disposition": disposition})
-
-    # ------------------------------------------------------------ job-board 07: Pending questions on the card
-    def _answer_question(self) -> None:
-        """The Candidate's answer to one of a card's Pending questions ({card, question, answer, reuse}); the card
-        detail as it is now comes back. A refused answer is saved nowhere and says why."""
-        body = self._body()
-        if not isinstance(body, dict):
-            self._json(400, {"error": UNREADABLE})
-            return
-        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
-        try:
-            row = detail.job(tracker, str(body.get("card") or ""))
-            if row is None:
-                self._json(404, {"error": GONE})
-                return
-            try:
-                unblocked = questions.answer(tracker, self.server.settings, row, body.get("question") or "",
-                                             body.get("answer"), reuse=body.get("reuse") is True)
-            except Refused as refused:
-                self._json(400, {"error": str(refused)})
-                return
-            row = tracker.job(row["uid"])
-            self._json(200, {"unblocked": unblocked,
-                             "detail": detail.detail(tracker, self.server.settings, row, self.server.clock())})
-        finally:
-            tracker.conn.close()
-
-    # ------------------------------------------------------------ job-board 10: the Preferences page
-    def _preferences(self) -> None:
-        """The Preferences page: every field with its value as the files hold it now (the board reads them again),
-        and each secret only as set or missing."""
-        self._json(200, preferences.view(self.server.reload()))
-
-    def _save_preferences(self) -> None:
-        """A change from the Preferences page, checked, then saved to the Candidate's local Preferences only; the
-        board reads them again at once. A refused change is saved nowhere and says why."""
-        body = self._body()
-        if not isinstance(body, dict):
-            self._json(400, {"error": UNREADABLE})
-            return
-        try:
-            saved = preferences.save(self.server.reload(), body.get("changes"),
-                                     confirm_auto=body.get("confirm_auto") is True)
-        except preferences.Refused as refused:
-            self._json(400, refused.body())
-            return
-        self.server.settings = saved.settings
-        self._json(200, {"saved": True, "notes": saved.notes, "preferences": preferences.view(saved.settings)})
-
-    # ------------------------------------------------------------ job-board 12: the Finish setup checklist
-    READS["/api/setup"] = "_setup"
-    WRITES[("POST", "/api/setup")] = "_check_setup"
-
-    def _setup(self) -> None:
-        """The Finish setup checklist as opening the board shows it: the doctor's checks on the workspace (the
-        environment file and the Preferences read again), but for those that call the AI or start the browser: any
-        page may ask this, so they never run here (see `_check_setup`)."""
-        from . import checklist
-        self._json(200, checklist.view(load_settings(self.server.settings.root), self.server.checked))
-
-    def _check_setup(self) -> None:
-        """"Check again": every check of the checklist run now, as `gmj doctor` runs them; only from the board's own
-        page, as it spends a call to the AI."""
-        from . import checklist
-        self._json(200, checklist.check(load_settings(self.server.settings.root), self.server.checked))
+            tracker.close()
 
     def _read_body(self) -> bytes | None:
         """The request's body as it came (empty when there is none), or None when it is larger than the board reads
@@ -316,21 +201,142 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return self.rfile.read(size) if size else b""
 
-    def _body(self):
-        """The request's JSON body, or None when it can't be read."""
-        if not self.raw_body:
-            return None
+    def _change(self) -> dict | None:
+        """The change the request carries, a JSON object; None when there is none it can read, the board having
+        answered so."""
         try:
-            return json.loads(self.raw_body.decode("utf-8"))
+            body = json.loads(self.raw_body.decode("utf-8")) if self.raw_body else None
         except (UnicodeDecodeError, ValueError):
-            return None
+            body = None
+        if isinstance(body, dict):
+            return body
+        self._json(400, {"error": model.UNREADABLE})
+        return None
 
+    # ------------------------------------------------------------ the board (03) and live refresh (04)
     def _page(self) -> None:
         """The page, with this launch's token, and a fresh nonce its own script and style must carry to run."""
         nonce = secrets.token_urlsafe(16)
         html = _template().replace("{{nonce}}", nonce).replace("{{token}}", self.server.token)
         self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", PAGE_POLICY.format(nonce=nonce))
 
+    def _instance(self) -> None:
+        """Which board this is, so `gmj ui` can tell this workspace's running board from anything else."""
+        self._json(200, {"app": APP, "workspace": fingerprint(self.server.settings)})
+
+    def _board(self) -> None:
+        with self._tracker() as tracker:
+            self._json(200, model.board(tracker, self.server.settings, self.server.clock()))
+
+    def _version(self) -> None:
+        """The board's version: the page fetches the board again only when it differs from the last one it saw."""
+        self._json(200, {"version": self.server.changes.version(self.server.clock())})
+
+    # ------------------------------------------------------------ card detail (05)
+    def _card_detail(self, key: str) -> None:
+        """What opening a card shows."""
+        with self._tracker() as tracker:
+            row = model.card(tracker, key)
+            if row is None:
+                self._json(404, {"error": model.GONE})
+                return
+            self._json(200, detail.detail(tracker, self.server.settings, row, self.server.clock()))
+
+    def _card_file(self, key: str, fkey: str) -> None:
+        """One of a card's files, opened from its detail: only a file recorded on that Job and really inside the
+        data folder (see detail.servable), and never for another site's page."""
+        if (self.headers.get("Sec-Fetch-Site") or "same-origin").lower() not in ("same-origin", "none"):
+            self._json(403, {"error": ANOTHER_SITE})
+            return
+        with self._tracker() as tracker:
+            found = detail.file(tracker, self.server.settings, key, fkey)
+        if found is None:
+            self._json(404, {"error": NO_FILE})
+            return
+        path, kind, outside = found
+        disposition = f"attachment; filename*=UTF-8''{quote(path.name)}" if outside else "inline"
+        self._send(200, path.read_bytes(), kind, FILE_POLICY, {"Content-Disposition": disposition})
+
+    # ------------------------------------------------------------ updates by dragging (06)
+    def _move(self) -> None:
+        """A card dragged to another column (see `moves.request`)."""
+        body = self._change()
+        if body is not None:
+            self._json(*moves.request(self.server.settings, body))
+
+    # ------------------------------------------------------------ Pending questions on the card (07)
+    def _answer_question(self) -> None:
+        """The Candidate's answer to one of a card's Pending questions ({card, question, answer, reuse}); the card
+        detail as it is now comes back. A refused answer is saved nowhere and says why."""
+        body = self._change()
+        if body is None:
+            return
+        with self._tracker() as tracker:
+            row = model.card(tracker, str(body.get("card") or ""))
+            if row is None:
+                self._json(404, {"error": model.GONE})
+                return
+            try:
+                unblocked = questions.answer(tracker, self.server.settings, row, body.get("question") or "",
+                                             body.get("answer"), reuse=body.get("reuse") is True)
+            except Refused as refused:
+                self._json(400, {"error": str(refused)})
+                return
+            row = tracker.job(row["uid"])
+            self._json(200, {"unblocked": unblocked,
+                             "detail": detail.detail(tracker, self.server.settings, row, self.server.clock())})
+
+    # ------------------------------------------------------------ Cover letter approval (08)
+    def _letter(self, change: str) -> None:
+        """A change to a card's Cover letter (see `letter.change`)."""
+        body = self._change()
+        if body is not None:
+            self._json(*letter.change(self.server, change, body))
+
+    # ------------------------------------------------------------ the Latest search tab (09)
+    def _search(self, key: str | None = None) -> None:
+        """The Jobs first found in a Run (the latest, or the one picked), ranked, with every Run to pick from."""
+        with self._tracker() as tracker:
+            found = latest_search.search(tracker, self.server.settings, self.server.clock(), key)
+        if found is None:
+            self._json(404, {"error": NO_RUN})
+        else:
+            self._json(200, found)
+
+    # ------------------------------------------------------------ the Preferences page (10)
+    def _preferences(self) -> None:
+        """The Preferences page: every field with its value as the files hold it now (the board reads them again),
+        and each secret only as set or missing."""
+        self._json(200, preferences.view(self.server.reload()))
+
+    def _save_preferences(self) -> None:
+        """A change from the Preferences page, checked, then saved to the Candidate's local Preferences only; the
+        board reads them again at once. A refused change is saved nowhere and says why."""
+        body = self._change()
+        if body is None:
+            return
+        try:
+            saved = preferences.save(self.server.reload(), body.get("changes"),
+                                     confirm_auto=body.get("confirm_auto") is True)
+        except preferences.Refused as refused:
+            self._json(400, refused.body())
+            return
+        self.server.settings = saved.settings
+        self._json(200, {"saved": True, "notes": saved.notes, "preferences": preferences.view(saved.settings)})
+
+    # ------------------------------------------------------------ the Finish setup checklist (12)
+    def _setup(self) -> None:
+        """The Finish setup checklist as opening the board shows it: the doctor's checks on the workspace (the
+        environment file and the Preferences read again), but for those that call the AI or start the browser: any
+        page may ask this, so they never run here (see `_check_setup`)."""
+        self._json(200, checklist.view(load_settings(self.server.settings.root), self.server.checked))
+
+    def _check_setup(self) -> None:
+        """"Check again": every check of the checklist run now, as `gmj doctor` runs them; only from the board's own
+        page, as it spends a call to the AI."""
+        self._json(200, checklist.check(load_settings(self.server.settings.root), self.server.checked))
+
+    # ------------------------------------------------------------ answering
     def _json(self, status: int, body: dict) -> None:
         self._send(status, json.dumps(body, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8",
                    DATA_POLICY)
@@ -353,29 +359,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):  # the terminal stays quiet while the board runs
         pass
-
-    # ------------------------------------------------------------ live refresh: what the open page polls
-    READS["/api/board/version"] = "_version"
-
-    def _version(self) -> None:
-        """The board's version: the page fetches the board again only when it differs from the last one it saw."""
-        self._json(200, {"version": self.server.changes.version(self.server.clock())})
-
-    # ------------------------------------------------------------ job-board 09: the Latest search tab
-    READS["/api/search"] = "_search"
-    PATTERNS.append((re.compile(r"/api/search/([0-9a-f]{16})"), "_search"))  # an earlier Run, by its opaque key
-
-    def _search(self, key: str | None = None) -> None:
-        """The Jobs first found in a Run (the latest, or the one picked), ranked, with every Run to pick from."""
-        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
-        try:
-            found = latest_search.search(tracker, self.server.settings, self.server.clock(), key)
-        finally:
-            tracker.conn.close()
-        if found is None:
-            self._json(404, {"error": NO_RUN})
-        else:
-            self._json(200, found)
 
 
 def start(settings, ports: list[int]) -> BoardServer:

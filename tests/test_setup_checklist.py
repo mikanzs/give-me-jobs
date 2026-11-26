@@ -8,21 +8,10 @@ import platform
 import pytest
 import yaml
 
-from helpers import answering, gmj_in_process
-from test_claude_code import NOT_SIGNED_IN, FakeClaude
+from helpers import NOT_SIGNED_IN, FakeClaude, answering, chromium_ok, gmj_in_process
 
 
-def _chromium_ok() -> bool:
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            pw.chromium.launch().close()
-        return True
-    except Exception:
-        return False
-
-
-needs_chromium = pytest.mark.skipif(not _chromium_ok(), reason="playwright chromium not installed")
+needs_chromium = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
 
 REQUIRED = ["Fact bank", "Application answers", "AI option", "Browser automation", "Schedule"]
 
@@ -63,8 +52,7 @@ def preferences(workspace, **values) -> None:
 
 def checklist(board) -> dict:
     """The checklist with every check run now, as "Check again" asks for it: from the page, with its token."""
-    response = board.http.post("/api/setup", json={}, headers={"Origin": board.server.url.rstrip("/"),
-                                                                "X-Board-Token": board.server.token})
+    response = board.change("/api/setup", {})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -295,8 +283,7 @@ def test_the_email_monitor_is_turned_on_in_the_preferences_its_item_links_to(boa
     off = item(shown(board), "Email monitor")
     [section] = [s for s in board.get("/api/preferences").json()["sections"] if s["key"] == off["fix"]["section"]]
 
-    saved = board.http.post("/api/preferences", json={"changes": {section["key"]: {"enabled": True}}},
-                            headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.server.token})
+    saved = board.change("/api/preferences", {"changes": {section["key"]: {"enabled": True}}})
 
     assert saved.status_code == 200, saved.text
     assert section["name"] == "Email monitor" and [f["key"] for f in section["fields"]] == ["enabled"]

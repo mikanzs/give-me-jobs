@@ -56,18 +56,13 @@ def test_a_blocked_jobs_detail_lists_its_pending_questions(app, sample_jobs, boa
     assert len({q["key"] for q in questions}) == 3
 
 
-def _token(board) -> str:
-    """The per-launch token embedded in the served page."""
-    return re.search(r'<meta name="board-token" content="([^"]+)">', board.get("/").text).group(1)
-
-
 def _answer(board, question: str, answer, reuse: bool = False, company: str = "Acme AI"):
     """The Candidate's answer to one of this company's Pending questions, sent from its card as the page sends it."""
     card = board.card(company)[1]["key"]
     key = next(q["key"] for q in _questions(board, company) if q["question"] == question)
     return board.http.post("/api/questions/answer", json={"card": card, "question": key, "answer": answer,
                                                           "reuse": reuse},
-                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                           headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
 
 
 def _cli_answer(company: str, question: str, answer: str, *options: str) -> None:
@@ -152,7 +147,7 @@ def _save_answers(board, approved: dict) -> None:
     """Answers to specific questions saved on the Preferences page, as the page sends them."""
     rows = [{"question": q, "answer": a} for q, a in approved.items()]
     saved = board.http.post("/api/preferences", json={"changes": {"answers": {"approved_answers": rows}}},
-                            headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                            headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
     assert saved.status_code == 200, saved.text
 
 
@@ -243,7 +238,7 @@ def test_an_answer_the_board_cant_take_is_refused_in_plain_words_and_saved_nowhe
 
     blank = _answer(board, WHY_US[0], "   ", reuse=True)
     again = board.http.post("/api/questions/answer", json={"card": card, "question": stale, "answer": "60 days"},
-                            headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": _token(board)})
+                            headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
     no_token = board.http.post("/api/questions/answer", json={"card": card, "question": stale, "answer": "60 days"},
                                headers={"Origin": board.server.url.rstrip("/")})
 

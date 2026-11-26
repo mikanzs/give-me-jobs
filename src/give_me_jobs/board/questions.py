@@ -7,7 +7,7 @@ import hmac
 import json
 import re
 
-from .. import answers
+from .. import answers, records
 from ..actions import Actions, Refused
 from ..apply import fields
 from ..textutil import fold
@@ -16,25 +16,20 @@ NOT_OPEN = "This question is already answered, or no longer open. Reload the boa
 
 PLACEHOLDER = re.compile(r"\s*(select|choose|--).*", re.IGNORECASE)  # a form's "Select...": no answer
 
-WHY = [  # why the apply step didn't answer a question (its stored reason), in plain words; the first match wins
-    (r"(.+) — not answered in application_answers\.yaml",
-     lambda m: f"{m[1][:1].upper()}{m[1][1:]}: not in your Application answers yet"),
-    (r"open question needs your answer", "An open question only you can answer"),
-    (r"mandatory privacy consent\b.*",
-     "A required privacy consent: your Application answers don't say whether you accept it"),
-    (r"legal attestation", "A legal attestation: only you can make it"),
-    (r"mandatory demographic question",
-     "A required personal question (such as gender or ethnicity) with no way to decline"),
-    (r"background/criminal declaration", "A background or criminal-history declaration: only you can make it"),
-    (r"work authorization for a country other than (.+)", lambda m: f"Work authorization for a country other than "
-                                                                    f"{m[1]}"),
-    (r"no option matches '(.*)'", lambda m: f"None of the form's choices matches your answer ({m[1]})"),
-    (r"unrecogni[sz]ed required question", "A required question the agent doesn't recognise"),
-    (r"cover letter required.*", "The form requires a Cover letter, and none was written"),
-    (r"unknown file upload '(.*)'", lambda m: f"The form asks for a file the agent doesn't know ({m[1]})"),
-    (r"role/company not confirmed on page",
-     "The application page didn't show this Job's title: check it's the right page"),
-    (r"no fields found", "The application page showed no form the agent could fill"),
+WHY = [  # why the apply step didn't answer a question (its stored reason, see records), in plain words; the first wins
+    (records.NOT_ANSWERED, lambda v: f"{v['what'][:1].upper()}{v['what'][1:]}: not in your Application answers yet"),
+    (records.OPEN_QUESTION, "An open question only you can answer"),
+    (records.PRIVACY_CONSENT, "A required privacy consent: your Application answers don't say whether you accept it"),
+    (records.LEGAL_ATTESTATION, "A legal attestation: only you can make it"),
+    (records.DEMOGRAPHIC, "A required personal question (such as gender or ethnicity) with no way to decline"),
+    (records.CRIMINAL, "A background or criminal-history declaration: only you can make it"),
+    (records.OTHER_COUNTRY, lambda v: f"Work authorization for a country other than {v['country']}"),
+    (records.NO_OPTION, lambda v: f"None of the form's choices matches your answer ({v['value']})"),
+    (records.UNRECOGNISED, "A required question the agent doesn't recognise"),
+    (records.COVER_LETTER_REQUIRED, "The form requires a Cover letter, and none was written"),
+    (records.UNKNOWN_UPLOAD, lambda v: f"The form asks for a file the agent doesn't know ({v['label']})"),
+    (records.PAGE_NOT_CONFIRMED, "The application page didn't show this Job's title: check it's the right page"),
+    (records.NO_FIELDS, "The application page showed no form the agent could fill"),
 ]
 
 
@@ -44,11 +39,16 @@ def question_key(q) -> str:
 
 
 def why(reason: str | None) -> str:
-    """Why the agent left a question to the Candidate, in plain words."""
-    for pattern, words in WHY:
-        match = re.fullmatch(pattern, (reason or "").strip())
-        if match:
-            return words(match) if callable(words) else words
+    """Why the agent left a question to the Candidate, in plain words. A reason that is plain text matches as itself
+    or followed by more ("mandatory privacy consent (enable ...)")."""
+    reason = (reason or "").strip()
+    for written, words in WHY:
+        if isinstance(written, records.Format):
+            values = written.read(reason)
+            if values is not None:
+                return words(values)
+        elif reason == written or reason.startswith(written + " "):
+            return words
     return "Needs your answer"  # never the stored words themselves: they may name files and codes
 
 

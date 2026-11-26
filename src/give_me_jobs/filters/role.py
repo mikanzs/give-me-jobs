@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from .. import records
 from ..textutil import fold
 
 HARD_EXCLUDE = [  # excluded even if "product manager" also appears
@@ -35,7 +36,7 @@ def classify_title(title: str) -> tuple[str, str]:
     for p in HARD_EXCLUDE + ([] if is_pm else SOFT_EXCLUDE):
         m = re.search(p, t)
         if m:
-            return "excluded", f"title contains '{m.group(0)}'"
+            return "excluded", records.TITLE_EXCLUDED.write(words=m.group(0))
     for p in SECONDARY:  # check first: 'staff product manager' also matches the primary regex
         if re.search(p, t):
             return "secondary", "secondary/adjacent title"

@@ -279,3 +279,25 @@ def test_answers_are_never_saved_into_the_fictional_example_candidates_folder(wo
     assert "fictional example candidate" in response.json()["error"]
     assert _files(workspace) == before
     assert (workspace / "profile.example" / "application_answers.yaml").read_bytes() == example
+
+
+def test_an_answer_to_a_specific_question_saved_here_is_offered_on_a_blocked_card_unless_it_is_sensitive(
+        app, sample_jobs, board):
+    from helpers import job_of
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    for question in ("What is your notice period?", "What are your salary expectations?"):
+        app.tracker.add_question(uid, question, "text", [], "not answered in application_answers.yaml")
+    app.tracker.update_job(uid, stage="blocked", notes="2 question(s) need your answer")
+
+    assert _save(board, {"approved_answers": [
+        {"question": "What is your notice period?", "answer": "30 days"},
+        {"question": "What are your salary expectations?", "answer": "USD 6,000 a month"}]}).status_code == 200
+
+    response = board.get(f"/api/cards/{board.card('Acme AI')[1]['key']}")
+    shown = {q["question"]: q for q in response.json()["questions"]}
+    assert (shown["What is your notice period?"]["sensitive"], shown["What is your notice period?"]["suggested"]) == (
+        False, "30 days")
+    assert shown["What are your salary expectations?"]["sensitive"] is True
+    assert "suggested" not in shown["What are your salary expectations?"]  # sensitive: decided again, deliberately

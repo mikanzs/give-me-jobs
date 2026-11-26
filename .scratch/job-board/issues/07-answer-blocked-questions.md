@@ -10,8 +10,12 @@ Once the last question is answered, the Job leaves Blocked. See spec: Job board 
 
 **Blocked by:** 01 (Shared actions), 05 (Card detail)
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Answering through the board equals answering through `gmj answer`, including the reuse option
 - [x] Sensitive questions are flagged and have no suggested value
 - [x] Answering the last open question returns the Job to Qualified
+
+## Comments
+
+- Implemented in ticket commit 7aa32df; merged into `spec/job-board` in merge commit d67c6a2.

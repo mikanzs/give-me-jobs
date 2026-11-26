@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from . import ats_match, freshness, wording
-from .actions import Actions
+from .actions import Actions, reuse_file
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -40,7 +40,7 @@ class App:
         self.fit_prefs = fit_preferences(settings)
         self.inputs = freshness.current(settings, self.fit_prefs)  # what scores worked out now are worked out from
         self.assessment = Assessment(settings, self.tracker, self.profile, self.tax, self.inputs)
-        self.approved_path = settings.data_dir / "approved_answers.json"
+        self.approved_path = reuse_file(settings)
         self.actions = Actions(settings, self.tracker, self.approved_path)  # the Candidate's own updates
 
     # ------------------------------------------------------------------ ingest

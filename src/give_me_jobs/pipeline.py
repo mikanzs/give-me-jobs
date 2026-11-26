@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from . import ats_match, freshness, wording
+from . import ats_match, cover_letter, freshness, wording
 from .actions import Actions, reuse_file
 from .apply import engine
 from .apply.fields import Context
@@ -27,6 +27,8 @@ from .textutil import add_business_days, days_old, fold, today
 
 log = logging.getLogger("gmj")
 
+LETTER_WAITS = "materials ready, not sent: the Cover letter is a draft waiting for your approval"
+
 
 class App:
     """Holds the loaded settings, tracker, LLM and profile for one run."""
@@ -42,6 +44,7 @@ class App:
         self.assessment = Assessment(settings, self.tracker, self.profile, self.tax, self.inputs)
         self.approved_path = reuse_file(settings)
         self.actions = Actions(settings, self.tracker, self.approved_path)  # the Candidate's own updates
+        self.letters = cover_letter.Letters(self.tracker, self._write_letter)  # Cover letter approval
 
     # ------------------------------------------------------------------ ingest
     def ingest(self, jobs: list[Job], run: int | None = None) -> dict:
@@ -186,6 +189,13 @@ class App:
         """The tailoring decision for the master CV (or another CV file, then not stored): see Assessment.assess_cv."""
         return self.assessment.assess_cv(self.llm, uid, cv_path)[0]
 
+    def _write_letter(self, job, guidance: str = "") -> Path:
+        """The Job's Cover letter written by the AI (the current one) through the fabrication guard; never before the
+        Candidate's own Fact bank is there to write it from."""
+        if self.s.onboarding_needed:
+            raise RuntimeError(self.s.onboarding_needed)
+        return gen_cover(self.s, self.llm, self.profile, self.tax, job, guidance)[0]
+
     def _onboarding_refusal(self) -> dict | None:
         """Scores, materials and applications need the Candidate's own Fact bank; jobs are left untouched until then."""
         why = self.s.onboarding_needed
@@ -210,18 +220,27 @@ class App:
         if tailored is not None:
             self.assessment.match_tailored(self.llm, j["uid"], tailored, Path(cv_path).name)
         fr = json.loads(j["fit_reasons"] or "{}") if j["fit_reasons"] else {}
-        need, why = cover_needed(j["fit_score"], form_requires_cover, fr.get("cover_letter_recommended", False),
+        required = form_requires_cover or bool(j["cover_letter_required"])  # once known, the form keeps requiring one
+        need, why = cover_needed(j["fit_score"], required, fr.get("cover_letter_recommended", False),
                                  int(self.s.get("cover_letter.auto_when_fit_at_least", 85)))
-        cover = None
-        if need:
-            try:
-                cover, _ = gen_cover(self.s, self.llm, self.profile, self.tax, self.tracker.job(j["uid"]))
-            except Exception as e:
-                if form_requires_cover:
-                    self.tracker.update_job(j["uid"], stage="blocked", notes=f"cover letter required: {e}")
-                    return {"status": "blocked", "detail": str(e)}
-                why += f" — skipped: {e}"
-        self.tracker.update_job(j["uid"], cv_version=str(cv_path), cover_letter=str(cover) if cover else "")
+        letter, cover = cover_letter.state(j), None
+        if letter in (cover_letter.DRAFT, cover_letter.APPROVED) and Path(j["cover_letter"]).is_file():
+            cover, why = j["cover_letter"], "the letter already written is kept"  # and the Candidate's say over it
+        elif letter == cover_letter.DROPPED and not required:
+            why = "you dropped the Cover letter"
+        else:
+            letter = cover_letter.NOT_NEEDED
+            if need:
+                try:
+                    cover, letter = self._write_letter(self.tracker.job(j["uid"])), cover_letter.DRAFT
+                except Exception as e:
+                    if required:
+                        self.tracker.update_job(j["uid"], stage="blocked", notes=f"cover letter required: {e}",
+                                                cover_letter_state=cover_letter.MISSING, cover_letter_required=1)
+                        return {"status": "blocked", "detail": str(e)}
+                    why += f" — skipped: {e}"
+        self.tracker.update_job(j["uid"], cv_version=str(cv_path), cover_letter=str(cover) if cover else "",
+                                cover_letter_state=letter, cover_letter_required=int(required))
         self.tracker.event(j["uid"], "prepared", f"cv={Path(cv_path).name} ({a.decision}); cover={'yes' if cover else 'no'} ({why})")
         self.tracker.commit()
         return {"status": "prepared", "cv": str(cv_path), "cover": str(cover) if cover else None,
@@ -256,11 +275,13 @@ class App:
         return draft
 
     def apply_queue(self, mode: str) -> list:
-        """Qualified jobs, plus jobs a previous dry run prepared once you switch to assisted/auto."""
+        """Qualified jobs, plus jobs a previous dry run prepared once you switch to assisted/auto, but for those whose
+        Cover letter is a draft: they wait for the Candidate's approval."""
         rows = list(self.tracker.jobs(stage="qualified"))
         if mode != "dry_run":
             rows += [r for r in self.tracker.jobs(stage="prepared")
-                     if (r["notes"] or "").startswith(("form filled, not submitted (dry run)", "materials ready"))]
+                     if (r["notes"] or "").startswith(("form filled, not submitted (dry run)", "materials ready"))
+                     and cover_letter.state(r) != cover_letter.DRAFT]
         return rows
 
     def can_apply(self, j, mode: str) -> str | None:
@@ -295,6 +316,8 @@ class App:
             if prep["status"] != "prepared":
                 return prep
             j = self.tracker.job(j["uid"])
+        if mode != "dry_run" and cover_letter.state(j) == cover_letter.DRAFT:  # a preview may use it; nothing else
+            return self._hold_for_letter(j)
         ctx = Context(answers=self.s.answers, contact=self.profile.data["contact"], years_pm=self.profile.years_pm,
                       cv_path=j["cv_version"], cover_path=j["cover_letter"] or None, source=j["source"],
                       approved=self._approved(j["uid"]), free_text=self._drafter(j))
@@ -306,6 +329,15 @@ class App:
         engine.log_result(self.tracker, j, res)
         self._record(j, res, mode)
         return {"status": res.status, "detail": res.detail, "blocks": res.blocks, "screenshots": res.screenshots}
+
+    def _hold_for_letter(self, j) -> dict:
+        """A Job whose Cover letter is a draft isn't sent: its materials wait, Ready once the Candidate approves the
+        letter, drops it or has it rewritten and approved."""
+        if j["stage"] not in ("blocked", "manual"):  # what else it waits on stays as it is
+            self.tracker.update_job(j["uid"], stage="prepared", notes=LETTER_WAITS)
+        self.tracker.event(j["uid"], "letter_held", Path(j["cover_letter"]).name)
+        self.tracker.commit()
+        return {"status": "prepared", "detail": LETTER_WAITS}
 
     def _record(self, j, res, mode: str) -> None:
         uid = j["uid"]

@@ -13,7 +13,7 @@ setup checklist).
 
 **Blocked by:** 10 (Preferences page), 11 (Edit application answers)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Checklist states match `gmj doctor` for the same workspace
 - [ ] Each failing item links to where it can be fixed

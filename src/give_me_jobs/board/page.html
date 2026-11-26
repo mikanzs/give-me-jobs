@@ -153,6 +153,17 @@
     display: inline-block; background: var(--warn-bg); color: var(--warn); border-radius: 4px; padding: 2px 6px;
     margin: 4px 0; font-size: 13px; font-weight: 600;
   }
+  /* job-board 11: the Application answers on the Preferences page */
+  .answer-group { margin: 16px 0 4px; font-size: 14px; color: var(--muted); }
+  .pref-item.sensitive-answer { border-left: 3px solid var(--warn); padding-left: 8px; }
+  .answer-row .sensitive { align-self: center; margin: 0; }  /* the Sensitive badge of job-board 07 */
+  .answer-rows { display: grid; gap: 6px; margin: 4px 0 8px; }
+  .answer-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+  .answer-row input, .answer-row select, .answer-row textarea {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 4px 6px; flex: 1 1 200px; min-width: 0;
+  }
+  .answer-row textarea { flex-basis: 280px; }
 </style>
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
@@ -927,6 +938,80 @@ window.boardView = (() => {
   };
   EDITORS.time = EDITORS.zone = EDITORS.address = EDITORS.text;
 
+  /* job-board 11: the Application answers. An empty answer is unknown (null). Nothing is ever filled in or
+     suggested for the Candidate: no placeholders, no defaults, and a sensitive answer is marked. */
+  const typed = node => node.value.trim() === "" ? null : node.value.trim();
+
+  function yesNo(value, name, words) {
+    const options = [{key: "", label: "Not answered yet"}, {key: "yes", label: words[0]}, {key: "no", label: words[1]}];
+    const written = typeof value === "string";  // written by hand in other words: kept as it is unless changed
+    if (written) options.push({key: "written", label: `As you wrote it: ${value}`});
+    const select = chooser(options, value === true ? "yes" : value === false ? "no" : written ? "written" : "", name);
+    return {select, read: () => ({"": null, yes: true, no: false, written: value})[select.value]};
+  }
+
+  function rows(field, columns, blank, more) {
+    const set = grouped(field);
+    const body = el("div", "answer-rows");
+    const add = item => {
+      const row = el("div", "answer-row");
+      const parts = columns(item, row);
+      const remove = el("button", null, "Remove");
+      remove.type = "button";
+      remove.addEventListener("click", () => row.remove());
+      row.append(...parts.nodes, remove);
+      row.readItem = parts.read;
+      body.append(row);
+    };
+    field.value.forEach(add);
+    const button = el("button", null, more);
+    button.type = "button";
+    button.addEventListener("click", () => add(blank()));
+    set.append(body, button);
+    return {node: set, read: () => [...body.children].map(row => row.readItem())};
+  }
+
+  Object.assign(EDITORS, {
+    answer(field) {
+      const node = input("text", field.value);
+      return {node: labelled(field, node), read: () => typed(node)};
+    },
+    yes_no(field) {
+      const {select, read} = yesNo(field.value, null, ["Yes", "No"]);
+      return {node: labelled(field, select), read};
+    },
+    years(field) {
+      const node = input("text", field.value);
+      node.inputMode = "numeric";
+      return {node: labelled(field, node), read: () => {
+        const value = typed(node);
+        return value !== null && /^\d+$/.test(value) ? Number(value) : value;
+      }};
+    },
+    licences(field) {
+      return rows(field, licence => {
+        const name = input("text", licence.name, "Licence or certification");
+        const holds = yesNo(licence.holds, "Do you hold it?", ["I hold it", "I don't hold it"]);
+        return {nodes: [name, holds.select], read: () => ({name: name.value, holds: holds.read()})};
+      }, () => ({name: "", holds: null}), "Add a licence or certification");
+    },
+    approved(field) {
+      const marked = field.sensitive_questions || [];
+      return rows(field, item => {
+        const question = input("text", item.question, "Question");
+        const answer = el("textarea");
+        answer.rows = 2;
+        answer.value = item.answer === null || item.answer === undefined ? "" : item.answer;
+        answer.setAttribute("aria-label", "Answer");
+        const nodes = [question, answer];
+        if (marked.includes(item.question)) nodes.push(el("span", "sensitive", "Sensitive"));
+        return {nodes, read: () => ({question: question.value, answer: answer.value})};
+      }, () => ({question: "", answer: ""}), "Add an answer to a question");
+    },
+  });
+  const SENSITIVE_NOTE = "Sensitive: only you decide this. The agent never answers it for you; left empty, a form " +
+    "that asks it waits for you.";
+
   /* What changed in a field since it was shown: groups send only the members that changed. */
   function changeOf(field, editor) {
     const now = editor.read();
@@ -997,12 +1082,16 @@ window.boardView = (() => {
     const box = el("section", "pref-section");
     box.id = `preferences-${section.key}`;
     box.append(el("h3", null, section.name));
+    if (section.note) box.append(el("p", "line", section.note));
     const editors = [];
+    let group = null;
     for (const field of section.fields) {
       if (!EDITORS[field.kind]) continue;
+      if (field.group && field.group !== group) box.append(el("h4", "answer-group", group = field.group));
       const editor = EDITORS[field.kind](field);
-      const item = el("div", "pref-item");
+      const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
       item.append(editor.node);
+      if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
       if (field.help) item.append(el("p", "help", field.help));
       const problem = el("p", "field-problem");
       problem.hidden = true;

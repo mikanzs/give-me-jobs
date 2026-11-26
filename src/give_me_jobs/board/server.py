@@ -30,6 +30,7 @@ from ..actions import Refused
 from ..config import read_settings
 from ..db import Tracker
 from . import detail, live, model, questions
+from . import search as latest_search  # job-board 09
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
 PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
@@ -43,6 +44,7 @@ ANOTHER_SITE = "Refused: this request came from another site."
 NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload the board and try again."
 GONE = "This Job isn't on the board any more. Reload the board."
 NO_FILE = "That file can't be opened from the board."
+NO_RUN = "That Run isn't on the board any more. Reload the board."  # job-board 09
 UNREADABLE = "The board couldn't read this change. Reload the board and try again."
 MAX_BODY = 256 * 1024  # the largest change the board reads, in bytes
 
@@ -310,6 +312,22 @@ class Handler(BaseHTTPRequestHandler):
     def _version(self) -> None:
         """The board's version: the page fetches the board again only when it differs from the last one it saw."""
         self._json(200, {"version": self.server.changes.version(self.server.clock())})
+
+    # ------------------------------------------------------------ job-board 09: the Latest search tab
+    READS["/api/search"] = "_search"
+    PATTERNS.append((re.compile(r"/api/search/([0-9a-f]{16})"), "_search"))  # an earlier Run, by its opaque key
+
+    def _search(self, key: str | None = None) -> None:
+        """The Jobs first found in a Run (the latest, or the one picked), ranked, with every Run to pick from."""
+        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
+        try:
+            found = latest_search.search(tracker, self.server.settings, self.server.clock(), key)
+        finally:
+            tracker.conn.close()
+        if found is None:
+            self._json(404, {"error": NO_RUN})
+        else:
+            self._json(200, found)
 
 
 def start(settings, ports: list[int]) -> BoardServer:

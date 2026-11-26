@@ -20,7 +20,10 @@ Its Latest search tab ranks the Jobs the most recent Run found first by Fit scor
 at the bottom; pick an earlier Run to compare, and open any row to see its card.
 Its Preferences page edits how the agent searches, applies and schedules, the AI option and the Fit weights, saving
 only to `config/settings.local.yaml` (a schedule change re-installs the scheduled tasks); secrets show only as set or
-missing. Hidden columns and the sort order are remembered in your browser.
+missing. Hidden columns and the sort order are remembered in your browser. Your Application answers are edited there
+too and saved only to your own `profile/application_answers.yaml`: an empty one stays unknown, and sensitive ones (work
+authorization, sponsorship, nationality, relocation, contract type, compensation, consents) are marked and never
+suggested.
 On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).

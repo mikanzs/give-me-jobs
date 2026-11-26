@@ -26,9 +26,10 @@ from importlib import resources
 from urllib.parse import quote
 
 from .. import preferences
+from ..actions import Refused
 from ..config import read_settings
 from ..db import Tracker
-from . import detail, live, model
+from . import detail, live, model, questions
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
 PORTS = [DEFAULT_PORT + i for i in range(10)] + [0]  # the fixed default port, then fallbacks, then any free port
@@ -111,6 +112,7 @@ class Handler(BaseHTTPRequestHandler):
     READS["/api/preferences"] = "_preferences"  # job-board 10: the Preferences page
     WRITES = {("POST", "/api/preferences"): "_save_preferences"}  # (method, path) -> handler; past the guard only
     WRITES[("POST", "/api/move")] = "_move"  # job-board 06: updates by dragging
+    WRITES[("POST", "/api/questions/answer")] = "_answer_question"  # job-board 07: Pending questions on the card
     WRITES.update({("POST", f"/api/cover-letter/{change}"): f"_{change}_letter"  # job-board 08: Cover letter approval
                    for change in ("approve", "rewrite", "drop")})
 
@@ -229,6 +231,32 @@ class Handler(BaseHTTPRequestHandler):
         path, kind, outside = found
         disposition = f"attachment; filename*=UTF-8''{quote(path.name)}" if outside else "inline"
         self._send(200, path.read_bytes(), kind, FILE_POLICY, {"Content-Disposition": disposition})
+
+    # ------------------------------------------------------------ job-board 07: Pending questions on the card
+    def _answer_question(self) -> None:
+        """The Candidate's answer to one of a card's Pending questions ({card, question, answer, reuse}); the card
+        detail as it is now comes back. A refused answer is saved nowhere and says why."""
+        body = self._body()
+        if not isinstance(body, dict):
+            self._json(400, {"error": UNREADABLE})
+            return
+        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
+        try:
+            row = detail.job(tracker, str(body.get("card") or ""))
+            if row is None:
+                self._json(404, {"error": GONE})
+                return
+            try:
+                unblocked = questions.answer(tracker, self.server.settings, row, body.get("question") or "",
+                                             body.get("answer"), reuse=body.get("reuse") is True)
+            except Refused as refused:
+                self._json(400, {"error": str(refused)})
+                return
+            row = tracker.job(row["uid"])
+            self._json(200, {"unblocked": unblocked,
+                             "detail": detail.detail(tracker, self.server.settings, row, self.server.clock())})
+        finally:
+            tracker.conn.close()
 
     # ------------------------------------------------------------ job-board 10: the Preferences page
     def _preferences(self) -> None:

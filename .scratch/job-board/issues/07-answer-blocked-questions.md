@@ -12,6 +12,6 @@ Once the last question is answered, the Job leaves Blocked. See spec: Job board 
 
 **Status:** claimed
 
-- [ ] Answering through the board equals answering through `gmj answer`, including the reuse option
-- [ ] Sensitive questions are flagged and have no suggested value
-- [ ] Answering the last open question returns the Job to Qualified
+- [x] Answering through the board equals answering through `gmj answer`, including the reuse option
+- [x] Sensitive questions are flagged and have no suggested value
+- [x] Answering the last open question returns the Job to Qualified

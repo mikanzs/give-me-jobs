@@ -10,8 +10,12 @@
 
 **Blocked by:** 01
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Parsed from a recorded HTML fixture; titles, companies, locations and ATS links come through
-- [ ] The full description comes from the ATS when the link is a supported board
-- [ ] Duplicates with company boards are merged by the existing dedupe
+- [x] Parsed from a recorded HTML fixture; titles, companies, locations and ATS links come through
+- [x] The full description comes from the ATS when the link is a supported board
+- [x] Duplicates with company boards are merged by the existing dedupe
+
+## Comments
+
+- 2026-12-03: done in e778f47 (merged 9aad558); suite 805 passed. Posting date is estimated from the age in words ("2 weeks ago") unless the ATS gives one; non-PM roles on the PM pages are left to the existing title filter.

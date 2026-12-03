@@ -12,7 +12,7 @@ Both go in Preferences, off by default, because they yield few Jobs for LATAM.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Both parse from recorded fixtures and respect their limits
 - [ ] Both can be switched on in Preferences

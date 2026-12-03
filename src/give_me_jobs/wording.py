@@ -22,11 +22,12 @@ COVER_LETTERS = {"not_needed": "No Cover letter: this Job doesn't need one",
                  "sent": "Sent with the application"}
 APPLY_MODES = {"dry_run": "Dry run", "assisted": "Assisted", "auto": "Auto"}
 HIRING_SYSTEMS = ("greenhouse", "lever", "ashby", "workable", "smartrecruiters")  # whose public job boards Runs read
-JOB_SITES = ("remotive", "remoteok", "himalayas", "jobicy", "getonbrd", "weworkremotely")
+JOB_SITES = ("remotive", "remoteok", "himalayas", "jobicy", "getonbrd", "jobspresso")
 SOURCES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workable": "Workable",
            "smartrecruiters": "SmartRecruiters", "remotive": "Remotive", "remoteok": "Remote OK",
-           "himalayas": "Himalayas", "jobicy": "Jobicy", "getonbrd": "Get on Board",
+           "himalayas": "Himalayas", "jobicy": "Jobicy", "getonbrd": "Get on Board", "jobspresso": "Jobspresso",
            "weworkremotely": "We Work Remotely"}  # where a Job was found, by the name the Candidate knows it by
+# We Work Remotely is no longer searched (applying through it needs a paid plan); Jobs it found keep its name.
 RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
 
 

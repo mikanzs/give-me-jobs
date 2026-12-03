@@ -141,7 +141,7 @@ def test_thresholds_that_contradict_each_other_are_refused(workspace, board):
 
 
 ALL_SOURCES = {"company_boards": True, "remotive": True, "remoteok": True, "himalayas": True, "jobicy": True,
-               "getonbrd": True, "weworkremotely": True, "linkedin_alert_emails": True}
+               "getonbrd": True, "jobspresso": True, "linkedin_alert_emails": True}
 
 
 def test_the_candidate_turns_sources_on_and_off_and_the_next_run_searches_only_those(workspace, board, monkeypatch):
@@ -161,7 +161,7 @@ def test_the_candidate_turns_sources_on_and_off_and_the_next_run_searches_only_t
     from give_me_jobs import sources
     from give_me_jobs.config import read_settings
     sources.discover(read_settings(workspace), http=object())
-    assert asked == ["remotive", "himalayas", "getonbrd", "weworkremotely"]
+    assert asked == ["remotive", "himalayas", "getonbrd", "jobspresso"]
 
 
 @pytest.mark.parametrize("change, reason", [

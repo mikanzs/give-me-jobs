@@ -1,8 +1,10 @@
 """Remote-job boards with public APIs/feeds. Each maps its 'who can apply' field into Job.location."""
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 
+from ..filters import role
 from ..models import Job, detect_ats
 from ..textutil import html_to_text, parse_date
 from .base import HTTP
@@ -98,20 +100,35 @@ def getonbrd(http: HTTP, queries: list[str]) -> list[Job]:
     return out
 
 
-def weworkremotely(http: HTTP, queries: list[str]) -> list[Job]:
-    xml = http.get_text("https://weworkremotely.com/categories/remote-product-jobs.rss")
+JOBSPRESSO_FEED = "https://jobspresso.co/jobs/feed/"  # robots.txt disallows every URL with a query string
+DC, CONTENT, WP = ("{http://purl.org/dc/elements/1.1/}", "{http://purl.org/rss/1.0/modules/content/}",
+                   "{com-wordpress:feed-additions:1}")
+
+
+def jobspresso(http: HTTP, queries: list[str]) -> list[Job]:
+    """Jobspresso's latest postings (all kinds, WP Job Manager RSS), of which only Product roles are kept: by the
+    item's job category when it has one, otherwise by its title. Company and location come from the feed's byline."""
+    xml = http.get_text(JOBSPRESSO_FEED)
     out = []
     for it in ET.fromstring(xml).iter("item"):
-        title = it.findtext("title") or ""
-        company, _, role = title.partition(":")
-        link = it.findtext("link") or ""
+        title = (it.findtext("title") or "").strip()
+        categories = [c.text or "" for c in it.findall("category")]
+        is_product = any("product" in c.lower() for c in categories) or role.classify_title(title)[0] in (
+            "primary", "secondary")
+        if not is_product:
+            continue
+        byline = it.findtext(f"{DC}creator") or ""  # "Company<br>⚲&nbsp;Location"
+        company, _, location = re.sub(r"<br\s*/?>", "\n", byline).partition("\n")
+        link = (it.findtext("link") or "").strip()
+        body = it.findtext(f"{CONTENT}encoded") or it.findtext("description") or ""
+        body = re.sub(r"<p>The post .*?appeared first on .*?</p>", "", body, flags=re.S)
         out.append(Job(
-            source="weworkremotely", external_id=link.rsplit("/", 1)[-1], company=company.strip(),
-            title=(role or title).strip(), url=link, apply_url=link, location=it.findtext("region") or "",
-            workplace="remote", description=html_to_text(it.findtext("description")),
-            published_at=parse_date(it.findtext("pubDate"))))
+            source="jobspresso", external_id=(it.findtext(f"{WP}post-id") or link.rstrip("/").rsplit("/", 1)[-1]),
+            company=html_to_text(company).strip(), title=title, url=link, apply_url=link,
+            location=html_to_text(location).replace("⚲", "").strip(), workplace="remote",
+            description=html_to_text(body), published_at=parse_date(it.findtext("pubDate")), tags=categories))
     return out
 
 
 BOARDS = {"remotive": remotive, "remoteok": remoteok, "himalayas": himalayas, "jobicy": jobicy,
-          "getonbrd": getonbrd, "weworkremotely": weworkremotely}
+          "getonbrd": getonbrd, "jobspresso": jobspresso}

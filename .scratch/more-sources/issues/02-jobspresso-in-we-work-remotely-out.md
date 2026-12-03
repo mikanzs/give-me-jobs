@@ -18,7 +18,7 @@ See `docs/research/job-sources.md`.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] We Work Remotely is gone from code, settings, Preferences and README; old tracker rows still show
 - [ ] Jobspresso Jobs come in from a recorded feed fixture (no real network in tests), Product only, with posting dates

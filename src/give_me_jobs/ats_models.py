@@ -130,6 +130,15 @@ def summary(system: dict, rough: bool) -> str:
     return headline(system, rough) + unverified
 
 
+CITED = " § "  # a model's citation (config/ats_models.yaml): "<research note's path> § <its section>"
+
+
+def cited_section(citation: str) -> str | None:
+    """The section of the research note a model's citation names; None when it names none."""
+    _, _, section = citation.partition(CITED)
+    return section or None
+
+
 def _verification(system: dict) -> list[str]:
     """How far the model is verified, its sources, what couldn't be verified, and what the native label is not."""
     name, sources = system["name"], "; ".join(system["citations"])

@@ -458,3 +458,14 @@ def serving(workspace: Path, ports: tuple[int, ...] = (0,)):
         client.close()
         served.shutdown()
         served.server_close()
+
+
+def day_words(d: date) -> str:
+    """A day as the board says it ("12 Nov 2026"), from the board's own formatter (pinned in test_posting_date)."""
+    from give_me_jobs.board.model import day
+    return day(d)
+
+
+def posted_words(days: int, age: str) -> dict:
+    """When a posting published `days` ago was published, as a card or a Latest search row says it."""
+    return {"date": f"Posted {day_words(date.today() - timedelta(days=days))}", "age": age}

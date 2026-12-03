@@ -160,7 +160,8 @@ def test_gmj_show_words_eligibility_as_the_filtered_out_card_does(app, sample_jo
     app.ingest(sample_jobs)
     app.evaluate()
     stored = job_of(app, "Gringo Corp")
-    app.tracker.update_job(stored["uid"], eligibility_evidence="INELIGIBLE: location field: 'remote - us'")  # older words
+    older = "INELIGIBLE: location field: 'remote - us'"  # evidence stored in older words
+    app.tracker.update_job(stored["uid"], eligibility_evidence=older)
 
     shown = gmj_in_process("show", stored["uid"])
 

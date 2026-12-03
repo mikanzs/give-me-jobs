@@ -36,6 +36,11 @@ TIERS = {  # what each tier means (Workday HiredScore's logic; see ats_match.tie
     "C": "more than half the Must-haves met", "D": "half the Must-haves met, or fewer"}
 
 
+def _tier(tier: str) -> str:
+    """An ATS match's tier as the board names it ("Tier C")."""
+    return f"Tier {tier}"
+
+
 TONES = {"met": "good", "partly_met": "partial", "not_met": "bad", "unknown": "unknown"}  # how the page marks a rating
 ROUGH_RATINGS = {"met": "in your CV", "not_met": "not in your CV"}
 
@@ -126,7 +131,7 @@ RESEARCH = "the research note on how applicant tracking systems match candidates
 def _source(citation: str) -> str:
     """Where an ATS model comes from, in plain words: the research note and its section, never the note's file path
     (card-glance 02)."""
-    _, _, section = citation.partition(" § ")
+    section = ats_models.cited_section(citation)
     return f"{RESEARCH}, its {section} section" if section else RESEARCH
 
 
@@ -177,9 +182,10 @@ def breakdown(ats: dict | None, references: dict[str, str]) -> dict | None:
     out = {"percent": ats["percent"], "label": ats["label"]}
     if ats["up_to"] != ats["percent"]:
         out["up_to"] = f"Up to {ats['up_to']}% if the unknowns are met"
-    if ats["tier"]:
-        out["tier"] = f"Tier {ats['tier']}: {TIERS[ats['tier']]}"
-        out["chance"] = chance.of_ats(ats["tier"])  # card-glance 02
+    if ats["tier"]:  # card-glance 02: the tier as a card says it, then what it means
+        out["tier"] = _tier(ats["tier"])
+        out["tier_means"] = f"{_tier(ats['tier'])}: {TIERS[ats['tier']]}"
+        out["chance"] = chance.of_ats(ats["tier"])
     said = native(ats)
     if said:
         out["native"] = said
@@ -202,7 +208,7 @@ def summary(ats: dict | None) -> dict | None:
         return None
     out = {"percent": ats["percent"], "label": ats["label"]}
     if ats["tier"]:  # card-glance 02: the tier stays in the text next to the color its chance gives
-        out["tier"] = f"Tier {ats['tier']}"
+        out["tier"] = _tier(ats["tier"])
         out["chance"] = chance.of_ats(ats["tier"])
     for key, said in (("native", native(ats)), ("tailoring", before_after(ats))):
         if said:

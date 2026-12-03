@@ -3,19 +3,20 @@ existing meaning only (the Fit score's word, the ATS match's tier), the same on 
 card detail; the page colors it, with the word and the tier still in the text.
 Seam 2: the board's JSON interface, in-process, against a throwaway workspace with the fictional example candidate.
 The AI is faked."""
+import re
+
 import pytest
 
-from helpers import ACME_REQUIREMENTS, FIT_PAYLOAD, FakeAI, job_of, met, tracked
+from give_me_jobs import runs
 
-WEIGHTS = {"pm_responsibilities": 25, "experience_seniority": 20, "technical_domain": 20, "ai_data_software": 15,
-           "company_strategy": 10, "language_collaboration": 10}  # the shared Fit weights: they add up to 100
+from helpers import ACME_REQUIREMENTS, FIT_PAYLOAD, FakeAI, job_of, jobs_file, met, tracked
 
 
 def _scored(app, company: str, total: int, rated: list[dict] = ()) -> str:
     """The company's Job scored again by the fake AI at this Fit score (each part the same share of its weight), with
     Acme AI's requirements rated as given; its uid."""
     uid = job_of(app, company)["uid"]
-    scores = {part: weight * total / 100 for part, weight in WEIGHTS.items()}
+    scores = {part: weight * total / 100 for part, weight in app.fit_prefs.weights.items()}
     app.llm = FakeAI({**FIT_PAYLOAD, "scores": scores, "requirements": ACME_REQUIREMENTS, "ratings": list(rated)})
     app.evaluate([uid], force=True)
     return uid
@@ -54,8 +55,6 @@ def test_an_ats_match_without_a_tier_stays_neutral(app, sample_jobs, board):
 
 
 def test_a_latest_search_row_and_the_card_detail_carry_the_same_chances_as_the_card(app, tmp_path, board):
-    from give_me_jobs import runs
-    from helpers import jobs_file
     runs.daily(app, from_file=jobs_file(tmp_path, 0))  # a Run finds Acme AI (sample job 0)
     _scored(app, "Acme AI", 70, met(3, 3))  # Possible; Tier C
 
@@ -66,7 +65,8 @@ def test_a_latest_search_row_and_the_card_detail_carry_the_same_chances_as_the_c
     assert card["fit"]["chance"] == row["fit"]["chance"] == detail["fit"]["chance"] == "medium"
     assert card["ats"]["chance"] == row["ats"]["chance"] == detail["ats"]["chance"] == "medium"
     assert (card["ats"]["tier"], row["ats"]["tier"]) == ("Tier C", "Tier C")
-    assert detail["ats"]["tier"] == "Tier C: more than half the Must-haves met"
+    assert (detail["ats"]["tier"], detail["ats"]["tier_means"]) == (
+        "Tier C", "Tier C: more than half the Must-haves met")
 
 
 def _contrast(color: str, background: str) -> float:
@@ -79,14 +79,19 @@ def _contrast(color: str, background: str) -> float:
     return (light + 0.05) / (dark + 0.05)
 
 
+def _colors(theme: str) -> dict[str, str]:
+    """A theme's colors by name, a color given as another one's var() read as that one."""
+    found = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6}|var\(--[a-z-]+\))", theme))
+    return {name: found[value[6:-1]] if value.startswith("var(") else value for name, value in found.items()}
+
+
 def test_every_chance_color_is_readable_on_the_card_in_light_and_dark(board):
-    import re
     page = board.get("/").text
     light = page.split(":root {", 1)[1].split("}", 1)[0]
     dark = page.split("@media (prefers-color-scheme: dark)", 1)[1].split(":root {", 1)[1].split("}", 1)[0]
 
     for theme in (light, dark):
-        colors = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6})", theme))
+        colors = _colors(theme)
         for chance in ("high", "medium", "low"):
             for background in ("card", "bg", "panel"):  # cards and the detail, the page, a Latest search row hovered
                 assert _contrast(colors[f"chance-{chance}"], colors[background]) >= 4.5, (chance, background)

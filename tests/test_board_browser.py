@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from helpers import chromium_ok, job_of
+from helpers import chromium_ok, day_words, job_of
 
 
 pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
@@ -46,7 +46,7 @@ def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_col
             fit = card.get_by_text(" · Excellent", exact=False)  # card-glance 02: colored by its chance, word kept
             expect(fit).to_have_attribute("data-chance", "high")
             expect(card.locator(".location-tag")).to_have_text(["International", "Remote: LATAM"])  # card-glance 04
-            expect(card.get_by_text(f"Follow-up due since {due:%b} {due.day}, {due.year}")).to_be_visible()
+            expect(card.get_by_text(f"Follow-up due since {day_words(due)}")).to_be_visible()
             expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
             expect(needs_you.locator(".card").filter(has_text="PayLatam").get_by_text(
                 "Apply on the employer's site with your own account")).to_be_visible()

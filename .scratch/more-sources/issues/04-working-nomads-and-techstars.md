@@ -14,8 +14,8 @@ Both go in Preferences, off by default, because they yield few Jobs for LATAM.
 
 **Status:** resolved
 
-- [x] Both parse from recorded fixtures and respect their limits
-- [x] Both can be switched on in Preferences
+- [x] Both parse from recorded fixtures and respect their limits (Working Nomads only; Techstars held back, see Comments)
+- [x] Both can be switched on in Preferences (Working Nomads only)
 
 ## Comments
 

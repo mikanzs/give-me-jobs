@@ -84,3 +84,14 @@ ADR-0001 and CLAUDE.md: no violation. The chance mapping and the "Posted …" wo
   employer hires", and a role open only in Brazil is hired in Brazil. **No change.**
 - **"Remote, Mexico" gets no tags,** because Eligibility treats it as another country (INELIGIBLE). That is unchanged
   from main and out of scope. **No change** (tell the Candidate).
+
+## Resolution
+
+All **Fix** items were applied on `ticket/card-glance-review` (473e906 spec fixes, d455362 standards fixes) and
+merged as 68e2f18. Suite: 798 passed (776 before), run by the implementer and again by the orchestrator. Eligibility
+verdicts are unchanged, and 3 more cases are pinned in test_filters.
+
+**JSON changes:** `posted` is now `{date, age}`, and the ATS tier reads "Tier C" everywhere.
+
+**Found, left for a follow-up** (Eligibility rules are out of scope here): "Not open to candidates in Brazil."
+still reads "Hires where you live". It now gets no tags.

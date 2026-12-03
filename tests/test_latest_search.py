@@ -10,6 +10,13 @@ from give_me_jobs import db, runs
 from helpers import jobs_file, texts
 
 ACME, PAYLATAM, GRINGO, SAASY, TIMEZONECO, TRAPPY, OLDCO = 0, 2, 3, 4, 8, 9, 10  # sample jobs
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def _posted(days: int, ago: str) -> str:
+    """A posting's age as its row says it: "Posted 12 Nov 2026 · 2 days ago" for one published `days` ago."""
+    day = date.today() - timedelta(days=days)
+    return f"Posted {day.day} {MONTHS[day.month - 1]} {day.year} · {ago}"
 
 
 def _run(app, tmp_path, *picks: int) -> int:
@@ -42,7 +49,7 @@ def test_the_latest_search_lists_the_jobs_first_found_in_the_latest_run_ranked_b
         "company": "Trappy", "title": "Senior Product Manager", "source": "Lever",
         "fit": {"score": 91, "word": "Excellent", "chance": "high"},
         "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
-        "eligibility": "Hires where you live", "age": "Posted 2 days ago"}
+        "eligibility": "Hires where you live", "age": _posted(2, "2 days ago")}
     assert search["jobs"][2]["eligibility"] == "Likely hires where you live"
     assert search["jobs"][2]["source"] == "We Work Remotely"
 
@@ -57,11 +64,11 @@ def test_filtered_out_jobs_are_apart_and_each_says_why(app, tmp_path, board):
     assert list(filtered) == ["Gringo Corp", "SaaSy", "OldCo"]  # in the order found
     assert filtered["SaaSy"]["reason"] == "Not a role you're searching for (the title contains 'product marketing')"
     assert filtered["OldCo"]["reason"] == "The posting was 40 days old (your limit is 14 days)"
-    assert filtered["OldCo"]["age"] == "Posted 5 weeks ago"
+    assert filtered["OldCo"]["age"] == _posted(40, "5 weeks ago")
     assert filtered["Gringo Corp"]["reason"] == "Doesn't hire where you live (location restricted to: us)"
     assert {k: v for k, v in filtered["Gringo Corp"].items() if k not in ("key", "reason")} == {
         "company": "Gringo Corp", "title": "Senior Product Manager", "source": "Ashby",
-        "eligibility": "Doesn't hire where you live", "age": "Posted 2 days ago"}  # never scored: no Fit, no ATS
+        "eligibility": "Doesn't hire where you live", "age": _posted(2, "2 days ago")}  # never scored: no Fit, no ATS
 
 
 def _at(monkeypatch, days_ago: int, hour: int, minute: int) -> datetime:

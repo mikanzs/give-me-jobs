@@ -19,7 +19,8 @@ import re
 from dataclasses import dataclass
 
 from ..textutil import as_written, fold_map
-from .eligibility import BR_CITIES, DESC_POSITIVE_WEAK, GLOBAL_TERMS, LATAM_TERMS, OFFICE_WORDS, US_STATES, _snippet
+from .eligibility import (BR_CITIES, EMPLOYER_OF_RECORD, GLOBAL_TERMS, LATAM_TERMS, office, on_location, says,
+                          snippet, us_states)
 
 NATIONAL, INTERNATIONAL = "National", "International"
 BRAZIL, LATAM, US, ANYWHERE = "Remote: Brazil", "Remote: LATAM", "Remote: US", "Remote: anywhere"
@@ -43,7 +44,8 @@ PLACES = {
     US: r"united states(?: of america)?|u\.s\.a\.?|u\.s\.|usa|us",
 }
 LOCATION_PLACES = {**PLACES, BRAZIL: PLACES[BRAZIL] + "|br", LATAM: _alt(LATAM_TERMS)}
-ANYWHERE_LOCATION = _alt(GLOBAL_TERMS)
+NOT_ELSEWHERE = r"(?!\s+in\s+(?!the world))"  # "anywhere in LATAM" is only LATAM; "anywhere in the world" is anywhere
+ANYWHERE_LOCATION = rf"(?:{_alt(GLOBAL_TERMS)}){NOT_ELSEWHERE}"
 REMOTE = r"\b(?:remote(?:ly)?|remot[oa])\b"
 HIRING = (r"\b(?:hire|hires|hiring|recruit(?:ing)?|employ(?:ing)?|candidates?|applicants?|team members?|"
           r"contractors?|talent|people)\b")
@@ -62,18 +64,31 @@ def _said(place: str) -> list[str]:
             rf"\bopen to (?:candidates|applicants|people)?\s*(?:in|from|across)?\s*{where}"]
 
 
-ANYWHERE_SAID = [r"\bwork from anywhere\b", r"\banywhere in the world\b",
+ANYWHERE_SAID = [rf"\bwork from anywhere\b{NOT_ELSEWHERE}", r"\banywhere in the world\b",
                  rf"{REMOTE}[\s,(-]*(?:worldwide|globally)\b",
-                 rf"{HIRING}[^.\n]{{0,40}}?\b(?:from|in)\s+(?:any\s+country|anywhere)\b(?!\s+in\s+(?!the world))"]
+                 rf"{HIRING}[^.\n]{{0,40}}?\b(?:from|in)\s+(?:any\s+country|anywhere)\b{NOT_ELSEWHERE}"]
 NATIONAL_SAID = [r"\bclt\b", r"\bpj\b[^.\n]{0,20}\bcontra", r"\bcontra[a-z]*\s+(?:clt|pj)\b",
                  r"\b(?:brazil|brasil)(?:ian)?\s+(?:entity|subsidiary|legal entity)\b"]
-ABROAD_SAID = [DESC_POSITIVE_WEAK[-1][0]]  # an employer of record or contractor arrangement (Eligibility's words)
+ABROAD_SAID = [EMPLOYER_OF_RECORD]  # hiring through an employer of record (Eligibility's words)
+
+# what excludes or negates a place said after it in the same sentence ("anywhere except the US", "not open to
+# candidates in Brazil", "outside of LATAM"); a bare "no" reaches only its own clause ("no US candidates")
+EXCLUDED = (r"\b(?:except|excluding|excludes?|excluded|not open to|not available|not hiring|not accepting|outside|"
+            r"(?:cannot|can't|can not|unable to|do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|"
+            r"accept))\b")
+NEGATED = r"\bno\b"
+
+
+def _negated(folded: str, start: int) -> bool:
+    """Whether the place said at `start` (in folded text) is excluded or negated by what comes before it."""
+    sentence = re.split(r"[.;!?\n]|\bbut\b", folded[:start])[-1]
+    return bool(re.search(EXCLUDED, sentence) or re.search(NEGATED, re.split(r"[,(]", sentence)[-1]))
 
 
 def _location_says(location: str, place: str) -> bool:
     folded, where = fold_map(location)
     for m in re.finditer(_region(place), folded):
-        if _real(location, where, m):
+        if _real(location, where, m) and not _negated(folded, m.start("place")):
             return True
     return False
 
@@ -88,9 +103,10 @@ def _description_says(description: str, folded: str, where: list[int], patterns:
     """The posting's words where the description says it (a snippet in its original case), or None."""
     for pattern in patterns:
         for m in re.finditer(pattern, folded):
-            if "place" in m.re.groupindex and not _real(description, where, m):
+            placed = "place" in m.re.groupindex
+            if (placed and not _real(description, where, m)) or _negated(folded, m.start("place" if placed else 0)):
                 continue
-            return f"The posting says: {_snippet(description, where, m)}"
+            return says(snippet(description, where, m))
     return None
 
 
@@ -100,26 +116,23 @@ def tags(location: str | None, workplace: str | None, description: str | None, v
     loc, desc = location or "", description or ""
     loc_folded = fold_map(loc)[0]
     folded, where = fold_map(desc)
-    on_location = f"Location on the posting: {loc}"
-    work = (workplace or "").lower()
     loc_remote = bool(re.search(REMOTE, loc_folded))
-    listed_remote = loc_remote or "remote" in work  # the location fields say it's remote
-    office = not loc_remote and (any(w in loc_folded for w in OFFICE_WORDS) or work in ("hybrid", "onsite", "on-site"))
+    listed_remote = loc_remote or "remote" in (workplace or "").lower()  # the location fields say it's remote
+    in_office = not loc_remote and office(loc, workplace)
     said_remote = bool(re.search(rf"(?<!not )(?<!non-)(?<!non ){REMOTE}", folded))  # but never "not remote"
-    remote = not office and (listed_remote or said_remote)  # the posting says remote somewhere
-    listed = on_location if loc_remote else f"{on_location} (listed as remote)"
-    us_states = set(re.findall(r",\s*([A-Z]{2})\b", loc)) & US_STATES
+    remote = not in_office and (listed_remote or said_remote)  # the posting says remote somewhere
+    listed = on_location(loc) if loc_remote else f"{on_location(loc)} (listed as remote)"
 
     found: dict[str, str] = {}
     if remote:
         for name, place in PLACES.items():
-            if listed_remote and (_location_says(loc, LOCATION_PLACES[name]) or (name == US and us_states)):
+            if listed_remote and (_location_says(loc, LOCATION_PLACES[name]) or (name == US and us_states(loc))):
                 found[name] = listed
             else:
                 said = _description_says(desc, folded, where, _said(place))
                 if said:
                     found[name] = said
-        if listed_remote and re.search(rf"(?<![a-z0-9])(?:{ANYWHERE_LOCATION})(?![a-z0-9])", loc_folded):
+        if listed_remote and _location_says(loc, ANYWHERE_LOCATION):
             found[ANYWHERE] = listed
         else:
             said = _description_says(desc, folded, where, ANYWHERE_SAID)
@@ -133,7 +146,7 @@ def tags(location: str | None, workplace: str | None, description: str | None, v
     if abroad:
         found[INTERNATIONAL] = abroad
     elif _location_says(loc, LOCATION_PLACES[BRAZIL]):
-        found[NATIONAL] = on_location
+        found[NATIONAL] = on_location(loc)
     else:
         national = _description_says(desc, folded, where, NATIONAL_SAID) or found.get(BRAZIL)
         if national:

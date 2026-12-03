@@ -16,7 +16,7 @@
     :root {
       --bg: #15181e; --panel: #1d2129; --card: #262b35; --text: #e7eaf0; --muted: #a2aab8; --line: #353b47;
       --accent: #8fb0ff; --good: #6fd19c; --warn: #f0b860; --warn-bg: #3a2f1c; --bad: #f08b84;
-      --chance-high: #6fd19c; --chance-medium: #e8c35a; --chance-low: #dca09b;
+      --chance-high: var(--good); --chance-medium: #e8c35a; --chance-low: #dca09b;
     }
   }
   * { box-sizing: border-box; }
@@ -206,6 +206,7 @@
   #cover-letter button:disabled, #cover-letter textarea:disabled { opacity: .6; cursor: default; }
 </style>
 <!-- /cover-letter -->
+<!-- card-glance -->
 <style nonce="{{nonce}}">
   /* card-glance 01: compact cards that expand in place; the corner button opens the full detail */
   .card-head { display: flex; align-items: flex-start; gap: 6px; }
@@ -244,6 +245,7 @@
   .tag-evidence { margin: 6px 0 10px; }
   .tag-evidence .quote { margin-top: 3px; }
 </style>
+<!-- /card-glance -->
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
   #run.failed { color: var(--bad); }
@@ -421,24 +423,32 @@ function chanceValue(text, chance) {
   return node;
 }
 
+function fitValue(fit) {  /* "82 · Strong", colored: cards, Latest search rows and the detail */
+  return chanceValue(`${fit.score} · ${fit.word}`, fit.chance);
+}
+
+function atsValue(ats) {  /* "73% · Tier C" ("73%" without a tier), colored: cards, Latest search rows, the detail */
+  return chanceValue(ats.tier ? `${ats.percent}% · ${ats.tier}` : `${ats.percent}%`, ats.chance);
+}
+
 function fitScore(fit, tag) {  /* "Fit score 82 · Strong", the value colored */
   const node = el(tag, "score", "Fit score ");
-  node.append(chanceValue(`${fit.score} · ${fit.word}`, fit.chance));
+  node.append(fitValue(fit));
   return node;
 }
 
 function atsScore(ats, tag) {  /* "ATS match 73% · Tier C Estimate (±10)", the value colored */
   const node = el(tag, "score", "ATS match ");
-  node.append(chanceValue(ats.tier ? `${ats.percent}% · ${ats.tier.split(":")[0]}` : `${ats.percent}%`, ats.chance),
-              " ", el("span", "estimate", ats.label));
+  node.append(atsValue(ats), " ", el("span", "estimate", ats.label));
   return node;
 }
 
 /* card-glance 03: "Posted 12 Nov 2026 · 3 weeks ago", or "Posting date not given". On a narrow card it wraps between
    the date and how long ago, never inside either */
-function posted(text, className = "line posted") {
+function posted(when, className = "line posted") {
   const node = el("div", className);
-  text.split(" · ").forEach((part, i) => node.append(...(i ? [" · "] : []), el("span", null, part)));
+  node.append(el("span", null, when.date));
+  if (when.age) node.append(" · ", el("span", null, when.age));
   return node;
 }
 
@@ -465,6 +475,7 @@ function renderCard(card, where) {
   const node = el("article", "card");
   node.dataset.key = card.key;
   node.tabIndex = 0;  // Enter or Space expands or collapses it, like a click
+  node.setAttribute("role", "button");  // so its aria-expanded is announced: the card itself is the toggle
   const names = el("div", "card-names");
   names.append(el("div", "company", card.company), el("div", "title", card.title));
   const head = el("div", "card-head");
@@ -1570,7 +1581,7 @@ function atsCheck(check) {
 function renderAts(ats) {
   const node = part("ATS match breakdown");
   node.append(atsScore(ats, "div"));
-  atsLines(node, ats.up_to, ats.tier, ats.native);
+  atsLines(node, ats.up_to, ats.tier_means, ats.native);
   if (ats.tailoring) node.append(atsTailoring(ats.tailoring));
   for (const group of ats.requirements) {
     node.append(el("h5", null, `${group.name} (${group.met})`), ...group.items.map(atsRequirement));
@@ -1692,8 +1703,7 @@ function renderLetter(detail) {
   let picked = null;  /* the key of an earlier Run picked from the list; null follows the latest Run */
 
   const COLUMNS = [
-    ["Fit score", row => row.fit ? chanceValue(`${row.fit.score} · ${row.fit.word}`, row.fit.chance)
-                                 : "Not scored yet"],  /* card-glance 02: colored by chance */
+    ["Fit score", row => row.fit ? fitValue(row.fit) : "Not scored yet"],  /* card-glance 02: colored by chance */
     ["ATS match", row => row.ats ? atsCell(row.ats) : ""],
     ["Company", row => row.company],
     ["Title", row => row.title],
@@ -1711,8 +1721,7 @@ function renderLetter(detail) {
   function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */
     const cell = el("span");
     const said = [ats.label, ats.native, ats.tailoring].filter(Boolean).join(" · ");
-    const value = ats.tier ? `${ats.percent}% · ${ats.tier}` : `${ats.percent}%`;
-    cell.append(chanceValue(value, ats.chance), ` · ${said}`);
+    cell.append(atsValue(ats), ` · ${said}`);
     return cell;
   }
 

@@ -12,7 +12,7 @@ from urllib.parse import quote
 from give_me_jobs import db
 from give_me_jobs.apply import engine
 from give_me_jobs.apply.engine import ApplyResult
-from helpers import job_of, texts, tracked
+from helpers import day_words, job_of, texts, tracked
 
 
 def _opened(board, company: str = "Acme AI"):
@@ -171,7 +171,7 @@ def test_the_detail_shows_everything_that_happened_to_the_job_in_order(app, samp
         "Response: Interview (first call booked)"]
     assert timeline[-3]["when"] == f"yesterday at {yesterday:%H:%M}"
     assert timeline[-1]["when"] == f"today at {today:%H:%M}"
-    assert timeline[0]["when"] == f"{found:%b} {found.day}, {found.year} at {found:%H:%M}"
+    assert timeline[0]["when"] == f"{day_words(found)} at {found:%H:%M}"
 
 
 def test_the_detail_links_to_the_posting_and_the_application_page(app, sample_jobs, board):

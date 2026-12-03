@@ -72,7 +72,7 @@ def test_the_detail_gives_the_match_with_its_up_to_range_its_tier_and_the_system
 
     assert (ats["percent"], ats["label"]) == (73, "Estimate (±10)")
     assert ats["up_to"] == "Up to 82% if the unknowns are met"
-    assert ats["tier"] == "Tier C: more than half the Must-haves met"
+    assert (ats["tier"], ats["tier_means"]) == ("Tier C", "Tier C: more than half the Must-haves met")
     assert ats["native"] == "On Greenhouse this would likely show as Partial"
 
 

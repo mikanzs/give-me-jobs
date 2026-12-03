@@ -110,8 +110,7 @@ def dropped(row, settings) -> str:
         return "Filtered out: not a role you're searching for" + (
             f" (the title contains '{title['words']}')" if title else "")
     if row["eligibility"] == "INELIGIBLE":
-        said = "; ".join(location.evidence(row))
-        return f"Filtered out: {wording.eligibility(row['eligibility'])}" + (f" ({said})" if said else "")
+        return f"Filtered out: {wording.eligibility_evidence(row)}"
     return "Filtered out"
 
 
@@ -179,8 +178,9 @@ def _days_ago(days: int) -> str:
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
-def _day(d: date) -> str:
-    return f"{MONTHS[d.month - 1]} {d.day}, {d.year}"
+def day(d: date) -> str:
+    """A day as the board says it everywhere ("12 Nov 2026")."""
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
 
 
 def _iso_day(text: str | None) -> date | None:
@@ -190,20 +190,21 @@ def _iso_day(text: str | None) -> date | None:
         return None
 
 
-def posted(published: str | None, now: datetime) -> str:
-    """When the source published the posting and how long ago ("Posted 12 Nov 2026 · 3 weeks ago"), or "Posting date
-    not given". Cards and Latest search rows say it in these words (card-glance 03)."""
-    day = _iso_day(published)
-    if day is None:
-        return "Posting date not given"
-    return f"Posted {day.day} {MONTHS[day.month - 1]} {day.year} · {_days_ago((now.date() - day).days)}"
+def posted(published: str | None, now: datetime) -> dict:
+    """When the source published the posting and how long ago, as two parts the page shows apart ({"date": "Posted
+    12 Nov 2026", "age": "3 weeks ago"}), or {"date": "Posting date not given"}. Cards and Latest search rows say it
+    in these words (card-glance 03)."""
+    on = _iso_day(published)
+    if on is None:
+        return {"date": "Posting date not given"}
+    return {"date": f"Posted {day(on)}", "age": _days_ago((now.date() - on).days)}
 
 
 def follow_up(on: date, today: date) -> dict:
     """When to follow up on an Application with no Response yet, and whether it is due."""
     if on > today:
-        return {"text": f"Follow up on {_day(on)}", "due": False}
-    return {"text": "Follow up today" if on == today else f"Follow-up due since {_day(on)}", "due": True}
+        return {"text": f"Follow up on {day(on)}", "due": False}
+    return {"text": "Follow up today" if on == today else f"Follow-up due since {day(on)}", "due": True}
 
 
 def _times(card: dict, where: str, events: list, application, now: datetime) -> None:
@@ -224,8 +225,8 @@ def _times(card: dict, where: str, events: list, application, now: datetime) -> 
 
 def _moment(at: datetime, now: datetime) -> str:
     days = (now.date() - at.date()).days
-    day = "today" if days == 0 else "yesterday" if days == 1 else _day(at.date())
-    return f"{day} at {at:%H:%M}"
+    said = "today" if days == 0 else "yesterday" if days == 1 else day(at.date())
+    return f"{said} at {at:%H:%M}"
 
 
 def header(run: dict | None, now: datetime) -> dict:

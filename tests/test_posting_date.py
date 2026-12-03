@@ -3,18 +3,19 @@ or "Posting date not given", in the same words as Latest search; and no source i
 Seam 2 (the board's JSON interface, in-process) and Seam 1 (the agent core), against a throwaway workspace with the
 fictional example candidate. Boards are faked at their JSON interface. No AI."""
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from give_me_jobs import runs
+from give_me_jobs.board import model
 from give_me_jobs.config import load_settings
 from give_me_jobs.sources import discover
 
-from helpers import FakeBoards, gmj_in_process, job_of, jobs_file, watch_only
+from helpers import FakeBoards, gmj_in_process, job_of, jobs_file, posted_words, watch_only
 
 ACME = 0  # sample job
 
 
-def _found(app, tmp_path, published: str | None) -> None:
+def _published_on(app, tmp_path, published: str | None) -> None:
     """A Run finds Acme AI, published on this day (or with no posting date)."""
     path = jobs_file(tmp_path, ACME)
     jobs = json.loads(path.read_text(encoding="utf-8"))
@@ -27,30 +28,33 @@ def _ago(days: int) -> str:
     return (date.today() - timedelta(days=days)).isoformat()
 
 
-def _words(iso: str) -> str:
-    """12 Nov 2026"""
-    day = date.fromisoformat(iso)
-    return f"{day.day} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[day.month - 1]} {day.year}"
+def test_the_board_says_a_posting_date_as_12_nov_2026_and_how_long_ago_apart():
+    now = datetime(2026, 12, 3, 9, 0)
+
+    assert model.day(date(2026, 11, 12)) == "12 Nov 2026"
+    assert model.posted("2026-11-12", now) == {"date": "Posted 12 Nov 2026", "age": "3 weeks ago"}
+    assert model.posted("2026-12-02T10:00:00", now) == {"date": "Posted 2 Dec 2026", "age": "yesterday"}
+    assert model.posted(None, now) == {"date": "Posting date not given"}
 
 
 def test_a_card_says_when_its_posting_was_published_and_how_long_ago(app, tmp_path, board):
-    _found(app, tmp_path, _ago(3))
+    _published_on(app, tmp_path, _ago(3))
 
-    assert board.card("Acme AI")[1]["posted"] == f"Posted {_words(_ago(3))} · 3 days ago"
+    assert board.card("Acme AI")[1]["posted"] == posted_words(3, "3 days ago")
 
 
 def test_a_card_without_a_posting_date_says_so(app, tmp_path, board):
-    _found(app, tmp_path, None)
+    _published_on(app, tmp_path, None)
 
-    assert board.card("Acme AI")[1]["posted"] == "Posting date not given"
+    assert board.card("Acme AI")[1]["posted"] == {"date": "Posting date not given"}
 
 
 def test_a_latest_search_row_says_it_in_the_same_words_as_its_card(app, tmp_path, board):
-    _found(app, tmp_path, _ago(1))
+    _published_on(app, tmp_path, _ago(1))
 
     row = board.get("/api/search").json()["jobs"][0]
 
-    assert row["age"] == board.card("Acme AI")[1]["posted"] == f"Posted {_words(_ago(1))} · yesterday"
+    assert row["age"] == board.card("Acme AI")[1]["posted"] == posted_words(1, "yesterday")
 
 
 def test_a_job_added_by_hand_has_no_posting_date_and_is_never_too_old(workspace, tmp_path, board):
@@ -62,8 +66,29 @@ def test_a_job_added_by_hand_has_no_posting_date_and_is_never_too_old(workspace,
 
     assert done.exit_code == 0, done.output
     _, card = board.card("Handmade Co")
-    assert card["posted"] == "Posting date not given"
+    assert card["posted"] == {"date": "Posting date not given"}
     assert "days old" not in card.get("reason", "")  # never filtered out as too old
+
+
+def test_a_job_added_by_hand_takes_the_posting_date_given(workspace, tmp_path, board):
+    posting = tmp_path / "posting.txt"
+    posting.write_text("Senior Product Manager. Remote, Brazil. Own the roadmap of our AI platform.", encoding="utf-8")
+
+    done = gmj_in_process("add", "https://careers.example.com/jobs/senior-pm", "--company", "Handmade Co",
+                          "--title", "Senior Product Manager", "--jd-file", str(posting), "--posted", _ago(2))
+
+    assert done.exit_code == 0, done.output
+    assert board.card("Handmade Co")[1]["posted"] == posted_words(2, "2 days ago")
+
+
+def test_a_posting_date_not_written_as_a_date_is_refused_and_nothing_is_added(workspace, board):
+    done = gmj_in_process("add", "https://careers.example.com/jobs/senior-pm", "--company", "Handmade Co",
+                          "--title", "Senior Product Manager", "--posted", "12/11/2026")
+
+    assert done.exit_code != 0
+    assert "YYYY-MM-DD" in done.output
+    assert not any(card["company"] == "Handmade Co"
+                   for column in board.board()["columns"] for card in column["cards"])
 
 
 def test_a_greenhouse_posting_with_only_an_update_date_has_no_posting_date(workspace):
@@ -81,7 +106,7 @@ def test_a_greenhouse_posting_with_only_an_update_date_has_no_posting_date(works
 
 
 def test_a_job_with_no_posting_date_is_never_filtered_out_as_too_old(app, tmp_path):
-    _found(app, tmp_path, None)
+    _published_on(app, tmp_path, None)
 
     assert job_of(app, "Acme AI")["stage"] != "filtered_out"
 

@@ -49,7 +49,7 @@ def as_written(original: str, where: list[int], start: int, end: int) -> str:
     return original[where[start]:where[end - 1] + 1]
 
 
-LIST_MARKS ="-*•·"  # the marks a list item may start with
+LIST_MARKS = "-*•·"  # the marks a list item may start with
 
 
 def sentences(text: str | None) -> list[str]:

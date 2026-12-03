@@ -43,6 +43,7 @@ def parse_lever(j: dict, company: str) -> Job:
         url=j.get("hostedUrl", ""), apply_url=j.get("applyUrl") or (j.get("hostedUrl", "") + "/apply"),
         location=" | ".join(x for x in [*locs, j.get("country") or ""] if x),
         workplace=(j.get("workplaceType") or "").replace("unspecified", ""),
+        # Lever's public API gives no publication date: createdAt (when the posting was created) is the closest one
         description=desc, published_at=parse_date(j.get("createdAt")), ats="lever",
         tags=[cats.get("team", ""), cats.get("department", ""), cats.get("commitment", "")],
     )

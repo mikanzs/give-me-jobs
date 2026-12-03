@@ -234,6 +234,15 @@
   .chance[data-chance="high"] { color: var(--chance-high); font-weight: 700; }
   .chance[data-chance="medium"] { color: var(--chance-medium); }
   .chance[data-chance="low"] { color: var(--chance-low); }
+  /* card-glance 04: location tags, neutral chips (where the employer hires is neither good nor bad news) */
+  .location-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 2px; }
+  .location-tag {
+    display: inline-block; white-space: nowrap; font-size: 12px; line-height: 18px; padding: 0 7px;
+    color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  }
+  .latest-table .location-tags { margin: 4px 0 0; }
+  .tag-evidence { margin: 6px 0 10px; }
+  .tag-evidence .quote { margin-top: 3px; }
 </style>
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
@@ -433,6 +442,13 @@ function posted(text, className = "line posted") {
   return node;
 }
 
+/* card-glance 04: a Job's location tags as small neutral chips (cards, Latest search rows, the card detail) */
+function locationTags(tags) {
+  const node = el("div", "location-tags");
+  for (const tag of tags || []) node.append(el("span", "location-tag", tag));
+  return node;
+}
+
 function list(items, className) {
   const ul = el("ul");
   for (const item of items || []) ul.append(el("li", className, item));
@@ -459,7 +475,7 @@ function renderCard(card, where) {
   if (card.ats) scores.append(atsScore(card.ats, "span"));
   if (scores.childElementCount) node.append(scores);
   if (card.posted) node.append(posted(card.posted));  /* card-glance 03 */
-  /* card-glance 04 adds the location tags here, under the scores and the posting date */
+  if (card.location_tags && card.location_tags.length) node.append(locationTags(card.location_tags));  /* 04 */
   const urgent = where === "needs_you";
   const due = Boolean(card.follow_up && card.follow_up.due);
   if (card.reason && urgent) node.append(el("div", "reason", card.reason));
@@ -605,6 +621,16 @@ function renderEligibility(eligibility) {
   if (eligibility.evidence.length) {
     node.append(el("h5", null, "In the posting's own words"));
     for (const words of eligibility.evidence) node.append(el("blockquote", "quote", words));
+  }
+  if (eligibility.tags && eligibility.tags.length) {  /* card-glance 04: each location tag with the posting's words */
+    node.append(el("h5", null, "Location tags"));
+    const byWords = new Map();  /* tags resting on the same words share one quote */
+    for (const tag of eligibility.tags) byWords.set(tag.evidence, [...(byWords.get(tag.evidence) || []), tag.tag]);
+    for (const [words, tags] of byWords) {
+      const item = el("div", "tag-evidence");
+      item.append(locationTags(tags), el("blockquote", "quote", words));
+      node.append(item);
+    }
   }
   return node;
 }
@@ -1671,10 +1697,16 @@ function renderLetter(detail) {
     ["ATS match", row => row.ats ? atsCell(row.ats) : ""],
     ["Company", row => row.company],
     ["Title", row => row.title],
-    ["Eligibility", row => row.eligibility],
+    ["Eligibility", row => eligibilityCell(row)],
     ["Source", row => row.source],
     ["Posted", row => posted(row.age, "posted")],  /* card-glance 03: as its card says it */
   ];
+
+  function eligibilityCell(row) {  /* card-glance 04: the verdict, then the location tags as its card shows them */
+    const cell = el("span", null, row.eligibility);
+    if (row.location_tags && row.location_tags.length) cell.append(locationTags(row.location_tags));
+    return cell;
+  }
 
   function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */
     const cell = el("span");

@@ -410,7 +410,7 @@ def test_show_presents_the_three_checks_apart_from_the_percent_in_plain_words(ap
     assert _checks_section(shown.output) == [
         "  Separate checks (never averaged into the percent):",
         "    Knockout check: not resolved yet — 2 knockout requirement(s) to resolve",
-        "      + Where you live — Eligibility: location field: 'Curitiba, Brazil'. The posting hires where you live.",
+        "      + Where you live — Eligibility: Location on the posting: Curitiba, Brazil. The posting hires where you live.",
         '      + Language — "Fluent English and Portuguese." The posting requires English; your level meets it. '
         "Your answer: Fluent.",
         '      + Language — "Fluent English and Portuguese." The posting requires Portuguese; your level meets it. '

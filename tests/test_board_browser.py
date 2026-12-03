@@ -1,7 +1,7 @@
 """The board in a real browser (skipped if Playwright's Chromium isn't installed): one smoke test that opens the board,
-sees its columns and compact cards with a score colored by its chance, expands and collapses a card (by click and by
-keyboard, across a live refresh), opens its full detail from the corner button, drags it from Submitted to In process,
-and sees it move."""
+sees its columns and compact cards with a score colored by its chance and their location tags, expands and collapses
+a card (by click and by keyboard, across a live refresh), opens its full detail from the corner button, drags it from
+Submitted to In process, and sees it move."""
 from datetime import date, timedelta
 
 import pytest
@@ -45,6 +45,7 @@ def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_col
             expect(card.get_by_text("Fit score", exact=False)).to_be_visible()
             fit = card.get_by_text(" · Excellent", exact=False)  # card-glance 02: colored by its chance, word kept
             expect(fit).to_have_attribute("data-chance", "high")
+            expect(card.locator(".location-tag")).to_have_text(["International", "Remote: LATAM"])  # card-glance 04
             expect(card.get_by_text(f"Follow-up due since {due:%b} {due.day}, {due.year}")).to_be_visible()
             expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
             expect(needs_you.get_by_role("article").filter(has_text="PayLatam").get_by_text(

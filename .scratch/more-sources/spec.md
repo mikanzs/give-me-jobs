@@ -1,6 +1,6 @@
 # Spec: More job sources
 
-Status: needs-triage (waiting on research ticket 01)
+Status: ready-for-agent
 Order: after Card at a glance
 
 ## Request (the Candidate, 2026-12-03)
@@ -38,3 +38,9 @@ Order: after Card at a glance
 
 - 01: Research the sources (below).
 - Implementation tickets are written from 01's findings: one per source, or per family of sources.
+
+## Decisions (2026-12-03)
+
+- **We Work Remotely:** removed, because applying through it needs a paid plan.
+- **Apply Chill:** manual only. Its terms forbid automated reading, and the Candidate chose not to ask for access.
+- **Build order:** one ticket at a time, after Card at a glance, in the order 02 → 03 → 04 → 05.

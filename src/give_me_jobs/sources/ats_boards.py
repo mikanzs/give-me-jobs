@@ -22,7 +22,7 @@ def parse_greenhouse(j: dict, company: str, token: str) -> Job:
         url=j.get("absolute_url", ""), apply_url=embed,
         location=" | ".join(x for x in [loc, offices, meta] if x),
         description=html_to_text(j.get("content")),
-        published_at=parse_date(j.get("first_published") or j.get("updated_at")), ats="greenhouse",
+        published_at=parse_date(j.get("first_published")), ats="greenhouse",
         tags=[d.get("name", "") for d in j.get("departments") or []],
     )
 

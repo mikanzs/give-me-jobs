@@ -225,6 +225,7 @@
   .card:not(.expanded) .card-names > div {  /* compact: at most two lines each; expanded and the detail show all */
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   }
+  .posted span { display: inline-block; white-space: nowrap; }  /* card-glance 03 */
   .card .estimate { display: inline-block; }  /* wraps as a whole, never mid-phrase */
   #detail .body > section + section { border-top: 1px solid var(--line); margin-top: 18px; }
   #detail h4 { font-size: 16px; margin: 16px 0 8px; }
@@ -424,6 +425,14 @@ function atsScore(ats, tag) {  /* "ATS match 73% · Tier C Estimate (±10)", the
   return node;
 }
 
+/* card-glance 03: "Posted 12 Nov 2026 · 3 weeks ago", or "Posting date not given". On a narrow card it wraps between
+   the date and how long ago, never inside either */
+function posted(text, className = "line posted") {
+  const node = el("div", className);
+  text.split(" · ").forEach((part, i) => node.append(...(i ? [" · "] : []), el("span", null, part)));
+  return node;
+}
+
 function list(items, className) {
   const ul = el("ul");
   for (const item of items || []) ul.append(el("li", className, item));
@@ -449,7 +458,8 @@ function renderCard(card, where) {
   if (card.fit) scores.append(fitScore(card.fit, "span"));
   if (card.ats) scores.append(atsScore(card.ats, "span"));
   if (scores.childElementCount) node.append(scores);
-  /* card-glance 03 and 04 add the posting date and the location tags here, under the scores */
+  if (card.posted) node.append(posted(card.posted));  /* card-glance 03 */
+  /* card-glance 04 adds the location tags here, under the scores and the posting date */
   const urgent = where === "needs_you";
   const due = Boolean(card.follow_up && card.follow_up.due);
   if (card.reason && urgent) node.append(el("div", "reason", card.reason));
@@ -1663,7 +1673,7 @@ function renderLetter(detail) {
     ["Title", row => row.title],
     ["Eligibility", row => row.eligibility],
     ["Source", row => row.source],
-    ["Posted", row => row.age],
+    ["Posted", row => posted(row.age, "posted")],  /* card-glance 03: as its card says it */
   ];
 
   function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */

@@ -188,6 +188,15 @@ def _iso_day(text: str | None) -> date | None:
         return None
 
 
+def posted(published: str | None, now: datetime) -> str:
+    """When the source published the posting and how long ago ("Posted 12 Nov 2026 · 3 weeks ago"), or "Posting date
+    not given". Cards and Latest search rows say it in these words (card-glance 03)."""
+    day = _iso_day(published)
+    if day is None:
+        return "Posting date not given"
+    return f"Posted {day.day} {MONTHS[day.month - 1]} {day.year} · {_days_ago((now.date() - day).days)}"
+
+
 def follow_up(on: date, today: date) -> dict:
     """When to follow up on an Application with no Response yet, and whether it is due."""
     if on > today:
@@ -237,7 +246,7 @@ def board(tracker, settings, now: datetime) -> dict:
     for row in tracker.jobs():
         application = applications.get(row["uid"])
         where = column(row, application)
-        card = _card(row, settings)
+        card = _card(row, settings, now)
         if where == "needs_you":
             card["reason"] = needs(row, questions.get(row["uid"], 0))
         elif where == "closed":
@@ -257,10 +266,11 @@ def fit_summary(fit: dict) -> dict:
     return {"score": fit["total"], "word": BANDS[fit["band"]], "chance": chance.of_fit(fit["band"])}
 
 
-def _card(row, settings) -> dict:
+def _card(row, settings, now: datetime) -> dict:
     """A Job's card: company and title; its Fit score with its word and chance, with the top strengths and lacking
-    items of its explanation; and its ATS match, only once one has been calculated."""
-    card = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"]}
+    items of its explanation; its ATS match, only once one has been calculated; and when its posting was published."""
+    card = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
+            "posted": posted(row["published_at"], now)}
     fit = fit_of(row, settings.thresholds)
     if fit:
         card["fit"] = fit_summary(fit)

@@ -11,13 +11,7 @@ from .. import wording
 from ..ats_match import ats_of
 from ..explanation import fit_of
 from . import ats as board_ats
-from .model import _days_ago, _iso_day, _moment, card_key, dropped, fit_summary
-
-
-def _age(published: str | None, now: datetime) -> str:
-    """How long ago the posting was published."""
-    day = _iso_day(published)
-    return f"Posted {_days_ago((now.date() - day).days)}" if day else "Posting date not given"
+from .model import _moment, card_key, dropped, fit_summary, posted
 
 
 def _row(row, settings, now: datetime) -> dict:
@@ -32,7 +26,7 @@ def _row(row, settings, now: datetime) -> dict:
     if ats:
         out["ats"] = ats
     out["eligibility"] = wording.eligibility(row["eligibility"])
-    out["age"] = _age(row["published_at"], now)
+    out["age"] = posted(row["published_at"], now)  # card-glance 03: as its card says it
     return out
 
 

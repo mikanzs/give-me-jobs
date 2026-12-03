@@ -12,7 +12,11 @@ Both go in Preferences, off by default, because they yield few Jobs for LATAM.
 
 **Blocked by:** 01
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Both parse from recorded fixtures and respect their limits
-- [ ] Both can be switched on in Preferences
+- [x] Both parse from recorded fixtures and respect their limits
+- [x] Both can be switched on in Preferences
+
+## Comments
+
+- 2026-12-03: Working Nomads done in 3a85b99 (merged 3545a07); suite 809 passed. **Techstars Jobs was not built:** its board links to Techstars' Terms of Use, whose section 5.B bans bots, scrapers and AI tools with no exception, which fails the spec's terms rule. It is left out like Apply Chill; the Candidate can revisit. See `docs/research/job-sources.md`.

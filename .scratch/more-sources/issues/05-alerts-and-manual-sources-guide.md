@@ -9,6 +9,6 @@ the agent can't read:
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] README section and Preferences link, in glossary words

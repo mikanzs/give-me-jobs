@@ -23,6 +23,7 @@ search:
     getonbrd: true             # LATAM-focused tech board
     jobspresso: true           # https://jobspresso.co RSS, once per Run (terms: personal, non-commercial viewing only)
     productjobsanywhere: true  # https://productjobsanywhere.com LATAM + Worldwide PM pages, once per Run (robots: Allow /)
+    workingnomads: false       # https://www.workingnomads.com free API, once per Run; off: few Jobs for LATAM
     linkedin_alert_emails: true  # parses YOUR LinkedIn job-alert emails (no LinkedIn scraping)
   queries:                     # used by boards that accept a search term
     - product manager

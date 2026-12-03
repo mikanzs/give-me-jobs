@@ -142,7 +142,7 @@ def test_thresholds_that_contradict_each_other_are_refused(workspace, board):
 
 ALL_SOURCES = {"company_boards": True, "remotive": True, "remoteok": True, "himalayas": True, "jobicy": True,
                "getonbrd": True, "jobspresso": True, "productjobsanywhere": True,
-               "linkedin_alert_emails": True}
+               "workingnomads": False, "linkedin_alert_emails": True}
 
 
 def test_the_candidate_turns_sources_on_and_off_and_the_next_run_searches_only_those(workspace, board, monkeypatch):

@@ -1,6 +1,8 @@
 """Public job-board APIs of the main ATS platforms (no auth, documented for public career sites)."""
 from __future__ import annotations
 
+import re
+
 from ..models import Job
 from ..textutil import html_to_text, parse_date
 from .base import HTTP
@@ -106,6 +108,31 @@ def smartrecruiters(http: HTTP, company: str, token: str) -> list[Job]:
             workplace="remote" if loc.get("remote") else "", description=desc,
             published_at=parse_date(j.get("releasedDate")), ats="smartrecruiters"))
     return out
+
+
+
+def posting(http: HTTP, url: str, company: str = "", boards: dict | None = None) -> Job | None:
+    """One posting read from its hiring system's public API, when `url` is a Greenhouse, Lever or Ashby posting;
+    None otherwise or when that system doesn't list it. `boards` keeps the Ashby boards already read (Ashby only
+    lists whole boards), so several postings of one board cost one call."""
+    m = re.search(r"greenhouse\.io/(?:embed/job_app\?for=)?([\w-]+)/jobs/(\d+)", url)
+    if m:
+        j = http.get_json(f"https://boards-api.greenhouse.io/v1/boards/{m[1]}/jobs/{m[2]}", {"content": "true"})
+        return parse_greenhouse(j, company or m[1].title(), m[1])
+    m = re.search(r"jobs\.lever\.co/([\w-]+)/([0-9a-f-]{36})", url)
+    if m:
+        j = http.get_json(f"https://api.lever.co/v0/postings/{m[1]}/{m[2]}")
+        return parse_lever(j, company or m[1].title())
+    m = re.search(r"jobs\.ashbyhq\.com/([\w.-]+)/([0-9a-f-]{36})", url)
+    if m:
+        boards = {} if boards is None else boards
+        if m[1] not in boards:
+            boards[m[1]] = http.get_json(f"https://api.ashbyhq.com/posting-api/job-board/{m[1]}",
+                                         {"includeCompensation": "true"})
+        for j in boards[m[1]].get("jobs", []):
+            if j.get("id") == m[2]:
+                return parse_ashby(j, company or m[1].title())
+    return None
 
 
 ADAPTERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workable": workable,

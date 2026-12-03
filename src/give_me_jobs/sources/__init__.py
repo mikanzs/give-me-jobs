@@ -74,20 +74,9 @@ def job_from_url(url: str, http: HTTP | None = None, company: str = "", jd_text:
     """Manual intake for any posting (LinkedIn, Wellfound, Workday, Gupy...). Uses the ATS API when the URL allows."""
     http = http or HTTP()
     ats = detect_ats(url)
-    m = re.search(r"greenhouse\.io/(?:embed/job_app\?for=)?([\w-]+)/jobs/(\d+)", url)
-    if m:
-        j = http.get_json(f"https://boards-api.greenhouse.io/v1/boards/{m[1]}/jobs/{m[2]}", {"content": "true"})
-        return ats_boards.parse_greenhouse(j, company or m[1].title(), m[1])
-    m = re.search(r"jobs\.lever\.co/([\w-]+)/([0-9a-f-]{36})", url)
-    if m:
-        j = http.get_json(f"https://api.lever.co/v0/postings/{m[1]}/{m[2]}")
-        return ats_boards.parse_lever(j, company or m[1].title())
-    m = re.search(r"jobs\.ashbyhq\.com/([\w.-]+)/([0-9a-f-]{36})", url)
-    if m:
-        data = http.get_json(f"https://api.ashbyhq.com/posting-api/job-board/{m[1]}")
-        for j in data.get("jobs", []):
-            if j.get("id") == m[2]:
-                return ats_boards.parse_ashby(j, company or m[1].title())
+    found = ats_boards.posting(http, url, company)
+    if found:
+        return found
     text = jd_text
     title = ""
     if not text:

@@ -42,6 +42,7 @@ def _names(location, workplace, description, verdict=None) -> list[str]:
     ("", "", "", []),
     # an office role in Brazil is still a Brazil-based role, but not remote
     ("São Paulo, Brazil - Hybrid", "hybrid", "", ["National"]),
+    ("São Paulo, Brazil", "in office", "Remote-friendly hours.", ["National"]),
     # "us" in running text isn't the US
     ("Remote - LATAM", "remote", "Join us and help us grow across Latin America.", ["International", "Remote: LATAM"]),
     # an employer of record abroad hiring in Brazil
@@ -49,6 +50,31 @@ def _names(location, workplace, description, verdict=None) -> list[str]:
      ["International", "Remote: Brazil"]),
 ])
 def test_location_tags_follow_what_the_posting_says(location, workplace, description, expected):
+    verdict = eligibility.check(location, workplace, description).status
+
+    assert _names(location, workplace, description, verdict) == expected
+
+
+@pytest.mark.parametrize("location, workplace, description, expected", [
+    # "anywhere except X" is still Remote: anywhere, minus X: no tag for X
+    ("Anywhere except US", "remote", "", ["International", "Remote: anywhere"]),
+    ("Remote", "remote", "We hire from anywhere except the US.", ["International", "Remote: anywhere"]),
+    ("Remote - Worldwide, excluding Brazil", "remote", "", ["International", "Remote: anywhere"]),
+    # an excluded or negated place never gets a tag
+    ("Remote", "remote", "Not open to candidates in Brazil.", []),
+    ("Remote", "remote", "We hire remotely, excluding Brazil.", []),
+    ("Remote", "remote", "We hire remotely, except in Brazil.", []),
+    ("Remote", "remote", "We hire remotely outside of Latin America.", []),
+    ("Remote", "remote", "Remote, no US candidates. We hire across Latin America.", ["International", "Remote: LATAM"]),
+    ("Remote", "remote", "No candidates from Brazil, sorry. Remote across LATAM.", ["International", "Remote: LATAM"]),
+    # a negation in another sentence or clause doesn't reach the place
+    ("Remote", "remote", "No relocation needed, we hire across Latin America.", ["International", "Remote: LATAM"]),
+    # "anywhere in <region>" tags only that region
+    ("Remote", "remote", "Remote work from anywhere in LATAM.", ["International", "Remote: LATAM"]),
+    ("Remote - Anywhere in LATAM", "remote", "", ["International", "Remote: LATAM"]),
+    ("Remote", "remote", "Work from anywhere in the world.", ["International", "Remote: anywhere"]),
+])
+def test_an_excluded_or_negated_place_never_gets_a_tag(location, workplace, description, expected):
     verdict = eligibility.check(location, workplace, description).status
 
     assert _names(location, workplace, description, verdict) == expected
@@ -116,6 +142,31 @@ def test_cards_carry_their_location_tags(app, sample_jobs, board):
     assert board.card("PayLatam")[1]["location_tags"] == ["National", "Remote: Brazil"]
     column, gringo = board.card("Gringo Corp")  # open only to the US: filtered out, as before
     assert (column, gringo["location_tags"]) == ("hidden", [])
+
+
+def test_a_job_open_only_to_the_us_has_no_card_on_the_board(app, sample_jobs, board):
+    app.ingest(sample_jobs)
+    app.evaluate()
+
+    shown = board.board()
+    on_columns = [card for column in shown["columns"] for card in column["cards"]]
+    assert not any(card["company"] == "Gringo Corp" for card in on_columns)  # open only to the US
+    assert not any("Remote: US" in card["location_tags"] for card in on_columns + shown["hidden"]["cards"])
+    assert board.card("Gringo Corp")[0] == "hidden"  # only behind the toggle, as filtered out
+
+
+def test_gmj_show_words_eligibility_as_the_filtered_out_card_does(app, sample_jobs, board):
+    from helpers import gmj_in_process, job_of
+    app.ingest(sample_jobs)
+    app.evaluate()
+    stored = job_of(app, "Gringo Corp")
+    app.tracker.update_job(stored["uid"], eligibility_evidence="INELIGIBLE: location field: 'remote - us'")  # older words
+
+    shown = gmj_in_process("show", stored["uid"])
+
+    reason = board.card("Gringo Corp")[1]["reason"]
+    assert reason == "Filtered out: Doesn't hire where you live (Only hires in: US)"
+    assert f"Eligibility: {reason.removeprefix('Filtered out: ')}\n" in shown.output
 
 
 def test_a_latest_search_row_carries_the_same_tags_as_its_card(app, tmp_path, board):

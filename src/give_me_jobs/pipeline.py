@@ -105,7 +105,7 @@ class App:
                     lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"],
                                    self.fit_prefs)
                     if el.status in ("LIKELY", "UNCLEAR") and lf.eligibility_verdict == "yes" and lf.eligibility_quote:
-                        el.status, el.evidence = "ELIGIBLE", [f"The posting says: \"{lf.eligibility_quote[:160]}\""]
+                        el.status, el.evidence = "ELIGIBLE", [eligibility.says(f'"{lf.eligibility_quote[:160]}"')]
                     elif lf.eligibility_verdict == "no" and el.status != "ELIGIBLE":
                         el.status, el.evidence = "INELIGIBLE", el.evidence + [
                             "The AI read an office, relocation or country restriction in the posting"]

@@ -134,15 +134,27 @@ def discover(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON 
 
 @app.command()
 def add(url: str, company: str = typer.Option("", help="Company name"), jd_file: Optional[Path] = typer.Option(None, help="Job description text file"),
-        title: str = typer.Option("", help="Job title (if the page can't be read)"), location: str = typer.Option("", help="Location/eligibility text")):
+        title: str = typer.Option("", help="Job title (if the page can't be read)"), location: str = typer.Option("", help="Location/eligibility text"),
+        posted: str = typer.Option("", help="When the posting was published, as YYYY-MM-DD (none when not given)")):
     """Add a job manually (LinkedIn, Wellfound, Workday, referrals...)."""
+    from datetime import date
     from .sources import job_from_url
+    if posted:
+        try:
+            published = date.fromisoformat(posted) if len(posted) == 10 else None
+        except ValueError:
+            published = None
+        if published is None:
+            typer.echo(f"Not added: --posted takes the posting's publication date as YYYY-MM-DD, not '{posted}'.")
+            raise typer.Exit(1)
     a = _app()
     job = job_from_url(url, company=company, jd_text=jd_file.read_text(encoding="utf-8") if jd_file else "")
     if title:
         job.title = title
     if location:
         job.location = location
+    if posted:
+        job.published_at = published.isoformat()
     uid, outcome = a.tracker.upsert_job(job)
     _refused(a.evaluate([uid], force=True))
     typer.echo(f"{outcome}: {uid[:8]}")
@@ -208,7 +220,7 @@ def show(uid: str):
     application = a.tracker.application(j["uid"])
     if application:
         typer.echo(wording.application(application))
-    typer.echo(f"Eligibility: {wording.eligibility_evidence(j['eligibility'], j['eligibility_evidence'])}")
+    typer.echo(f"Eligibility: {wording.eligibility_evidence(j)}")
     from .freshness import out_of_date
     stale = out_of_date(j, a.stale(j))
     if stale:

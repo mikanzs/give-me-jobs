@@ -25,6 +25,9 @@ from give_me_jobs.filters import eligibility, injection, role
     ("Remote", "remote", "Own discovery.", "UNCLEAR"),
     ("Remote - Mexico, Colombia", "", "", "INELIGIBLE"),
     ("Remote - US; Remote - Brazil", "remote", "", "ELIGIBLE"),
+    ("São Paulo, Brazil", "in office", "", "INELIGIBLE"),
+    ("Austin, TX", "remote", "", "INELIGIBLE"),
+    ("Anywhere except US", "remote", "", "LIKELY"),
 ])
 def test_eligibility(loc, wp, desc, expected):
     assert eligibility.check(loc, wp, desc).status == expected

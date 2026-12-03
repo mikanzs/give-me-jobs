@@ -66,6 +66,27 @@ def test_a_job_added_by_hand_has_no_posting_date_and_is_never_too_old(workspace,
     assert "days old" not in card.get("reason", "")  # never filtered out as too old
 
 
+def test_a_job_added_by_hand_takes_the_posting_date_given(workspace, tmp_path, board):
+    posting = tmp_path / "posting.txt"
+    posting.write_text("Senior Product Manager. Remote, Brazil. Own the roadmap of our AI platform.", encoding="utf-8")
+
+    done = gmj_in_process("add", "https://careers.example.com/jobs/senior-pm", "--company", "Handmade Co",
+                          "--title", "Senior Product Manager", "--jd-file", str(posting), "--posted", _ago(2))
+
+    assert done.exit_code == 0, done.output
+    assert board.card("Handmade Co")[1]["posted"] == f"Posted {_words(_ago(2))} · 2 days ago"
+
+
+def test_a_posting_date_not_written_as_a_date_is_refused_and_nothing_is_added(workspace, board):
+    done = gmj_in_process("add", "https://careers.example.com/jobs/senior-pm", "--company", "Handmade Co",
+                          "--title", "Senior Product Manager", "--posted", "12/11/2026")
+
+    assert done.exit_code != 0
+    assert "YYYY-MM-DD" in done.output
+    assert not any(card["company"] == "Handmade Co"
+                   for column in board.board()["columns"] for card in column["cards"])
+
+
 def test_a_greenhouse_posting_with_only_an_update_date_has_no_posting_date(workspace):
     watch_only(workspace, [{"name": "Green Co", "ats": "greenhouse", "token": "greenco"}])
     listed = {"jobs": [

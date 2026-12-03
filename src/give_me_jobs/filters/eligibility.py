@@ -57,10 +57,12 @@ DESC_POSITIVE_STRONG = [
     r"\bremote\s*(?:\(|-|–|,|from|in)?\s*(?:brazil|brasil|latam|latin america|south america)\b",
     r"\b(?:brazil|brasil)\b[^.\n]{0,40}\b(?:entity|eor|employer of record|clt|pj|contractor)\b",
 ]
+EMPLOYER_OF_RECORD = r"\bemployer of record\b|\beor\b|\bdeel\b|\bremote\.com\b|\boyster\b"  # hiring through one
 DESC_POSITIVE_WEAK = [(r"\bbrazil\b|\bbrasil\b", "Brazil"), (r"\blatam\b|\blatin america\b|\bsouth america\b", "LATAM"),
                       (r"\b(?:utc|gmt)\s?[-−]\s?3\b|\bbrt\b", "UTC-3 time zone"),
-                      (r"\bemployer of record\b|\beor\b|\bdeel\b|\bremote\.com\b|\boyster\b", "employer-of-record hiring")]
+                      (EMPLOYER_OF_RECORD, "employer-of-record hiring")]
 OFFICE_WORDS = ["hybrid", "on-site", "onsite", "on site", "in-office", "in office", "office-based"]
+OFFICE_WORKPLACES = ("hybrid", "onsite", "on-site", "in office")
 
 
 @dataclass
@@ -78,7 +80,7 @@ def _has(text: str, term: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text))
 
 
-def _snippet(original: str, where: list[int], m: re.Match, pad: int = 60) -> str:
+def snippet(original: str, where: list[int], m: re.Match, pad: int = 60) -> str:
     """The posting's words around a match in its folded text (see textutil.fold_map), in their original case."""
     s, e = max(0, m.start() - pad), min(len(where), m.end() + pad)
     return "…" + as_written(original, where, s, e).replace("\n", " ").strip() + "…"
@@ -91,7 +93,28 @@ def _named(original: str, term: str) -> str:
     return as_written(original, where, *m.span()) if m else term
 
 
-ON_LOCATION = "Location on the posting: {0}"
+ON_LOCATION = "Location on the posting: {0}"  # evidence from the location field, as written
+SAYS = "The posting says: {0}"  # evidence from the description: the posting's own words
+
+
+def on_location(location: str) -> str:
+    """Evidence from the posting's location field, as written."""
+    return ON_LOCATION.format(location)
+
+
+def says(words: str) -> str:
+    """Evidence from the posting's description: its own words (a snippet or a quote)."""
+    return SAYS.format(words)
+
+
+def office(location: str | None, workplace: str | None) -> bool:
+    """Whether the location field or the workplace asks for office attendance (hybrid, on-site, in office)."""
+    return any(w in fold(location) for w in OFFICE_WORDS) or fold(workplace) in OFFICE_WORKPLACES
+
+
+def us_states(location: str | None) -> set[str]:
+    """The US states a location field names, by their two-letter codes ("San Francisco, CA")."""
+    return set(re.findall(r",\s*([A-Z]{2})\b", location or "")) & US_STATES
 
 
 STATE = "{0} (a US state)"
@@ -101,7 +124,7 @@ def _places(location: str, other: list[str]) -> str:
     """The places a location field names, as it writes them, in the order written."""
     named = []
     for term in other:
-        place = term if term.endswith("(a US state)") else _named(location, term)
+        place = term if term.endswith(STATE.format("")) else _named(location, term)
         if place.lower() not in [n.lower() for n in named]:
             named.append(place)
     folded = fold(location)
@@ -121,21 +144,20 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
     loc_latam = any(_has(loc, t) for t in LATAM_TERMS)
     loc_global = any(_has(loc, t) for t in GLOBAL_TERMS)
     loc_remote = "remote" in loc or "remoto" in loc or wp == "remote" or "remote" in wp
-    loc_office = any(w in loc for w in OFFICE_WORDS) or wp in ("hybrid", "onsite", "on-site", "in office")
+    loc_office = office(loc_raw, workplace)
     other = [c for c in OTHER_COUNTRIES if _has(loc, c)] + [r for r in OTHER_REGIONS if _has(loc, r)]
     if "northamerica" in loc:
         other.append("north america")
-    states = {m for m in re.findall(r",\s*([A-Z]{2})\b", loc_raw)} & US_STATES
-    other += [STATE.format(s) for s in sorted(states)]
+    other += [STATE.format(s) for s in sorted(us_states(loc_raw))]
 
     hard_neg = []
     for pat, label in HARD_NEGATIVE:
         m = re.search(pat, desc)
         if m:
             region = as_written(description, where, *m.span(1)) if m.lastindex else ""
-            hard_neg.append(label.format(region.strip()) + f": {_snippet(description, where, m)}")
-    office_neg = [_snippet(description, where, m) for p in OFFICE_NEGATIVE for m in [re.search(p, desc)] if m]
-    strong_pos = ["The posting says: " + _snippet(description, where, m)
+            hard_neg.append(label.format(region.strip()) + f": {snippet(description, where, m)}")
+    office_neg = [snippet(description, where, m) for p in OFFICE_NEGATIVE for m in [re.search(p, desc)] if m]
+    strong_pos = [says(snippet(description, where, m))
                   for p in DESC_POSITIVE_STRONG for m in [re.search(p, desc)] if m]
     weak_pos = [label for p, label in DESC_POSITIVE_WEAK if re.search(p, desc)]
 
@@ -150,7 +172,7 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
 
     # 2) Explicit Brazil / LATAM in the structured location
     if loc_br or loc_latam:
-        ev.append(ON_LOCATION.format(loc_raw))
+        ev.append(on_location(loc_raw))
         if loc_br and not loc_remote and not loc_latam:
             if wp in ("", "unspecified"):
                 return Eligibility("LIKELY", ev, notes + ["A Brazil location, but it doesn't say whether the role is remote"])
@@ -161,7 +183,7 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
     # 3) Restricted to other countries/regions
     if other and not loc_global:
         if strong_pos:
-            return Eligibility("LIKELY", [ON_LOCATION.format(loc_raw)] + strong_pos[:1],
+            return Eligibility("LIKELY", [on_location(loc_raw)] + strong_pos[:1],
                                notes + ["The location names other countries, but the description mentions hiring "
                                         "in Brazil or LATAM"])
         return Eligibility("INELIGIBLE", [f"Only hires in: {_places(loc_raw, other)}"], notes)
@@ -171,7 +193,7 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
 
     # 4) Worldwide
     if loc_global:
-        ev.append(ON_LOCATION.format(loc_raw))
+        ev.append(on_location(loc_raw))
         if other:
             notes.append(f"Also names: {_places(loc_raw, other)}")
             return Eligibility("LIKELY", ev, notes)

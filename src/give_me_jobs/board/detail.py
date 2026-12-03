@@ -30,8 +30,7 @@ from ..ats_match import ats_of
 def _eligibility(row) -> dict:
     """The Eligibility verdict, and the posting's own words it rests on; next to it, each location tag with the
     posting's words behind it (card-glance 04)."""
-    return {"verdict": wording.eligibility(row["eligibility"]), "evidence": location.evidence(row),
-            "tags": location.tags_with_evidence(row)}
+    return {"verdict": wording.eligibility(row["eligibility"]), **location.shown(row)}
 
 
 def _pairs(evidence: list[dict], bullets: dict[str, str]) -> list[dict]:

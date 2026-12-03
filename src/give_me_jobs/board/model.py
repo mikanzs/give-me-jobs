@@ -110,8 +110,7 @@ def dropped(row, settings) -> str:
         return "Filtered out: not a role you're searching for" + (
             f" (the title contains '{title['words']}')" if title else "")
     if row["eligibility"] == "INELIGIBLE":
-        said = "; ".join(location.evidence(row))
-        return f"Filtered out: {wording.eligibility(row['eligibility'])}" + (f" ({said})" if said else "")
+        return f"Filtered out: {wording.eligibility_evidence(row)}"
     return "Filtered out"
 
 

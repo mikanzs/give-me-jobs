@@ -465,6 +465,7 @@ function renderCard(card, where) {
   const node = el("article", "card");
   node.dataset.key = card.key;
   node.tabIndex = 0;  // Enter or Space expands or collapses it, like a click
+  node.setAttribute("role", "button");  // so its aria-expanded is announced: the card itself is the toggle
   const names = el("div", "card-names");
   names.append(el("div", "company", card.company), el("div", "title", card.title));
   const head = el("div", "card-head");

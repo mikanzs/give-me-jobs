@@ -15,9 +15,14 @@ See spec: Card at a glance (Posting date; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Cards show the date and how long ago, or "Posting date not given"
-- [ ] Card and Latest search wording come from one place
-- [ ] Manual adds and Greenhouse postings with only an update date have no posting date, and aren't age-filtered
-- [ ] Design check done
+- [x] Cards show the date and how long ago, or "Posting date not given"
+- [x] Card and Latest search wording come from one place
+- [x] Manual adds and Greenhouse postings with only an update date have no posting date, and aren't age-filtered
+- [x] Design check done
+
+## Comments
+
+- Implemented in ticket commit 975e535; merged into `spec/card-glance` in merge commit 44c66f7. Suite 739 passed.
+  Design check reviewed by the orchestrator. Latest search now shows the same full wording as cards.

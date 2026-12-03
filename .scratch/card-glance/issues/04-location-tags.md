@@ -29,7 +29,7 @@ See spec: Card at a glance (Location tags; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Table tests cover Brazil-only, LATAM, worldwide, US + LATAM, US-only (filtered out) and a Brazilian location with no remote statement
 - [ ] Cards and Latest search rows show the tags; the detail shows each tag's evidence

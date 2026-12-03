@@ -9,30 +9,26 @@ from datetime import datetime
 
 from .. import wording
 from ..ats_match import ats_of
-from ..explanation import BANDS, fit_of
+from ..explanation import fit_of
 from . import ats as board_ats
-from .model import _days_ago, _iso_day, _moment, card_key, dropped
-
-
-def _age(published: str | None, now: datetime) -> str:
-    """How long ago the posting was published."""
-    day = _iso_day(published)
-    return f"Posted {_days_ago((now.date() - day).days)}" if day else "Posting date not given"
+from . import location
+from .model import _moment, card_key, dropped, fit_summary, posted
 
 
 def _row(row, settings, now: datetime) -> dict:
     """One Job as its row shows it: company, title and source; its Fit score with its word; its ATS match, only once
-    one has been calculated; its Eligibility; and the posting's age."""
+    one has been calculated; its Eligibility; the posting's age; and its location tags."""
     out = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
            "source": wording.source(row["source"])}
     fit = fit_of(row, settings.thresholds)
     if fit:
-        out["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
+        out["fit"] = fit_summary(fit)  # card-glance 02: as its card shows it
     ats = board_ats.summary(ats_of(row))  # job-board 13: as its card shows it
     if ats:
         out["ats"] = ats
     out["eligibility"] = wording.eligibility(row["eligibility"])
-    out["age"] = _age(row["published_at"], now)
+    out["age"] = posted(row["published_at"], now)  # card-glance 03: as its card says it
+    out["location_tags"] = location.tags(row)  # card-glance 04: as its card shows them
     return out
 
 

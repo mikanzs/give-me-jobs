@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 
 from ..models import Job, detect_ats
-from ..textutil import html_to_text, today
+from ..textutil import html_to_text
 from . import ats_boards, remote_boards
 from .base import HTTP
 
@@ -100,4 +100,4 @@ def job_from_url(url: str, http: HTTP | None = None, company: str = "", jd_text:
             raise RuntimeError(f"Could not fetch {url} ({e}). Save the job description to a .txt file and pass --jd-file.")
     return Job(source="manual", external_id=re.sub(r"\W+", "", url)[-40:], company=company or "Unknown",
                title=title[:120] or "Unknown title", url=url, apply_url=url, description=text[:60000],
-               published_at=today(), ats=ats)
+               ats=ats)  # no posting date: the page gives none, and today's would be invented

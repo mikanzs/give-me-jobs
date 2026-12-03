@@ -31,6 +31,24 @@ def fold(s: str | None) -> str:
     return "".join(c for c in s if not unicodedata.combining(c)).lower()
 
 
+def fold_map(s: str | None) -> tuple[str, list[int]]:
+    """`fold(s)`, with where each of its characters comes from in `s` (so a match in the folded text can be quoted
+    from the original, in its own case and accents)."""
+    folded, where = [], []
+    for i, c in enumerate(s or ""):
+        for f in fold(c):
+            folded.append(f)
+            where.append(i)
+    return "".join(folded), where
+
+
+def as_written(original: str, where: list[int], start: int, end: int) -> str:
+    """The original text behind the folded span [start, end) (see `fold_map`)."""
+    if start >= end:
+        return ""
+    return original[where[start]:where[end - 1] + 1]
+
+
 LIST_MARKS = "-*•·"  # the marks a list item may start with
 
 

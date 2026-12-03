@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from give_me_jobs import db, runs
 
-from helpers import jobs_file, texts
+from helpers import day_words, jobs_file, posted_words, texts
 
 ACME, PAYLATAM, GRINGO, SAASY, TIMEZONECO, TRAPPY, OLDCO = 0, 2, 3, 4, 8, 9, 10  # sample jobs
 
@@ -40,8 +40,10 @@ def test_the_latest_search_lists_the_jobs_first_found_in_the_latest_run_ranked_b
     trappy = search["jobs"][0]
     assert {k: v for k, v in trappy.items() if k != "key"} == {
         "company": "Trappy", "title": "Senior Product Manager", "source": "Lever",
-        "fit": {"score": 91, "word": "Excellent"}, "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
-        "eligibility": "Hires where you live", "age": "Posted 2 days ago"}
+        "fit": {"score": 91, "word": "Excellent", "chance": "high"},
+        "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
+        "eligibility": "Hires where you live", "age": posted_words(2, "2 days ago"),
+        "location_tags": ["International", "Remote: LATAM"]}
     assert search["jobs"][2]["eligibility"] == "Likely hires where you live"
     assert search["jobs"][2]["source"] == "We Work Remotely"
 
@@ -56,11 +58,12 @@ def test_filtered_out_jobs_are_apart_and_each_says_why(app, tmp_path, board):
     assert list(filtered) == ["Gringo Corp", "SaaSy", "OldCo"]  # in the order found
     assert filtered["SaaSy"]["reason"] == "Not a role you're searching for (the title contains 'product marketing')"
     assert filtered["OldCo"]["reason"] == "The posting was 40 days old (your limit is 14 days)"
-    assert filtered["OldCo"]["age"] == "Posted 5 weeks ago"
-    assert filtered["Gringo Corp"]["reason"] == "Doesn't hire where you live (location restricted to: us)"
+    assert filtered["OldCo"]["age"] == posted_words(40, "5 weeks ago")
+    assert filtered["Gringo Corp"]["reason"] == "Doesn't hire where you live (Only hires in: US)"
     assert {k: v for k, v in filtered["Gringo Corp"].items() if k not in ("key", "reason")} == {
         "company": "Gringo Corp", "title": "Senior Product Manager", "source": "Ashby",
-        "eligibility": "Doesn't hire where you live", "age": "Posted 2 days ago"}  # never scored: no Fit, no ATS
+        "eligibility": "Doesn't hire where you live", "age": posted_words(2, "2 days ago"),
+        "location_tags": []}  # never scored: no Fit, no ATS; open only to the US: no Remote: US
 
 
 def _at(monkeypatch, days_ago: int, hour: int, minute: int) -> datetime:
@@ -83,7 +86,7 @@ def test_earlier_runs_can_be_picked_newest_first(app, tmp_path, board, monkeypat
     assert [{k: v for k, v in run.items() if k != "key"} for run in latest["runs"]] == [
         {"when": "today at 07:00", "mode": "Dry run", "status": "Finished", "found": "No new Jobs"},
         {"when": "yesterday at 08:05", "mode": "Assisted", "status": "Finished", "found": "1 new Job"},
-        {"when": f"{first:%b} {first.day}, {first.year} at 09:30", "mode": "Dry run", "status": "Finished",
+        {"when": f"{day_words(first)} at 09:30", "mode": "Dry run", "status": "Finished",
          "found": "2 new Jobs"}]
     assert latest["run"] == latest["runs"][0]["key"] and latest["jobs"] == latest["filtered"] == []
 

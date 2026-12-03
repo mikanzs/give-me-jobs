@@ -44,6 +44,17 @@ _Avoid_: alert
 Whether someone living where the candidate lives can actually be hired for a Job, with the posting's own words as evidence.
 _Avoid_: remote-friendly
 
+**Location tag**:
+A short label on a Job saying where the employer hires, read by rules from the posting's location, workplace and
+description, each with the posting's own words behind it, and shown only when the posting says so:
+- **National**: a Brazil-based role (a Brazilian location, a Brazilian entity, or a CLT/PJ contract);
+- **International**: an employer abroad hiring remotely (from LATAM, anywhere or the US, or through an employer of
+  record). At most one of National and International;
+- **Remote: Brazil**, **Remote: LATAM**, **Remote: US**, **Remote: anywhere**: the employer hires remotely from there.
+  A Job can carry several. Remote: US shows only on Jobs that pass Eligibility: Jobs open only to the US stay
+  filtered out.
+_Avoid_: remote-friendly, region, location badge
+
 **Fit score**:
 A 0-100 judgement of whether a Job is right for the candidate, given their record and Preferences.
 _Avoid_: match, rating

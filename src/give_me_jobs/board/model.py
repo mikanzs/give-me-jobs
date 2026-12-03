@@ -11,6 +11,8 @@ from ..actions import NOT_INTERESTED
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
+from . import chance
+from . import location
 
 COLUMNS = [  # (key, name, side): the key is the page's handle on a column, the name what the Candidate reads
     ("qualified", "Qualified", "before"), ("review", "Review", "before"), ("ready", "Ready", "before"),
@@ -108,7 +110,7 @@ def dropped(row, settings) -> str:
         return "Filtered out: not a role you're searching for" + (
             f" (the title contains '{title['words']}')" if title else "")
     if row["eligibility"] == "INELIGIBLE":
-        return f"Filtered out: {wording.eligibility_evidence(row['eligibility'], row['eligibility_evidence'])}"
+        return f"Filtered out: {wording.eligibility_evidence(row)}"
     return "Filtered out"
 
 
@@ -176,8 +178,9 @@ def _days_ago(days: int) -> str:
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
-def _day(d: date) -> str:
-    return f"{MONTHS[d.month - 1]} {d.day}, {d.year}"
+def day(d: date) -> str:
+    """A day as the board says it everywhere ("12 Nov 2026")."""
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
 
 
 def _iso_day(text: str | None) -> date | None:
@@ -187,11 +190,21 @@ def _iso_day(text: str | None) -> date | None:
         return None
 
 
+def posted(published: str | None, now: datetime) -> dict:
+    """When the source published the posting and how long ago, as two parts the page shows apart ({"date": "Posted
+    12 Nov 2026", "age": "3 weeks ago"}), or {"date": "Posting date not given"}. Cards and Latest search rows say it
+    in these words (card-glance 03)."""
+    on = _iso_day(published)
+    if on is None:
+        return {"date": "Posting date not given"}
+    return {"date": f"Posted {day(on)}", "age": _days_ago((now.date() - on).days)}
+
+
 def follow_up(on: date, today: date) -> dict:
     """When to follow up on an Application with no Response yet, and whether it is due."""
     if on > today:
-        return {"text": f"Follow up on {_day(on)}", "due": False}
-    return {"text": "Follow up today" if on == today else f"Follow-up due since {_day(on)}", "due": True}
+        return {"text": f"Follow up on {day(on)}", "due": False}
+    return {"text": "Follow up today" if on == today else f"Follow-up due since {day(on)}", "due": True}
 
 
 def _times(card: dict, where: str, events: list, application, now: datetime) -> None:
@@ -212,8 +225,8 @@ def _times(card: dict, where: str, events: list, application, now: datetime) -> 
 
 def _moment(at: datetime, now: datetime) -> str:
     days = (now.date() - at.date()).days
-    day = "today" if days == 0 else "yesterday" if days == 1 else _day(at.date())
-    return f"{day} at {at:%H:%M}"
+    said = "today" if days == 0 else "yesterday" if days == 1 else day(at.date())
+    return f"{said} at {at:%H:%M}"
 
 
 def header(run: dict | None, now: datetime) -> dict:
@@ -236,7 +249,7 @@ def board(tracker, settings, now: datetime) -> dict:
     for row in tracker.jobs():
         application = applications.get(row["uid"])
         where = column(row, application)
-        card = _card(row, settings)
+        card = _card(row, settings, now)
         if where == "needs_you":
             card["reason"] = needs(row, questions.get(row["uid"], 0))
         elif where == "closed":
@@ -251,13 +264,20 @@ def board(tracker, settings, now: datetime) -> dict:
             "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]}}
 
 
-def _card(row, settings) -> dict:
-    """A Job's card: company and title; its Fit score with its word, with the top strengths and lacking items of
-    its explanation; and its ATS match, only once one has been calculated."""
-    card = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"]}
+def fit_summary(fit: dict) -> dict:
+    """The Fit score on a card or a Latest search row: the score, its word and its chance (card-glance 02)."""
+    return {"score": fit["total"], "word": BANDS[fit["band"]], "chance": chance.of_fit(fit["band"])}
+
+
+def _card(row, settings, now: datetime) -> dict:
+    """A Job's card: company and title; its Fit score with its word and chance, with the top strengths and lacking
+    items of its explanation; its ATS match, only once one has been calculated; when its posting was published; and
+    its location tags."""
+    card = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
+            "posted": posted(row["published_at"], now), "location_tags": location.tags(row)}  # card-glance 04
     fit = fit_of(row, settings.thresholds)
     if fit:
-        card["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
+        card["fit"] = fit_summary(fit)
         card["strengths"] = [s["text"] for s in fit["strengths"]]
         card["lacking"] = [x["text"] for x in fit["lacking"]]
     ats = board_ats.summary(ats_of(row))  # job-board 13

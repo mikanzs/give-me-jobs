@@ -22,7 +22,7 @@ def parse_greenhouse(j: dict, company: str, token: str) -> Job:
         url=j.get("absolute_url", ""), apply_url=embed,
         location=" | ".join(x for x in [loc, offices, meta] if x),
         description=html_to_text(j.get("content")),
-        published_at=parse_date(j.get("first_published") or j.get("updated_at")), ats="greenhouse",
+        published_at=parse_date(j.get("first_published")), ats="greenhouse",
         tags=[d.get("name", "") for d in j.get("departments") or []],
     )
 
@@ -43,6 +43,7 @@ def parse_lever(j: dict, company: str) -> Job:
         url=j.get("hostedUrl", ""), apply_url=j.get("applyUrl") or (j.get("hostedUrl", "") + "/apply"),
         location=" | ".join(x for x in [*locs, j.get("country") or ""] if x),
         workplace=(j.get("workplaceType") or "").replace("unspecified", ""),
+        # Lever's public API gives no publication date: createdAt (when the posting was created) is the closest one
         description=desc, published_at=parse_date(j.get("createdAt")), ats="lever",
         tags=[cats.get("team", ""), cats.get("department", ""), cats.get("commitment", "")],
     )

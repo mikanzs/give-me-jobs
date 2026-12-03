@@ -4,6 +4,7 @@ board; every Candidate-facing line uses these words instead."""
 from __future__ import annotations
 
 from . import records
+from .filters import eligibility as rules
 
 STAGES = {"new": "New (not scored yet)", "qualified": "Qualified", "review": "In the review queue",
           "prepared": "Ready", "blocked": "Blocked", "manual": "Manual (you apply on the employer's site)",
@@ -39,10 +40,24 @@ def eligibility(code: str | None) -> str:
     return ELIGIBILITY.get(code or "", "Not checked yet")
 
 
-def eligibility_evidence(code: str | None, evidence: str | None) -> str:
-    """A Job's Eligibility in plain words, with the evidence stored with it (see records.eligibility_summary)."""
-    said = "; ".join(records.eligibility_evidence(code, evidence))
-    return f"{eligibility(code)} ({said})" if said and said != code else eligibility(code)
+def eligibility_said(row, now: "rules.Eligibility | None" = None) -> list[str]:
+    """The evidence a Job's Eligibility rests on, as every Candidate-facing line words it. When the rules still reach
+    the stored verdict, their words now (plain, quoting the posting as written), so evidence stored in older words
+    reads the same; otherwise (a verdict the AI gave) the words stored with it. `now`: the rules' Eligibility of the
+    posting, when it has already been worked out."""
+    code = row["eligibility"]
+    if not code:
+        return []
+    now = now or rules.check(row["location"], row["workplace"], row["description"])
+    if now.status == code:
+        return now.evidence + now.notes
+    return records.eligibility_evidence(code, row["eligibility_evidence"])
+
+
+def eligibility_evidence(row) -> str:
+    """A Job's Eligibility in plain words, with the evidence it rests on (`gmj show`, a filtered-out card)."""
+    said = "; ".join(eligibility_said(row))
+    return f"{eligibility(row['eligibility'])} ({said})" if said else eligibility(row["eligibility"])
 
 
 def prepared(status: str) -> str:

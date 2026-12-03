@@ -16,20 +16,20 @@ from .. import cover_letter, records, wording
 from ..actions import BY_YOU, NOT_INTERESTED
 from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
-from ..explanation import BANDS, GAP_WORDS, METHOD_WORDS, fit_of
+from ..explanation import GAP_WORDS, METHOD_WORDS, fit_of
 from ..profile import Profile, Taxonomy
 from . import questions
 from . import model
 from .model import _moment, card_key
 from . import ats as board_ats
+from . import location
 from ..ats_match import ats_of
 
 
 def _eligibility(row) -> dict:
-    """The Eligibility verdict, and the posting's own words it rests on."""
-    code = row["eligibility"]
-    return {"verdict": wording.eligibility(code),
-            "evidence": records.eligibility_evidence(code, row["eligibility_evidence"]) if code else []}
+    """The Eligibility verdict, and the posting's own words it rests on; next to it, each location tag with the
+    posting's words behind it (card-glance 04)."""
+    return {"verdict": wording.eligibility(row["eligibility"]), **location.shown(row)}
 
 
 def _pairs(evidence: list[dict], bullets: dict[str, str]) -> list[dict]:
@@ -43,7 +43,8 @@ def _fit(fit: dict, bullets: dict[str, str]) -> dict:
     with their evidence pairs, the lacking items, the gaps by kind, and what the score can't know."""
     gaps = [{"kind": words, "terms": [g["term"] for g in fit["gaps"] if g["kind"] == kind]}
             for kind, words in GAP_WORDS.items()]
-    return {"score": fit["total"], "word": BANDS[fit["band"]], "method": METHOD_WORDS[fit["method"]].capitalize(),
+    method = METHOD_WORDS[fit["method"]]  # "AI scoring" keeps its capitals: capitalize() would lower them
+    return {**model.fit_summary(fit), "method": method[:1].upper() + method[1:],
             "components": [{"label": c["label"], "points": c["points"], "weight": c["weight"], "found": c["found"],
                             "lacking": c["lacking"], "evidence": _pairs(c["evidence"], bullets)}
                            for c in fit["components"]],

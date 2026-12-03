@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 
 from .. import records
-from ..textutil import fold
+from ..textutil import as_written, fold, fold_map
 
 BR_CITIES = ["sao paulo", "rio de janeiro", "brasilia", "belo horizonte", "curitiba", "florianopolis", "porto alegre",
              "recife", "campinas", "salvador", "fortaleza", "goiania", "manaus", "belem", "sao luis"]  # large cities
@@ -36,13 +36,13 @@ US_STATES = {"CA", "NY", "TX", "WA", "IL", "CO", "FL", "GA", "OR", "NJ", "VA", "
 
 _REGION_ALT = r"(?:the\s+)?(?:u\.?s\.?a?\.?|united states|canada|uk|united kingdom|england|europe|the eu|eu|emea|apac|india|germany|spain|portugal|france|netherlands|ireland|poland|israel|australia|mexico|colombia|argentina|chile|north america|us or canada|us/canada|us and canada)"
 HARD_NEGATIVE = [
-    (rf"\b(?:must|need to|needs to|required to|have to|should)\s+(?:be\s+)?(?:currently\s+)?(?:located|based|reside|residing|live|living|a resident)\s+(?:in|within)\s+({_REGION_ALT})\b", "must be located in {0}"),
-    (rf"\b(?:only|exclusively)\s+(?:open|available|accepting\s+applications?|considering\s+candidates)\s+(?:to|for|from)?\s*(?:candidates|applicants|residents|people)?\s*(?:based|located|residing)?\s*(?:in|within)\s+({_REGION_ALT})\b", "only open to {0}"),
-    (r"\b((?:us|u\.s\.|usa|united states|canada|uk|eu|emea|europe|apac)[\s-]+only)\b", "{0}"),
-    (rf"\b(?:legally\s+)?(?:authori[sz]ed|eligible)\s+to\s+work\s+in\s+({_REGION_ALT})\b", "requires work authorization: {0}"),
-    (r"\brelocat(?:e|ion)\b[^.\n]{0,40}\b(?:required|mandatory|is a must|needed|expected)\b", "relocation required"),
-    (r"\bwilling(?:ness)?\s+to\s+relocate\b", "relocation expected"),
-    (r"\b(?:not|unable to)\s+(?:able\s+to\s+)?(?:hire|consider|sponsor)[^.\n]{0,40}\boutside\s+(?:of\s+)?(?:the\s+)?(us|u\.s\.|united states|uk|eu|europe|canada)\b", "cannot hire outside {0}"),
+    (rf"\b(?:must|need to|needs to|required to|have to|should)\s+(?:be\s+)?(?:currently\s+)?(?:located|based|reside|residing|live|living|a resident)\s+(?:in|within)\s+({_REGION_ALT})\b", "Must be located in {0}"),
+    (rf"\b(?:only|exclusively)\s+(?:open|available|accepting\s+applications?|considering\s+candidates)\s+(?:to|for|from)?\s*(?:candidates|applicants|residents|people)?\s*(?:based|located|residing)?\s*(?:in|within)\s+({_REGION_ALT})\b", "Only open to {0}"),
+    (r"\b((?:us|u\.s\.|usa|united states|canada|uk|eu|emea|europe|apac)[\s-]+only)\b", "Says {0}"),
+    (rf"\b(?:legally\s+)?(?:authori[sz]ed|eligible)\s+to\s+work\s+in\s+({_REGION_ALT})\b", "Requires work authorization in {0}"),
+    (r"\brelocat(?:e|ion)\b[^.\n]{0,40}\b(?:required|mandatory|is a must|needed|expected)\b", "Requires relocation"),
+    (r"\bwilling(?:ness)?\s+to\s+relocate\b", "Expects relocation"),
+    (r"\b(?:not|unable to)\s+(?:able\s+to\s+)?(?:hire|consider|sponsor)[^.\n]{0,40}\boutside\s+(?:of\s+)?(?:the\s+)?(us|u\.s\.|united states|uk|eu|europe|canada)\b", "Can't hire outside {0}"),
 ]
 OFFICE_NEGATIVE = [
     r"\b(?:\d|one|two|three|four)\s+days?\s+(?:a|per|each)\s+week\s+(?:in|at)\s+(?:the|our)\s+office\b",
@@ -57,10 +57,12 @@ DESC_POSITIVE_STRONG = [
     r"\bremote\s*(?:\(|-|–|,|from|in)?\s*(?:brazil|brasil|latam|latin america|south america)\b",
     r"\b(?:brazil|brasil)\b[^.\n]{0,40}\b(?:entity|eor|employer of record|clt|pj|contractor)\b",
 ]
+EMPLOYER_OF_RECORD = r"\bemployer of record\b|\beor\b|\bdeel\b|\bremote\.com\b|\boyster\b"  # hiring through one
 DESC_POSITIVE_WEAK = [(r"\bbrazil\b|\bbrasil\b", "Brazil"), (r"\blatam\b|\blatin america\b|\bsouth america\b", "LATAM"),
                       (r"\b(?:utc|gmt)\s?[-−]\s?3\b|\bbrt\b", "UTC-3 time zone"),
-                      (r"\bemployer of record\b|\beor\b|\bdeel\b|\bremote\.com\b|\boyster\b", "employer-of-record hiring")]
+                      (EMPLOYER_OF_RECORD, "employer-of-record hiring")]
 OFFICE_WORDS = ["hybrid", "on-site", "onsite", "on site", "in-office", "in office", "office-based"]
+OFFICE_WORKPLACES = ("hybrid", "onsite", "on-site", "in office")
 
 
 @dataclass
@@ -78,16 +80,62 @@ def _has(text: str, term: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text))
 
 
-def _snippet(text: str, m: re.Match, pad: int = 60) -> str:
-    s, e = max(0, m.start() - pad), min(len(text), m.end() + pad)
-    return "…" + text[s:e].replace("\n", " ").strip() + "…"
+def snippet(original: str, where: list[int], m: re.Match, pad: int = 60) -> str:
+    """The posting's words around a match in its folded text (see textutil.fold_map), in their original case."""
+    s, e = max(0, m.start() - pad), min(len(where), m.end() + pad)
+    return "…" + as_written(original, where, s, e).replace("\n", " ").strip() + "…"
+
+
+def _named(original: str, term: str) -> str:
+    """How the location field writes a place it names (the term as found, in its original case)."""
+    folded, where = fold_map(original)
+    m = re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", folded)
+    return as_written(original, where, *m.span()) if m else term
+
+
+ON_LOCATION = "Location on the posting: {0}"  # evidence from the location field, as written
+SAYS = "The posting says: {0}"  # evidence from the description: the posting's own words
+
+
+def on_location(location: str) -> str:
+    """Evidence from the posting's location field, as written."""
+    return ON_LOCATION.format(location)
+
+
+def says(words: str) -> str:
+    """Evidence from the posting's description: its own words (a snippet or a quote)."""
+    return SAYS.format(words)
+
+
+def office(location: str | None, workplace: str | None) -> bool:
+    """Whether the location field or the workplace asks for office attendance (hybrid, on-site, in office)."""
+    return any(w in fold(location) for w in OFFICE_WORDS) or fold(workplace) in OFFICE_WORKPLACES
+
+
+def us_states(location: str | None) -> set[str]:
+    """The US states a location field names, by their two-letter codes ("San Francisco, CA")."""
+    return set(re.findall(r",\s*([A-Z]{2})\b", location or "")) & US_STATES
+
+
+STATE = "{0} (a US state)"
+
+
+def _places(location: str, other: list[str]) -> str:
+    """The places a location field names, as it writes them, in the order written."""
+    named = []
+    for term in other:
+        place = term if term.endswith(STATE.format("")) else _named(location, term)
+        if place.lower() not in [n.lower() for n in named]:
+            named.append(place)
+    folded = fold(location)
+    return ", ".join(sorted(named, key=lambda n: folded.find(fold(n.split(" (")[0]))))
 
 
 def check(location: str, workplace: str, description: str) -> Eligibility:
     loc_raw = location or ""
     loc = fold(loc_raw).replace("north america", "northamerica")  # so 'americas' doesn't match it
     wp = fold(workplace)
-    desc = fold(description)
+    desc, where = fold_map(description)
     ev: list[str] = []
     notes: list[str] = []
 
@@ -96,66 +144,66 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
     loc_latam = any(_has(loc, t) for t in LATAM_TERMS)
     loc_global = any(_has(loc, t) for t in GLOBAL_TERMS)
     loc_remote = "remote" in loc or "remoto" in loc or wp == "remote" or "remote" in wp
-    loc_office = any(w in loc for w in OFFICE_WORDS) or wp in ("hybrid", "onsite", "on-site", "in office")
+    loc_office = office(loc_raw, workplace)
     other = [c for c in OTHER_COUNTRIES if _has(loc, c)] + [r for r in OTHER_REGIONS if _has(loc, r)]
     if "northamerica" in loc:
         other.append("north america")
-    states = {m for m in re.findall(r",\s*([A-Z]{2})\b", loc_raw)} & US_STATES
-    if states:
-        other.append("US state " + "/".join(sorted(states)))
+    other += [STATE.format(s) for s in sorted(us_states(loc_raw))]
 
     hard_neg = []
     for pat, label in HARD_NEGATIVE:
         m = re.search(pat, desc)
         if m:
-            region = m.group(1) if m.lastindex else ""
-            hard_neg.append(label.format(region.strip()) + f" [{_snippet(desc, m)}]")
-    office_neg = [_snippet(desc, m) for p in OFFICE_NEGATIVE for m in [re.search(p, desc)] if m]
-    strong_pos = [_snippet(desc, m) for p in DESC_POSITIVE_STRONG for m in [re.search(p, desc)] if m]
+            region = as_written(description, where, *m.span(1)) if m.lastindex else ""
+            hard_neg.append(label.format(region.strip()) + f": {snippet(description, where, m)}")
+    office_neg = [snippet(description, where, m) for p in OFFICE_NEGATIVE for m in [re.search(p, desc)] if m]
+    strong_pos = [says(snippet(description, where, m))
+                  for p in DESC_POSITIVE_STRONG for m in [re.search(p, desc)] if m]
     weak_pos = [label for p, label in DESC_POSITIVE_WEAK if re.search(p, desc)]
 
     if re.search(r"\b(?:pst|pt|pacific time)\b[^.\n]{0,40}\b(?:hours|overlap|time ?zone)\b", desc):
-        notes.append("expects Pacific-time overlap (BRT is UTC-3; 9-17 PT = 13-21 BRT)")
+        notes.append("Expects overlap with Pacific time (9:00-17:00 Pacific is 13:00-21:00 in Brasília)")
 
     # 1) Office attendance / relocation
     if loc_office and not (loc_remote and (loc_br or loc_latam or loc_global)):
-        return Eligibility("INELIGIBLE", [f"office attendance in location field: '{loc_raw}'"], notes)
+        return Eligibility("INELIGIBLE", [f"The location on the posting asks for office attendance: {loc_raw}"], notes)
     if office_neg and not (loc_br or loc_latam):
-        return Eligibility("INELIGIBLE", ["office attendance required " + office_neg[0]], notes)
+        return Eligibility("INELIGIBLE", ["The posting asks for office attendance: " + office_neg[0]], notes)
 
     # 2) Explicit Brazil / LATAM in the structured location
     if loc_br or loc_latam:
-        ev.append(f"location field: '{loc_raw}'")
+        ev.append(on_location(loc_raw))
         if loc_br and not loc_remote and not loc_latam:
             if wp in ("", "unspecified"):
-                return Eligibility("LIKELY", ev, notes + ["Brazil location but remote status not stated"])
+                return Eligibility("LIKELY", ev, notes + ["A Brazil location, but it doesn't say whether the role is remote"])
         if hard_neg and not loc_br:
-            return Eligibility("UNCLEAR", ev + hard_neg, notes + ["LATAM location contradicts description"])
+            return Eligibility("UNCLEAR", ev + hard_neg, notes + ["The description contradicts the LATAM location"])
         return Eligibility("ELIGIBLE", ev + strong_pos[:1], notes)
 
     # 3) Restricted to other countries/regions
     if other and not loc_global:
         if strong_pos:
-            return Eligibility("LIKELY", [f"location field: '{loc_raw}'"] + strong_pos[:1],
-                               notes + ["location lists other countries but description mentions Brazil/LATAM hiring"])
-        return Eligibility("INELIGIBLE", [f"location restricted to: {', '.join(sorted(set(other)))}"], notes)
+            return Eligibility("LIKELY", [on_location(loc_raw)] + strong_pos[:1],
+                               notes + ["The location names other countries, but the description mentions hiring "
+                                        "in Brazil or LATAM"])
+        return Eligibility("INELIGIBLE", [f"Only hires in: {_places(loc_raw, other)}"], notes)
 
     if hard_neg:
         return Eligibility("INELIGIBLE", hard_neg[:2], notes)
 
     # 4) Worldwide
     if loc_global:
-        ev.append(f"location field: '{loc_raw}'")
+        ev.append(on_location(loc_raw))
         if other:
-            notes.append(f"also lists {', '.join(sorted(set(other)))}")
+            notes.append(f"Also names: {_places(loc_raw, other)}")
             return Eligibility("LIKELY", ev, notes)
-        return Eligibility("ELIGIBLE", ev + (strong_pos[:1] or ["no country restriction found in description"]), notes)
+        return Eligibility("ELIGIBLE", ev + (strong_pos[:1] or ["The description names no country restriction"]), notes)
 
     # 5) Remote with no location detail
     if strong_pos:
         return Eligibility("ELIGIBLE", strong_pos[:1], notes)
     if loc_remote or "remote" in desc:
         if weak_pos:
-            return Eligibility("LIKELY", [f"remote; description mentions: {', '.join(weak_pos[:3])}"], notes)
-        return Eligibility("UNCLEAR", ["says remote but not where candidates may live"], notes)
-    return Eligibility("UNCLEAR", ["no remote or location information"], notes)
+            return Eligibility("LIKELY", [f"Says remote, and the description mentions {', '.join(weak_pos[:3])}"], notes)
+        return Eligibility("UNCLEAR", ["Says remote, but not where it hires from"], notes)
+    return Eligibility("UNCLEAR", ["Says nothing about remote work or where it hires from"], notes)

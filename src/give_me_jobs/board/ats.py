@@ -10,6 +10,7 @@ import re
 from .. import ats_match, ats_models, checks
 from ..cv import ats as cv_ats
 from ..textutil import points
+from . import chance
 
 
 def native(ats: dict) -> str | None:
@@ -33,6 +34,11 @@ def before_after(ats: dict) -> str | None:
 TIERS = {  # what each tier means (Workday HiredScore's logic; see ats_match.tier)
     "A": "every Must-have met, and more than half the Nice-to-haves", "B": "every Must-have met",
     "C": "more than half the Must-haves met", "D": "half the Must-haves met, or fewer"}
+
+
+def _tier(tier: str) -> str:
+    """An ATS match's tier as the board names it ("Tier C")."""
+    return f"Tier {tier}"
 
 
 TONES = {"met": "good", "partly_met": "partial", "not_met": "bad", "unknown": "unknown"}  # how the page marks a rating
@@ -119,6 +125,16 @@ def _checks(found: dict) -> dict:
     return out
 
 
+RESEARCH = "the research note on how applicant tracking systems match candidates"
+
+
+def _source(citation: str) -> str:
+    """Where an ATS model comes from, in plain words: the research note and its section, never the note's file path
+    (card-glance 02)."""
+    section = ats_models.cited_section(citation)
+    return f"{RESEARCH}, its {section} section" if section else RESEARCH
+
+
 def _system(system: dict, rough: bool) -> dict:
     """The employer's system and the ATS model that applies to it: how it would likely show the match, how it scores,
     what it reads, its note, its tips, and how far its model is verified (with the research it comes from)."""
@@ -131,7 +147,8 @@ def _system(system: dict, rough: bool) -> dict:
     if system.get("reads"):
         out["reads"] = f"What it reads: {system['reads']}{ats_models.FORM_ANSWERS.get(system['form_answers'], '')}."
     out["tips"] = list(system["tips"])
-    out["verification"] = [line.strip() for line in ats_models._verification(system)]
+    cited = {**system, "citations": list(dict.fromkeys(_source(c) for c in system["citations"]))}
+    out["verification"] = [line.strip() for line in ats_models._verification(cited)]
     return out
 
 
@@ -165,8 +182,10 @@ def breakdown(ats: dict | None, references: dict[str, str]) -> dict | None:
     out = {"percent": ats["percent"], "label": ats["label"]}
     if ats["up_to"] != ats["percent"]:
         out["up_to"] = f"Up to {ats['up_to']}% if the unknowns are met"
-    if ats["tier"]:
-        out["tier"] = f"Tier {ats['tier']}: {TIERS[ats['tier']]}"
+    if ats["tier"]:  # card-glance 02: the tier as a card says it, then what it means
+        out["tier"] = _tier(ats["tier"])
+        out["tier_means"] = f"{_tier(ats['tier'])}: {TIERS[ats['tier']]}"
+        out["chance"] = chance.of_ats(ats["tier"])
     said = native(ats)
     if said:
         out["native"] = said
@@ -188,6 +207,9 @@ def summary(ats: dict | None) -> dict | None:
     if not ats:
         return None
     out = {"percent": ats["percent"], "label": ats["label"]}
+    if ats["tier"]:  # card-glance 02: the tier stays in the text next to the color its chance gives
+        out["tier"] = _tier(ats["tier"])
+        out["chance"] = chance.of_ats(ats["tier"])
     for key, said in (("native", native(ats)), ("tailoring", before_after(ats))):
         if said:
             out[key] = said

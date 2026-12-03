@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from give_me_jobs import db, runs
-from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, evaluated, gmj_in_process, job_of, jobs_file, serving, texts,
-                     tracked)
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, day_words, evaluated, gmj_in_process, job_of, jobs_file, serving,
+                     texts, tracked)
 
 BEFORE = ["Qualified", "Review", "Ready", "Needs you"]
 AFTER = ["Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
@@ -38,7 +38,8 @@ def test_the_board_shows_every_column_and_a_qualified_job_with_its_fit_score_and
     assert list(board.columns()) == BEFORE + AFTER
     assert column == "Qualified"
     assert (card["company"], card["title"]) == ("Acme AI", "Senior Product Manager, AI Platform")
-    assert acme["fit_score"] >= 85 and card["fit"] == {"score": acme["fit_score"], "word": "Excellent"}
+    assert acme["fit_score"] >= 85
+    assert card["fit"] == {"score": acme["fit_score"], "word": "Excellent", "chance": "high"}
 
 
 STATES = {  # how a Job got where it is -> the column the board puts it in
@@ -153,12 +154,12 @@ def test_low_fit_and_filtered_out_jobs_sit_behind_the_toggle_with_why_each_was_d
     assert hidden["name"] == "Low fit and filtered out"
     assert {c["company"]: c["reason"] for c in hidden["cards"]} == {
         "DataGmbH": "Low fit: its Fit score is below 65, the lowest the Review queue takes",
-        "Gringo Corp": "Filtered out: Doesn't hire where you live (location restricted to: us)",
-        "DevTools Inc": "Filtered out: Doesn't hire where you live (must be located in the united states "
-                        "[…own our api platform roadmap and developer experience. you must be located in the united "
-                        "states to be considered.…])",
-        "Banco Grande": "Filtered out: Doesn't hire where you live (office attendance in location field: "
-                        "'São Paulo, Brazil - Hybrid')",
+        "Gringo Corp": "Filtered out: Doesn't hire where you live (Only hires in: US)",
+        "DevTools Inc": "Filtered out: Doesn't hire where you live (Must be located in the United States: …Own our API "
+                        "platform roadmap and developer experience. You must be located in the United States to be "
+                        "considered.…)",
+        "Banco Grande": "Filtered out: Doesn't hire where you live (The location on the posting asks for office "
+                        "attendance: São Paulo, Brazil - Hybrid)",
         "SaaSy": "Filtered out: not a role you're searching for (the title contains 'product marketing')",
         "OldCo": "Filtered out: the posting was 40 days old (your limit is 14 days)",
         "LateCo": "Not scored yet",
@@ -276,12 +277,12 @@ def test_a_card_after_submitting_says_how_long_ago_it_was_sent_and_when_to_follo
     assert (column, card["in_column"], card["sent"]) == ("Submitted", "In this column for 6 days",
                                                          "Submitted 6 days ago")
     due = date.today() + timedelta(days=8)
-    assert card["follow_up"] == {"text": f"Follow up on {due:%b} {due.day}, {due.year}", "due": False}
+    assert card["follow_up"] == {"text": f"Follow up on {day_words(due)}", "due": False}
 
     board.later(days=8)
     assert board.card("Acme AI")[1]["follow_up"] == {"text": "Follow up today", "due": True}
     board.later(days=9)
-    assert board.card("Acme AI")[1]["follow_up"] == {"text": f"Follow-up due since {due:%b} {due.day}, {due.year}",
+    assert board.card("Acme AI")[1]["follow_up"] == {"text": f"Follow-up due since {day_words(due)}",
                                                      "due": True}
 
     board.later()
@@ -314,7 +315,7 @@ def test_the_header_says_when_the_last_run_happened_and_its_apply_mode(app, boar
     board.later(days=-1)
     assert board.board()["header"]["run"]["when"] == f"today at {started:%H:%M}"
     board.later(days=5)
-    assert board.board()["header"]["run"]["when"] == f"{started:%b} {started.day}, {started.year} at {started:%H:%M}"
+    assert board.board()["header"]["run"]["when"] == f"{day_words(started)} at {started:%H:%M}"
 
 
 def test_the_header_says_when_a_run_is_in_progress_or_failed(app, board):

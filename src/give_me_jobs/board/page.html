@@ -10,11 +10,13 @@
   :root {
     --bg: #f4f5f7; --panel: #e9ebef; --card: #ffffff; --text: #1d2330; --muted: #5b6475; --line: #d5d9e0;
     --accent: #2f5bd3; --good: #1f7a4d; --warn: #9a5b00; --warn-bg: #fff3dc; --bad: #a3322b;
+    --chance-high: #1a7346; --chance-medium: #8c6100; --chance-low: #a4473f;  /* card-glance 02: at least 4.5:1 */
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #15181e; --panel: #1d2129; --card: #262b35; --text: #e7eaf0; --muted: #a2aab8; --line: #353b47;
       --accent: #8fb0ff; --good: #6fd19c; --warn: #f0b860; --warn-bg: #3a2f1c; --bad: #f08b84;
+      --chance-high: var(--good); --chance-medium: #e8c35a; --chance-low: #dca09b;
     }
   }
   * { box-sizing: border-box; }
@@ -204,6 +206,46 @@
   #cover-letter button:disabled, #cover-letter textarea:disabled { opacity: .6; cursor: default; }
 </style>
 <!-- /cover-letter -->
+<!-- card-glance -->
+<style nonce="{{nonce}}">
+  /* card-glance 01: compact cards that expand in place; the corner button opens the full detail */
+  .card-head { display: flex; align-items: flex-start; gap: 6px; }
+  .card-names { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .card .open-detail {
+    flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0;
+    margin: -4px -6px 0 0; color: var(--muted); border-color: transparent; border-radius: 6px;
+  }
+  .card .open-detail svg { width: 14px; height: 14px; fill: currentColor; }
+  .card .open-detail:hover, .card .open-detail:focus-visible {
+    color: var(--accent); background: var(--panel); border-color: var(--line);
+  }
+  .card.expanded { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .card.expanded.moved { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px var(--accent); }
+  .card .more { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+  .card .more:empty { display: none; }
+  .card:not(.expanded) .card-names > div {  /* compact: at most two lines each; expanded and the detail show all */
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .posted span { display: inline-block; white-space: nowrap; }  /* card-glance 03 */
+  .card .estimate { display: inline-block; }  /* wraps as a whole, never mid-phrase */
+  #detail .body > section + section { border-top: 1px solid var(--line); margin-top: 18px; }
+  #detail h4 { font-size: 16px; margin: 16px 0 8px; }
+  /* card-glance 02: a score's value colored by its chance (bold green, amber yellow, soft red); no chance: neutral */
+  .chance { font-weight: 600; white-space: nowrap; }
+  .chance[data-chance="high"] { color: var(--chance-high); font-weight: 700; }
+  .chance[data-chance="medium"] { color: var(--chance-medium); }
+  .chance[data-chance="low"] { color: var(--chance-low); }
+  /* card-glance 04: location tags, neutral chips (where the employer hires is neither good nor bad news) */
+  .location-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 2px; }
+  .location-tag {
+    display: inline-block; white-space: nowrap; font-size: 12px; line-height: 18px; padding: 0 7px;
+    color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  }
+  .latest-table .location-tags { margin: 4px 0 0; }
+  .tag-evidence { margin: 6px 0 10px; }
+  .tag-evidence .quote { margin-top: 3px; }
+</style>
+<!-- /card-glance -->
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
   #run.failed { color: var(--bad); }
@@ -290,6 +332,11 @@
     <button id="ask-cancel" type="button">Cancel</button>
   </div>
 </dialog>
+<template id="open-detail-icon">  <!-- card-glance 01: the card's corner button, "open in full" -->
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/>
+  </svg>
+</template>
 <dialog id="detail" aria-labelledby="detail-title">
   <div class="head">
     <div id="detail-title"></div>
@@ -369,35 +416,118 @@ function el(tag, className, text) {
   return node;
 }
 
+/* card-glance 02: a score's value ("82 · Strong", "73% · Tier C"), colored by its chance when it has one */
+function chanceValue(text, chance) {
+  const node = el("span", "chance", text);
+  if (chance) node.dataset.chance = chance;
+  return node;
+}
+
+function fitValue(fit) {  /* "82 · Strong", colored: cards, Latest search rows and the detail */
+  return chanceValue(`${fit.score} · ${fit.word}`, fit.chance);
+}
+
+function atsValue(ats) {  /* "73% · Tier C" ("73%" without a tier), colored: cards, Latest search rows, the detail */
+  return chanceValue(ats.tier ? `${ats.percent}% · ${ats.tier}` : `${ats.percent}%`, ats.chance);
+}
+
+function fitScore(fit, tag) {  /* "Fit score 82 · Strong", the value colored */
+  const node = el(tag, "score", "Fit score ");
+  node.append(fitValue(fit));
+  return node;
+}
+
+function atsScore(ats, tag) {  /* "ATS match 73% · Tier C Estimate (±10)", the value colored */
+  const node = el(tag, "score", "ATS match ");
+  node.append(atsValue(ats), " ", el("span", "estimate", ats.label));
+  return node;
+}
+
+/* card-glance 03: "Posted 12 Nov 2026 · 3 weeks ago", or "Posting date not given". On a narrow card it wraps between
+   the date and how long ago, never inside either */
+function posted(when, className = "line posted") {
+  const node = el("div", className);
+  node.append(el("span", null, when.date));
+  if (when.age) node.append(" · ", el("span", null, when.age));
+  return node;
+}
+
+/* card-glance 04: a Job's location tags as small neutral chips (cards, Latest search rows, the card detail) */
+function locationTags(tags) {
+  const node = el("div", "location-tags");
+  for (const tag of tags || []) node.append(el("span", "location-tag", tag));
+  return node;
+}
+
 function list(items, className) {
   const ul = el("ul");
   for (const item of items || []) ul.append(el("li", className, item));
   return ul;
 }
 
-function renderCard(card) {
+/* card-glance 01: a card is compact until it is clicked. It shows the company and title, the scores, and only the
+   urgent lines: what a Needs you card needs, and a follow-up that is due. A click (or Enter or Space) expands it in
+   place to show the rest; a second one collapses it. The corner button opens the full detail. Which cards are expanded
+   survives every redraw (live refresh) but stays in memory only: a reload starts compact. */
+const expandedCards = new Set();
+
+function renderCard(card, where) {
   const node = el("article", "card");
   node.dataset.key = card.key;
-  node.tabIndex = 0;  // opens its detail with Enter, like a click
-  node.append(el("div", "company", card.company), el("div", "title", card.title));
+  node.tabIndex = 0;  // Enter or Space expands or collapses it, like a click
+  node.setAttribute("role", "button");  // so its aria-expanded is announced: the card itself is the toggle
+  const names = el("div", "card-names");
+  names.append(el("div", "company", card.company), el("div", "title", card.title));
+  const head = el("div", "card-head");
+  head.append(names, openButton());
+  node.append(head);
   const scores = el("div", "scores");
-  if (card.fit) scores.append(el("span", "score", `Fit score ${card.fit.score} · ${card.fit.word}`));
-  if (card.ats) {
-    const ats = el("span", "score", `ATS match ${card.ats.percent}% `);
-    ats.append(el("span", "estimate", card.ats.label));
-    scores.append(ats);
-  }
+  if (card.fit) scores.append(fitScore(card.fit, "span"));
+  if (card.ats) scores.append(atsScore(card.ats, "span"));
   if (scores.childElementCount) node.append(scores);
-  if (card.ats && card.ats.native) node.append(el("div", "line", card.ats.native));  /* job-board 13 */
-  if (card.ats && card.ats.tailoring) node.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
-  if (card.reason) node.append(el("div", "reason", card.reason));
-  if (card.response) node.append(el("div", "line", `Response: ${card.response}`));
-  if (card.sent) node.append(el("div", "line", card.sent));
-  if (card.follow_up) node.append(el("div", card.follow_up.due ? "line due" : "line", card.follow_up.text));
-  if (card.strengths && card.strengths.length) node.append(list(card.strengths, "strength"));
-  if (card.lacking && card.lacking.length) node.append(list(card.lacking, "lacking"));
-  if (card.in_column) node.append(el("div", "line", card.in_column));
+  if (card.posted) node.append(posted(card.posted));  /* card-glance 03 */
+  if (card.location_tags && card.location_tags.length) node.append(locationTags(card.location_tags));  /* 04 */
+  const urgent = where === "needs_you";
+  const due = Boolean(card.follow_up && card.follow_up.due);
+  if (card.reason && urgent) node.append(el("div", "reason", card.reason));
+  if (due) node.append(el("div", "line due", card.follow_up.text));
+  const more = el("div", "more");
+  if (card.ats && card.ats.native) more.append(el("div", "line", card.ats.native));  /* job-board 13 */
+  if (card.ats && card.ats.tailoring) more.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
+  if (card.reason && !urgent) more.append(el("div", "reason", card.reason));
+  if (card.response) more.append(el("div", "line", `Response: ${card.response}`));
+  if (card.sent) more.append(el("div", "line", card.sent));
+  if (card.follow_up && !due) more.append(el("div", "line", card.follow_up.text));
+  if (card.strengths && card.strengths.length) more.append(list(card.strengths, "strength"));
+  if (card.lacking && card.lacking.length) more.append(list(card.lacking, "lacking"));
+  if (card.in_column) more.append(el("div", "line", card.in_column));
+  node.append(more);
+  showExpanded(node, expandedCards.has(card.key));
   return node;
+}
+
+const OPEN_DETAIL = "Open the full detail";
+
+function openButton() {  /* the corner button: two arrows pointing out, "open in full" */
+  const button = el("button", "open-detail");
+  button.type = "button";
+  button.setAttribute("aria-label", OPEN_DETAIL);
+  button.title = OPEN_DETAIL;
+  button.append(document.getElementById("open-detail-icon").content.firstElementChild.cloneNode(true));
+  return button;
+}
+
+function showExpanded(node, expanded) {
+  node.classList.toggle("expanded", expanded);
+  node.setAttribute("aria-expanded", String(expanded));
+  node.querySelector(".more").hidden = !expanded;
+}
+
+function toggleCard(node) {
+  const key = node.dataset.key;
+  if (expandedCards.has(key)) expandedCards.delete(key);
+  else expandedCards.add(key);
+  showExpanded(node, expandedCards.has(key));
 }
 
 function renderColumn(column) {
@@ -408,7 +538,7 @@ function renderColumn(column) {
   title.append(el("span", "count", String(column.cards.length)));
   node.append(title);
   if (!column.cards.length) node.append(el("p", "empty", "Nothing here"));
-  for (const card of column.cards) node.append(Object.assign(renderCard(card), {draggable: true}));
+  for (const card of column.cards) node.append(Object.assign(renderCard(card, column.key), {draggable: true}));
   return node;
 }
 
@@ -434,13 +564,26 @@ function renderHidden(hidden) {
   toggle.textContent = `${showHidden ? "Hide" : "Show"} ${hidden.name.toLowerCase()} (${hidden.cards.length})`;
   toggle.setAttribute("aria-expanded", String(showHidden));
   box.hidden = !showHidden;
-  box.replaceChildren(...hidden.cards.map(renderCard));
+  box.replaceChildren(...hidden.cards.map(card => renderCard(card, "hidden")));
 }
 
 let latest = null;
 
+function focusedCard() {  /* card-glance 01: the card that has the focus (itself or its corner button), if any */
+  const active = document.activeElement;
+  const card = active && active.closest ? active.closest(".card") : null;
+  return card ? {key: card.dataset.key, corner: active !== card} : null;
+}
+
+function refocus(was) {  /* a redraw keeps the focus where it was, when the card is still shown */
+  const card = was && document.querySelector(`.card[data-key="${CSS.escape(was.key)}"]`);
+  const target = card && (was.corner ? card.querySelector(".open-detail") : card);
+  if (target) target.focus({preventScroll: true});
+}
+
 function render(data) {
   latest = data;
+  const focused = focusedCard();
   renderHeader(data.header);
   const columns = window.boardView ? window.boardView.apply(data.columns) : data.columns;  // job-board 10
   document.getElementById("before").replaceChildren(
@@ -448,6 +591,7 @@ function render(data) {
   document.getElementById("after").replaceChildren(
     ...columns.filter(c => c.side === "after").map(renderColumn));
   renderHidden(data.hidden);
+  refocus(focused);
 }
 
 async function load() {
@@ -489,12 +633,22 @@ function renderEligibility(eligibility) {
     node.append(el("h5", null, "In the posting's own words"));
     for (const words of eligibility.evidence) node.append(el("blockquote", "quote", words));
   }
+  if (eligibility.tags && eligibility.tags.length) {  /* card-glance 04: each location tag with the posting's words */
+    node.append(el("h5", null, "Location tags"));
+    const byWords = new Map();  /* tags resting on the same words share one quote */
+    for (const tag of eligibility.tags) byWords.set(tag.evidence, [...(byWords.get(tag.evidence) || []), tag.tag]);
+    for (const [words, tags] of byWords) {
+      const item = el("div", "tag-evidence");
+      item.append(locationTags(tags), el("blockquote", "quote", words));
+      node.append(item);
+    }
+  }
   return node;
 }
 
 function renderFit(fit) {
   const node = part("Fit score breakdown");
-  node.append(el("div", "score", `Fit score ${fit.score} · ${fit.word}`), el("div", "line", fit.method));
+  node.append(fitScore(fit, "div"), el("div", "line", fit.method));
   if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
   if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
   node.append(el("h5", null, "Every part of the score"));
@@ -648,15 +802,17 @@ async function openDetail(key) {
   }
 }
 
-document.querySelector("main").addEventListener("click", event => {
+document.querySelector("main").addEventListener("click", event => {  /* card-glance 01 */
   const card = event.target.closest(".card");
-  if (card && card.dataset.key) openDetail(card.dataset.key);
+  if (!card || !card.dataset.key) return;
+  if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
+  else toggleCard(card);
 });
 document.querySelector("main").addEventListener("keydown", event => {
   const card = event.target.closest(".card");
-  if (card && card.dataset.key && (event.key === "Enter" || event.key === " ")) {
+  if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
-    openDetail(card.dataset.key);
+    toggleCard(card);
   }
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
@@ -1424,10 +1580,8 @@ function atsCheck(check) {
 
 function renderAts(ats) {
   const node = part("ATS match breakdown");
-  const score = el("div", "score", `ATS match ${ats.percent}% `);
-  score.append(el("span", "estimate", ats.label));
-  node.append(score);
-  atsLines(node, ats.up_to, ats.tier, ats.native);
+  node.append(atsScore(ats, "div"));
+  atsLines(node, ats.up_to, ats.tier_means, ats.native);
   if (ats.tailoring) node.append(atsTailoring(ats.tailoring));
   for (const group of ats.requirements) {
     node.append(el("h5", null, `${group.name} (${group.met})`), ...group.items.map(atsRequirement));
@@ -1549,15 +1703,27 @@ function renderLetter(detail) {
   let picked = null;  /* the key of an earlier Run picked from the list; null follows the latest Run */
 
   const COLUMNS = [
-    ["Fit score", row => row.fit ? `${row.fit.score} · ${row.fit.word}` : "Not scored yet"],
-    ["ATS match", row => row.ats ? [`${row.ats.percent}% · ${row.ats.label}`, row.ats.native,  /* job-board 13 */
-                                    row.ats.tailoring].filter(Boolean).join(" · ") : ""],
+    ["Fit score", row => row.fit ? fitValue(row.fit) : "Not scored yet"],  /* card-glance 02: colored by chance */
+    ["ATS match", row => row.ats ? atsCell(row.ats) : ""],
     ["Company", row => row.company],
     ["Title", row => row.title],
-    ["Eligibility", row => row.eligibility],
+    ["Eligibility", row => eligibilityCell(row)],
     ["Source", row => row.source],
-    ["Posted", row => row.age],
+    ["Posted", row => posted(row.age, "posted")],  /* card-glance 03: as its card says it */
   ];
+
+  function eligibilityCell(row) {  /* card-glance 04: the verdict, then the location tags as its card shows them */
+    const cell = el("span", null, row.eligibility);
+    if (row.location_tags && row.location_tags.length) cell.append(locationTags(row.location_tags));
+    return cell;
+  }
+
+  function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */
+    const cell = el("span");
+    const said = [ats.label, ats.native, ats.tailoring].filter(Boolean).join(" · ");
+    cell.append(atsValue(ats), ` · ${said}`);
+    return cell;
+  }
 
   function table(rows, columns) {
     const box = el("div", "latest-table-box");
@@ -1571,7 +1737,11 @@ function renderLetter(detail) {
       const tr = el("tr");
       tr.dataset.key = row.key;
       tr.tabIndex = 0;  /* opens its card with Enter, like a click */
-      columns.forEach(([title, value]) => tr.append(el("td", title === "Fit score" ? "score" : null, value(row))));
+      columns.forEach(([title, value]) => {
+        const shown = value(row), cell = el("td", title === "Fit score" ? "score" : null);
+        if (shown !== undefined && shown !== null) cell.append(shown);  /* text, or a node colored by chance (02) */
+        tr.append(cell);
+      });
       body.append(tr);
     }
     node.append(thead, body);

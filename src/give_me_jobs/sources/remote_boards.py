@@ -201,6 +201,27 @@ def _with_full_posting(http: HTTP, job: Job, boards: dict) -> Job:
     return job
 
 
+WORKING_NOMADS_API = "https://www.workingnomads.com/api/exposed_jobs/"  # free, linked in the site footer; robots allow all
+
+
+def workingnomads(http: HTTP, queries: list[str]) -> list[Job]:
+    """Working Nomads' latest postings (all kinds, its free API), of which only Product roles are kept: by the
+    posting's category when it names Product, otherwise by its title."""
+    out = []
+    for j in http.get_json(WORKING_NOMADS_API) or []:
+        title = (j.get("title") or "").strip()
+        category = j.get("category_name") or ""
+        if "product" not in category.lower() and role.classify_title(title)[0] not in ("primary", "secondary"):
+            continue
+        url = j.get("url") or ""
+        out.append(Job(
+            source="workingnomads", external_id=url.rstrip("/").rsplit("/", 1)[-1], company=j.get("company_name") or "",
+            title=title, url=url, apply_url=url, location=j.get("location") or "", workplace="remote",
+            description=html_to_text(j.get("description")), published_at=parse_date(j.get("pub_date")),
+            tags=[t.strip() for t in (j.get("tags") or "").split(",") if t.strip()]))
+    return out
+
+
 BOARDS = {"remotive": remotive, "remoteok": remoteok, "himalayas": himalayas, "jobicy": jobicy,
           "getonbrd": getonbrd, "jobspresso": jobspresso,
-          "productjobsanywhere": productjobsanywhere}
+          "productjobsanywhere": productjobsanywhere, "workingnomads": workingnomads}

@@ -39,7 +39,7 @@ Re-check before relying on prices or terms: sites change them often.
 | Wellfound "stealth startups" | Yes | Listings under placeholder names | Part of Wellfound | Login to apply | As Wellfound | Unverified | Manual (via Wellfound) |
 | Product Jobs Anywhere | Yes | Remote product-team postings | Server-rendered region pages with direct ATS links | None | robots `Allow: /`; no terms page | **Strong** (LATAM page: 24 PM jobs) | **Add** |
 | GrowthRoles | Yes | Marketing and sales jobs only | Server-rendered | Free | "Automated use… welcome" | n/a | Leave out (no Product roles) |
-| Techstars Jobs | Yes | Portfolio postings (Getro) | Server-rendered `__NEXT_DATA__` | None | robots `Allow: /`, `Crawl-delay: 1` | Low | Add, low priority |
+| Techstars Jobs | Yes | Portfolio postings (Getro) | Server-rendered `__NEXT_DATA__` | None | robots `Allow: /`, `Crawl-delay: 1`; **terms ban bots** (found 2026-12-03) | Low | On hold: the Candidate decides |
 | VentureLoop | Yes (rebuilt) | VC-backed postings | Details need registration | $19/mo for full set | **Bans scraping** and bypassing membership | Unverified | Leave out |
 
 ## Per site
@@ -109,6 +109,9 @@ Re-check before relying on prices or terms: sites change them often.
 - **Free JSON API**, linked in the site footer: `/api/exposed_jobs/`. It held 38 recent jobs, none of them Product.
 - **Some locations name LATAM** ("Europe, Latin America, Canada").
 - **robots.txt** disallows nothing, and no scraping clause was found.
+- **Terms** (`/terms-and-conditions`, checked 2026-12-03): no scraping clause; they forbid reselling or
+  commercially exploiting the Service and building a competing product. The API has no Product category: PM roles sit
+  under Management, so titles decide.
 - **Verdict:** add, low priority.
 
 ### Product Jobs Anywhere (https://productjobsanywhere.com)
@@ -127,6 +130,14 @@ Re-check before relying on prices or terms: sites change them often.
 - **robots.txt:** `Allow: /`, `Crawl-delay: 1`. Getro's own API host disallows everything, so it must not be used.
 - **LATAM coverage:** the first page of PM results was all on-site and outside LATAM.
 - **Verdict:** add, low priority. Filter remote and LATAM locally, and keep 1 s between requests.
+- **Terms (found while building ticket 04, 2026-12-03):** the board's footer links to Techstars' Terms of Use
+  (https://www.techstars.com/terms-of-use), which cover "each website that links to these Terms" and forbid using "any
+  bot, spider, indexing agent, AI tool [...] or other manual or automatic device to retrieve, index, 'scrape' [...] any
+  Content". That fails the spec's rule of terms that allow automated reading, so the source was not built. Until the
+  Candidate decides: browse the board and use `gmj add <url>`.
+- **Also seen:** `?q=product manager` lists 20 roles per page, almost all on-site; adding
+  `filter=eyJ3b3JrX21vZGUiOlsicmVtb3RlIl19` (base64 of `{"work_mode":["remote"]}`) lists remote ones only (42 then).
+  `page=` is ignored, so further pages need the Getro API, which robots disallows.
 
 ### Left out, and why
 - **Shut down:** Hired. It redirects to LHH; its own notice says it was folded into LHH on 14 June 2024.

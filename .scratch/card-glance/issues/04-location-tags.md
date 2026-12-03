@@ -29,9 +29,14 @@ See spec: Card at a glance (Location tags; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Table tests cover Brazil-only, LATAM, worldwide, US + LATAM, US-only (filtered out) and a Brazilian location with no remote statement
-- [ ] Cards and Latest search rows show the tags; the detail shows each tag's evidence
-- [ ] No internal codes; glossary updated
-- [ ] Design check done
+- [x] Table tests cover Brazil-only, LATAM, worldwide, US + LATAM, US-only (filtered out) and a Brazilian location with no remote statement
+- [x] Cards and Latest search rows show the tags; the detail shows each tag's evidence
+- [x] No internal codes; glossary updated
+- [x] Design check done
+
+## Comments
+
+- Implemented in ticket commit 79502c8; merged into `spec/card-glance` in merge commit 4f193a7. Suite 776 passed.
+  Design check reviewed by the orchestrator. Eligibility evidence on the board now quotes the posting in plain words.

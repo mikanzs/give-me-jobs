@@ -15,7 +15,7 @@ See spec: Card at a glance (Posting date; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Cards show the date and how long ago, or "Posting date not given"
 - [ ] Card and Latest search wording come from one place

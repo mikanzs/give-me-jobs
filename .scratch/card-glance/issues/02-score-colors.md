@@ -17,9 +17,14 @@ See spec: Card at a glance (Score colors; Design check).
 
 **Blocked by:** 01 (Compact cards that expand in place)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Card, Latest search and detail JSON carry `chance` per score, derived from the band and the tier only
-- [ ] Colors match the chance everywhere; an ATS match without a tier is neutral
-- [ ] Text contrast is at least 4.5:1 in both themes
-- [ ] Design check done
+- [x] Card, Latest search and detail JSON carry `chance` per score, derived from the band and the tier only
+- [x] Colors match the chance everywhere; an ATS match without a tier is neutral
+- [x] Text contrast is at least 4.5:1 in both themes
+- [x] Design check done
+
+## Comments
+
+- Implemented in ticket commit 300066f; merged into `spec/card-glance` in merge commit c909f01. Suite 732 passed.
+  Design check reviewed by the orchestrator. Cards and Latest search now also show the ATS tier.

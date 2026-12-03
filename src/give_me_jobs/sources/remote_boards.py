@@ -1,12 +1,16 @@
 """Remote-job boards with public APIs/feeds. Each maps its 'who can apply' field into Job.location."""
 from __future__ import annotations
 
+import html
+import json
 import re
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 
 from ..filters import role
 from ..models import Job, detect_ats
 from ..textutil import html_to_text, parse_date
+from . import ats_boards
 from .base import HTTP
 
 
@@ -130,5 +134,73 @@ def jobspresso(http: HTTP, queries: list[str]) -> list[Job]:
     return out
 
 
+PJA_PAGES = ("https://productjobsanywhere.com/jobs/product-managers/latam/",
+             "https://productjobsanywhere.com/jobs/product-managers/worldwide/")  # robots.txt: Allow: /
+PJA_CARD = re.compile(r'<div class="relative flex flex-col[^"]*">')
+PJA_AGE = {"day": 1, "week": 7, "month": 30, "year": 365}
+
+
+def _posted(words: str) -> str | None:
+    """The latest date a posting's age in words allows ("Today", "4 days ago", "2 weeks ago", "1 month ago"), so a
+    Run never drops it as older than it is."""
+    words = words.strip().lower()
+    if words in ("today", "just now", "new"):
+        days = 0
+    elif words == "yesterday":
+        days = 1
+    else:
+        m = re.match(r"(\d+|an?)\s+(day|week|month|year)s?\s+ago", words)
+        if not m:
+            return None
+        days = (1 if m[1] in ("a", "an") else int(m[1])) * PJA_AGE[m[2]]
+    return (date.today() - timedelta(days=days)).isoformat()
+
+
+def productjobsanywhere(http: HTTP, queries: list[str]) -> list[Job]:
+    """Product Jobs Anywhere's remote PM roles open to LATAM and worldwide: each card links straight to the employer's
+    hiring system, with a utm_source tag kept as attribution. A role listed on both pages counts once. Where that
+    system is a board the agent reads (Greenhouse, Lever, Ashby), the posting's full description, date, location and
+    pay come from it."""
+    out, seen, boards = [], set(), {}
+    for page in PJA_PAGES:
+        for card in PJA_CARD.split(http.get_text(page))[1:]:
+            link = re.search(r'<a class="absolute inset-0[^"]*" href="([^"]+)"', card)
+            props = re.search(r'data-ph-props="([^"]+)"', card)
+            if not link or not props:
+                continue
+            info = json.loads(html.unescape(props[1]))
+            job_id = str(info.get("job_id") or "")
+            if not job_id or job_id in seen:
+                continue
+            seen.add(job_id)
+            apply_url = html.unescape(link[1])
+            age = re.search(r'<span class="text-sm text-gray-400">(.*?)</span>', card)
+            regions = [re.sub(r"^[^\w]+", "", html_to_text(r)).strip()
+                       for r in re.findall(r'<span class="whitespace-nowrap">(.*?)</span>', card)]
+            job = Job(
+                source="productjobsanywhere", external_id=job_id, company=info.get("company_name") or "",
+                title=info.get("job_title") or "", url=apply_url, apply_url=apply_url,
+                location=", ".join(r for r in regions if r), workplace="remote",
+                published_at=_posted(age[1]) if age else None, ats=detect_ats(apply_url))
+            out.append(_with_full_posting(http, job, boards))
+    return out
+
+
+def _with_full_posting(http: HTTP, job: Job, boards: dict) -> Job:
+    """The listing, completed from its hiring system's posting when the agent can read it; the listing alone when it
+    can't (an unsupported system, a closed posting or an error)."""
+    try:
+        full = ats_boards.posting(http, job.apply_url, job.company, boards)
+    except Exception:
+        full = None
+    if full:
+        job.description = full.description
+        job.published_at = full.published_at or job.published_at
+        job.location = " | ".join(x for x in (job.location, full.location) if x)
+        job.salary, job.tags = full.salary, full.tags
+    return job
+
+
 BOARDS = {"remotive": remotive, "remoteok": remoteok, "himalayas": himalayas, "jobicy": jobicy,
-          "getonbrd": getonbrd, "jobspresso": jobspresso}
+          "getonbrd": getonbrd, "jobspresso": jobspresso,
+          "productjobsanywhere": productjobsanywhere}

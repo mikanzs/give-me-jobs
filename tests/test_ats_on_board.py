@@ -175,7 +175,8 @@ def test_the_detail_shows_the_employers_system_with_its_tips_and_how_far_its_mod
                                "answers don't count towards it.")
     assert "Keep the file under 2.5 MB; Greenhouse can't parse larger CVs." in system["tips"]
     assert system["verification"] == [
-        "Verified from Greenhouse's own documentation (source: docs/research/ats-candidate-matching.md § Greenhouse).",
+        "Verified from Greenhouse's own documentation (source: the research note on how applicant tracking systems "
+        "match candidates, its Greenhouse section).",
         "The label is gmj's reading of this estimate in Greenhouse's terms, not Greenhouse's own score."]
     assert "note" not in system
 
@@ -231,7 +232,7 @@ def test_a_job_without_a_calculated_match_shows_no_ats_number_anywhere(app, samp
 
 CODES = re.compile(  # internal codes: snake_case (rating and status codes, answer keys, bullet ids, file names),
     r"\b[a-z]+_[a-z_]+\b|\b(?:READY|LIGHT_OPTIMIZATION|CUSTOM_CV|MANUAL_REVIEW)\b"  # decision codes, and files
-    r"|\.yaml\b|\.docx\b|\.pdf\b", re.IGNORECASE)
+    r"|\.yaml\b|\.docx\b|\.pdf\b|\.md\b|\bdocs/", re.IGNORECASE)  # and internal paths (card-glance 02)
 
 
 def test_the_breakdown_carries_no_internal_ids_codes_or_file_names(app, sample_jobs, board):
@@ -260,13 +261,14 @@ def test_a_card_on_an_unknown_system_has_no_native_label(app, sample_jobs, board
 
     ats = board.card(company)[1]["ats"]
 
-    assert ats == {"percent": 73, "label": "Estimate (±10)"}
+    assert ats == {"percent": 73, "label": "Estimate (±10)", "tier": "Tier C", "chance": "medium"}
 
 
 def test_a_card_on_a_system_that_ranks_against_other_applicants_has_no_native_label(app, sample_jobs, board):
     company = _elsewhere(app, sample_jobs, "icims")
 
-    assert board.card(company)[1]["ats"] == {"percent": 73, "label": "Estimate (±10)"}
+    assert board.card(company)[1]["ats"] == {"percent": 73, "label": "Estimate (±10)", "tier": "Tier C",
+                                            "chance": "medium"}
 
 
 def test_a_card_on_a_percent_scoring_system_says_it_in_that_systems_words(app, sample_jobs, board):
@@ -294,5 +296,6 @@ def test_a_latest_search_row_shows_the_match_as_its_card_does(app, sample_jobs, 
     row = next(r for r in board.get("/api/search").json()["jobs"] if r["company"] == "Acme AI")
 
     assert row["ats"] == board.card("Acme AI")[1]["ats"] == {
-        "percent": 73, "label": "Estimate (±10)", "native": "On Greenhouse this would likely show as Partial",
+        "percent": 73, "label": "Estimate (±10)", "tier": "Tier C", "chance": "medium",
+        "native": "On Greenhouse this would likely show as Partial",
         "tailoring": "73% → 82% with the Tailored CV"}

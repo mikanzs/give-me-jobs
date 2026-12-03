@@ -40,7 +40,8 @@ def test_the_latest_search_lists_the_jobs_first_found_in_the_latest_run_ranked_b
     trappy = search["jobs"][0]
     assert {k: v for k, v in trappy.items() if k != "key"} == {
         "company": "Trappy", "title": "Senior Product Manager", "source": "Lever",
-        "fit": {"score": 91, "word": "Excellent"}, "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
+        "fit": {"score": 91, "word": "Excellent", "chance": "high"},
+        "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
         "eligibility": "Hires where you live", "age": "Posted 2 days ago"}
     assert search["jobs"][2]["eligibility"] == "Likely hires where you live"
     assert search["jobs"][2]["source"] == "We Work Remotely"

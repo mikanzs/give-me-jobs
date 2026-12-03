@@ -10,11 +10,13 @@
   :root {
     --bg: #f4f5f7; --panel: #e9ebef; --card: #ffffff; --text: #1d2330; --muted: #5b6475; --line: #d5d9e0;
     --accent: #2f5bd3; --good: #1f7a4d; --warn: #9a5b00; --warn-bg: #fff3dc; --bad: #a3322b;
+    --chance-high: #1a7346; --chance-medium: #8c6100; --chance-low: #a4473f;  /* card-glance 02: at least 4.5:1 */
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #15181e; --panel: #1d2129; --card: #262b35; --text: #e7eaf0; --muted: #a2aab8; --line: #353b47;
       --accent: #8fb0ff; --good: #6fd19c; --warn: #f0b860; --warn-bg: #3a2f1c; --bad: #f08b84;
+      --chance-high: #6fd19c; --chance-medium: #e8c35a; --chance-low: #dca09b;
     }
   }
   * { box-sizing: border-box; }
@@ -226,6 +228,11 @@
   .card .estimate { display: inline-block; }  /* wraps as a whole, never mid-phrase */
   #detail .body > section + section { border-top: 1px solid var(--line); margin-top: 18px; }
   #detail h4 { font-size: 16px; margin: 16px 0 8px; }
+  /* card-glance 02: a score's value colored by its chance (bold green, amber yellow, soft red); no chance: neutral */
+  .chance { font-weight: 600; white-space: nowrap; }
+  .chance[data-chance="high"] { color: var(--chance-high); font-weight: 700; }
+  .chance[data-chance="medium"] { color: var(--chance-medium); }
+  .chance[data-chance="low"] { color: var(--chance-low); }
 </style>
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
@@ -397,6 +404,26 @@ function el(tag, className, text) {
   return node;
 }
 
+/* card-glance 02: a score's value ("82 · Strong", "73% · Tier C"), colored by its chance when it has one */
+function chanceValue(text, chance) {
+  const node = el("span", "chance", text);
+  if (chance) node.dataset.chance = chance;
+  return node;
+}
+
+function fitScore(fit, tag) {  /* "Fit score 82 · Strong", the value colored */
+  const node = el(tag, "score", "Fit score ");
+  node.append(chanceValue(`${fit.score} · ${fit.word}`, fit.chance));
+  return node;
+}
+
+function atsScore(ats, tag) {  /* "ATS match 73% · Tier C Estimate (±10)", the value colored */
+  const node = el(tag, "score", "ATS match ");
+  node.append(chanceValue(ats.tier ? `${ats.percent}% · ${ats.tier.split(":")[0]}` : `${ats.percent}%`, ats.chance),
+              " ", el("span", "estimate", ats.label));
+  return node;
+}
+
 function list(items, className) {
   const ul = el("ul");
   for (const item of items || []) ul.append(el("li", className, item));
@@ -419,12 +446,8 @@ function renderCard(card, where) {
   head.append(names, openButton());
   node.append(head);
   const scores = el("div", "scores");
-  if (card.fit) scores.append(el("span", "score", `Fit score ${card.fit.score} · ${card.fit.word}`));
-  if (card.ats) {
-    const ats = el("span", "score", `ATS match ${card.ats.percent}% `);
-    ats.append(el("span", "estimate", card.ats.label));
-    scores.append(ats);
-  }
+  if (card.fit) scores.append(fitScore(card.fit, "span"));
+  if (card.ats) scores.append(atsScore(card.ats, "span"));
   if (scores.childElementCount) node.append(scores);
   /* card-glance 03 and 04 add the posting date and the location tags here, under the scores */
   const urgent = where === "needs_you";
@@ -578,7 +601,7 @@ function renderEligibility(eligibility) {
 
 function renderFit(fit) {
   const node = part("Fit score breakdown");
-  node.append(el("div", "score", `Fit score ${fit.score} · ${fit.word}`), el("div", "line", fit.method));
+  node.append(fitScore(fit, "div"), el("div", "line", fit.method));
   if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
   if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
   node.append(el("h5", null, "Every part of the score"));
@@ -1510,9 +1533,7 @@ function atsCheck(check) {
 
 function renderAts(ats) {
   const node = part("ATS match breakdown");
-  const score = el("div", "score", `ATS match ${ats.percent}% `);
-  score.append(el("span", "estimate", ats.label));
-  node.append(score);
+  node.append(atsScore(ats, "div"));
   atsLines(node, ats.up_to, ats.tier, ats.native);
   if (ats.tailoring) node.append(atsTailoring(ats.tailoring));
   for (const group of ats.requirements) {
@@ -1635,15 +1656,23 @@ function renderLetter(detail) {
   let picked = null;  /* the key of an earlier Run picked from the list; null follows the latest Run */
 
   const COLUMNS = [
-    ["Fit score", row => row.fit ? `${row.fit.score} · ${row.fit.word}` : "Not scored yet"],
-    ["ATS match", row => row.ats ? [`${row.ats.percent}% · ${row.ats.label}`, row.ats.native,  /* job-board 13 */
-                                    row.ats.tailoring].filter(Boolean).join(" · ") : ""],
+    ["Fit score", row => row.fit ? chanceValue(`${row.fit.score} · ${row.fit.word}`, row.fit.chance)
+                                 : "Not scored yet"],  /* card-glance 02: colored by chance */
+    ["ATS match", row => row.ats ? atsCell(row.ats) : ""],
     ["Company", row => row.company],
     ["Title", row => row.title],
     ["Eligibility", row => row.eligibility],
     ["Source", row => row.source],
     ["Posted", row => row.age],
   ];
+
+  function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */
+    const cell = el("span");
+    const said = [ats.label, ats.native, ats.tailoring].filter(Boolean).join(" · ");
+    const value = ats.tier ? `${ats.percent}% · ${ats.tier}` : `${ats.percent}%`;
+    cell.append(chanceValue(value, ats.chance), ` · ${said}`);
+    return cell;
+  }
 
   function table(rows, columns) {
     const box = el("div", "latest-table-box");
@@ -1657,7 +1686,11 @@ function renderLetter(detail) {
       const tr = el("tr");
       tr.dataset.key = row.key;
       tr.tabIndex = 0;  /* opens its card with Enter, like a click */
-      columns.forEach(([title, value]) => tr.append(el("td", title === "Fit score" ? "score" : null, value(row))));
+      columns.forEach(([title, value]) => {
+        const shown = value(row), cell = el("td", title === "Fit score" ? "score" : null);
+        if (shown !== undefined && shown !== null) cell.append(shown);  /* text, or a node colored by chance (02) */
+        tr.append(cell);
+      });
       body.append(tr);
     }
     node.append(thead, body);

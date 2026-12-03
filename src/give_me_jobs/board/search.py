@@ -9,9 +9,9 @@ from datetime import datetime
 
 from .. import wording
 from ..ats_match import ats_of
-from ..explanation import BANDS, fit_of
+from ..explanation import fit_of
 from . import ats as board_ats
-from .model import _days_ago, _iso_day, _moment, card_key, dropped
+from .model import _days_ago, _iso_day, _moment, card_key, dropped, fit_summary
 
 
 def _age(published: str | None, now: datetime) -> str:
@@ -27,7 +27,7 @@ def _row(row, settings, now: datetime) -> dict:
            "source": wording.source(row["source"])}
     fit = fit_of(row, settings.thresholds)
     if fit:
-        out["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
+        out["fit"] = fit_summary(fit)  # card-glance 02: as its card shows it
     ats = board_ats.summary(ats_of(row))  # job-board 13: as its card shows it
     if ats:
         out["ats"] = ats

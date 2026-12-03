@@ -11,6 +11,7 @@ from ..actions import NOT_INTERESTED
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
+from . import chance
 
 COLUMNS = [  # (key, name, side): the key is the page's handle on a column, the name what the Candidate reads
     ("qualified", "Qualified", "before"), ("review", "Review", "before"), ("ready", "Ready", "before"),
@@ -251,13 +252,18 @@ def board(tracker, settings, now: datetime) -> dict:
             "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]}}
 
 
+def fit_summary(fit: dict) -> dict:
+    """The Fit score on a card or a Latest search row: the score, its word and its chance (card-glance 02)."""
+    return {"score": fit["total"], "word": BANDS[fit["band"]], "chance": chance.of_fit(fit["band"])}
+
+
 def _card(row, settings) -> dict:
-    """A Job's card: company and title; its Fit score with its word, with the top strengths and lacking items of
-    its explanation; and its ATS match, only once one has been calculated."""
+    """A Job's card: company and title; its Fit score with its word and chance, with the top strengths and lacking
+    items of its explanation; and its ATS match, only once one has been calculated."""
     card = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"]}
     fit = fit_of(row, settings.thresholds)
     if fit:
-        card["fit"] = {"score": fit["total"], "word": BANDS[fit["band"]]}
+        card["fit"] = fit_summary(fit)
         card["strengths"] = [s["text"] for s in fit["strengths"]]
         card["lacking"] = [x["text"] for x in fit["lacking"]]
     ats = board_ats.summary(ats_of(row))  # job-board 13

@@ -38,7 +38,8 @@ def test_the_board_shows_every_column_and_a_qualified_job_with_its_fit_score_and
     assert list(board.columns()) == BEFORE + AFTER
     assert column == "Qualified"
     assert (card["company"], card["title"]) == ("Acme AI", "Senior Product Manager, AI Platform")
-    assert acme["fit_score"] >= 85 and card["fit"] == {"score": acme["fit_score"], "word": "Excellent"}
+    assert acme["fit_score"] >= 85
+    assert card["fit"] == {"score": acme["fit_score"], "word": "Excellent", "chance": "high"}
 
 
 STATES = {  # how a Job got where it is -> the column the board puts it in

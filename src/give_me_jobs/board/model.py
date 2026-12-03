@@ -12,6 +12,7 @@ from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
 from . import chance
+from . import location
 
 COLUMNS = [  # (key, name, side): the key is the page's handle on a column, the name what the Candidate reads
     ("qualified", "Qualified", "before"), ("review", "Review", "before"), ("ready", "Ready", "before"),
@@ -109,7 +110,8 @@ def dropped(row, settings) -> str:
         return "Filtered out: not a role you're searching for" + (
             f" (the title contains '{title['words']}')" if title else "")
     if row["eligibility"] == "INELIGIBLE":
-        return f"Filtered out: {wording.eligibility_evidence(row['eligibility'], row['eligibility_evidence'])}"
+        said = "; ".join(location.evidence(row))
+        return f"Filtered out: {wording.eligibility(row['eligibility'])}" + (f" ({said})" if said else "")
     return "Filtered out"
 
 
@@ -268,9 +270,10 @@ def fit_summary(fit: dict) -> dict:
 
 def _card(row, settings, now: datetime) -> dict:
     """A Job's card: company and title; its Fit score with its word and chance, with the top strengths and lacking
-    items of its explanation; its ATS match, only once one has been calculated; and when its posting was published."""
+    items of its explanation; its ATS match, only once one has been calculated; when its posting was published; and
+    its location tags."""
     card = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
-            "posted": posted(row["published_at"], now)}
+            "posted": posted(row["published_at"], now), "location_tags": location.tags(row)}  # card-glance 04
     fit = fit_of(row, settings.thresholds)
     if fit:
         card["fit"] = fit_summary(fit)

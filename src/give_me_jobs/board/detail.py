@@ -23,14 +23,15 @@ from . import model
 from .model import _moment, card_key
 from . import ats as board_ats
 from . import chance
+from . import location
 from ..ats_match import ats_of
 
 
 def _eligibility(row) -> dict:
-    """The Eligibility verdict, and the posting's own words it rests on."""
-    code = row["eligibility"]
-    return {"verdict": wording.eligibility(code),
-            "evidence": records.eligibility_evidence(code, row["eligibility_evidence"]) if code else []}
+    """The Eligibility verdict, and the posting's own words it rests on; next to it, each location tag with the
+    posting's words behind it (card-glance 04)."""
+    return {"verdict": wording.eligibility(row["eligibility"]), "evidence": location.evidence(row),
+            "tags": location.tags_with_evidence(row)}
 
 
 def _pairs(evidence: list[dict], bullets: dict[str, str]) -> list[dict]:

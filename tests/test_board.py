@@ -154,12 +154,12 @@ def test_low_fit_and_filtered_out_jobs_sit_behind_the_toggle_with_why_each_was_d
     assert hidden["name"] == "Low fit and filtered out"
     assert {c["company"]: c["reason"] for c in hidden["cards"]} == {
         "DataGmbH": "Low fit: its Fit score is below 65, the lowest the Review queue takes",
-        "Gringo Corp": "Filtered out: Doesn't hire where you live (location restricted to: us)",
-        "DevTools Inc": "Filtered out: Doesn't hire where you live (must be located in the united states "
-                        "[…own our api platform roadmap and developer experience. you must be located in the united "
-                        "states to be considered.…])",
-        "Banco Grande": "Filtered out: Doesn't hire where you live (office attendance in location field: "
-                        "'São Paulo, Brazil - Hybrid')",
+        "Gringo Corp": "Filtered out: Doesn't hire where you live (Only hires in: US)",
+        "DevTools Inc": "Filtered out: Doesn't hire where you live (Must be located in the United States: …Own our API "
+                        "platform roadmap and developer experience. You must be located in the United States to be "
+                        "considered.…)",
+        "Banco Grande": "Filtered out: Doesn't hire where you live (The location on the posting asks for office "
+                        "attendance: São Paulo, Brazil - Hybrid)",
         "SaaSy": "Filtered out: not a role you're searching for (the title contains 'product marketing')",
         "OldCo": "Filtered out: the posting was 40 days old (your limit is 14 days)",
         "LateCo": "Not scored yet",

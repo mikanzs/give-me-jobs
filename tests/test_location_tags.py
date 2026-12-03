@@ -1,0 +1,165 @@
+"""Location tags: National or International (by where the employer hires), and Remote: Brazil, Remote: LATAM,
+Remote: US and Remote: anywhere, each only when the posting says so, each with the posting's own words (in their
+original case). Rules only, from the Job's location, workplace and description: no AI, nothing new stored. Jobs open
+only to the US stay filtered out by the unchanged Eligibility rules, and never show Remote: US.
+The rules are table tests over the pure function; the board at Seam 2 (its JSON interface, in-process), against a
+throwaway workspace with the fictional example candidate. No AI."""
+import pytest
+
+from give_me_jobs.filters import eligibility
+from give_me_jobs.filters.location_tags import tags
+
+
+def _names(location, workplace, description, verdict=None) -> list[str]:
+    return [t.name for t in tags(location, workplace, description, verdict)]
+
+
+@pytest.mark.parametrize("location, workplace, description, expected", [
+    # Brazil-only: a remote role in Brazil
+    ("Remote - Brazil", "remote", "Own the roadmap.", ["National", "Remote: Brazil"]),
+    ("São Paulo, Brazil", "remote", "Own the roadmap.", ["National", "Remote: Brazil"]),
+    ("Remote", "remote", "Contrato CLT, 100% remoto para todo o Brasil.", ["National", "Remote: Brazil"]),
+    # LATAM
+    ("Remote - LATAM", "remote", "Own the roadmap.", ["International", "Remote: LATAM"]),
+    ("Remote", "remote", "We hire across Latin America.", ["International", "Remote: LATAM"]),
+    ("Americas", "remote", "", ["International", "Remote: LATAM"]),
+    # worldwide
+    ("Worldwide", "remote", "Work from anywhere.", ["International", "Remote: anywhere"]),
+    ("Remote", "remote", "We are a fully remote team and you can work from anywhere in the world.",
+     ["International", "Remote: anywhere"]),
+    # US + LATAM: both, and the employer hires in several countries
+    ("Remote - US; Remote - LATAM", "remote", "", ["International", "Remote: LATAM", "Remote: US"]),
+    ("Remote", "remote", "We hire remotely in the US and across Latin America.",
+     ["International", "Remote: LATAM", "Remote: US"]),
+    # US-only: filtered out by Eligibility, so no Remote: US
+    ("Remote - US", "remote", "", []),
+    ("Remote", "remote", "You must be located in the United States.", []),
+    # a Brazilian location with no remote statement
+    ("Curitiba, Brazil", "", "Own the roadmap.", ["National"]),
+    ("São Paulo, Brazil", "", "This role is not remote. Hiring in Brazil for our office.", ["National"]),
+    # nothing said: no tag
+    ("Remote", "remote", "Own discovery.", []),
+    ("", "", "", []),
+    # an office role in Brazil is still a Brazil-based role, but not remote
+    ("São Paulo, Brazil - Hybrid", "hybrid", "", ["National"]),
+    # "us" in running text isn't the US
+    ("Remote - LATAM", "remote", "Join us and help us grow across Latin America.", ["International", "Remote: LATAM"]),
+    # an employer of record abroad hiring in Brazil
+    ("Remote - Brazil", "remote", "You will be hired through our employer of record, Deel.",
+     ["International", "Remote: Brazil"]),
+])
+def test_location_tags_follow_what_the_posting_says(location, workplace, description, expected):
+    verdict = eligibility.check(location, workplace, description).status
+
+    assert _names(location, workplace, description, verdict) == expected
+
+
+def test_us_only_jobs_stay_filtered_out():
+    assert eligibility.check("Remote - US", "remote", "").status == "INELIGIBLE"
+    assert eligibility.check("Remote", "remote", "You must be located in the United States.").status == "INELIGIBLE"
+
+
+def test_remote_us_shows_only_on_jobs_that_pass_eligibility():
+    assert "Remote: US" in _names("Remote - US; Remote - LATAM", "remote", "", "ELIGIBLE")
+    assert "Remote: US" not in _names("Remote - US; Remote - LATAM", "remote", "", "INELIGIBLE")
+
+
+def test_each_tag_quotes_the_location_on_the_posting_as_written():
+    found = {t.name: t.evidence for t in tags("São Paulo, Brazil", "remote", "Own the roadmap.", "ELIGIBLE")}
+
+    assert found == {"National": "Location on the posting: São Paulo, Brazil",
+                     "Remote: Brazil": "Location on the posting: São Paulo, Brazil (listed as remote)"}
+
+
+def test_each_tag_quotes_the_description_in_its_original_case():
+    found = {t.name: t.evidence for t in tags(
+        "Remote", "remote",
+        "About Us. We are a Series B fintech in São Paulo.\nWe hire remotely across Latin America and the United States.",
+        "ELIGIBLE")}
+
+    assert set(found) == {"International", "Remote: LATAM", "Remote: US"}
+    assert found["Remote: LATAM"].startswith("The posting says: …")
+    assert "We hire remotely across Latin America and the United States" in found["Remote: LATAM"]
+    assert "the United States" in found["Remote: US"]
+    assert found["International"] == found["Remote: LATAM"]
+
+
+@pytest.mark.parametrize("location, workplace, description, verdict, evidence", [
+    ("Remote - LATAM", "remote", "Own the roadmap.", "ELIGIBLE", ["Location on the posting: Remote - LATAM"]),
+    ("Remote - United States", "remote", "", "INELIGIBLE", ["Only hires in: United States"]),
+    ("Remote - US", "remote", "", "INELIGIBLE", ["Only hires in: US"]),
+    ("San Francisco, CA", "", "", "INELIGIBLE", ["Only hires in: CA (a US state)"]),
+    ("São Paulo, Brazil - Hybrid", "hybrid", "", "INELIGIBLE",
+     ["The location on the posting asks for office attendance: São Paulo, Brazil - Hybrid"]),
+    ("Remote", "remote", "We are a Remote-First team (Series B). You must be located in the United States.",
+     "INELIGIBLE", ["Must be located in the United States: …We are a Remote-First team (Series B). "
+                    "You must be located in the United States.…"]),
+    ("Remote", "remote", "We hire across Latin America, including Brazil.", "ELIGIBLE",
+     ["The posting says: …We hire across Latin America, including Brazil.…"]),
+    ("Worldwide", "remote", "Own discovery.", "ELIGIBLE",
+     ["Location on the posting: Worldwide", "The description names no country restriction"]),
+    ("Remote", "remote", "Own discovery.", "UNCLEAR", ["Says remote, but not where it hires from"]),
+])
+def test_eligibility_evidence_is_in_plain_words_and_quotes_the_posting_as_written(
+        location, workplace, description, verdict, evidence):
+    found = eligibility.check(location, workplace, description)
+
+    assert (found.status, found.evidence) == (verdict, evidence)
+
+
+# ------------------------------------------------- on the board (Seam 2)
+def test_cards_carry_their_location_tags(app, sample_jobs, board):
+    app.ingest(sample_jobs)
+    app.evaluate()
+
+    assert board.card("Acme AI")[1]["location_tags"] == ["International", "Remote: LATAM"]
+    assert board.card("PayLatam")[1]["location_tags"] == ["National", "Remote: Brazil"]
+    column, gringo = board.card("Gringo Corp")  # open only to the US: filtered out, as before
+    assert (column, gringo["location_tags"]) == ("hidden", [])
+
+
+def test_a_latest_search_row_carries_the_same_tags_as_its_card(app, tmp_path, board):
+    from give_me_jobs import runs
+    from helpers import jobs_file
+    runs.daily(app, from_file=jobs_file(tmp_path, 0))  # a Run finds Acme AI (sample job 0)
+
+    row = board.get("/api/search").json()["jobs"][0]
+
+    assert row["location_tags"] == board.card("Acme AI")[1]["location_tags"] == ["International", "Remote: LATAM"]
+
+
+def test_the_detail_shows_each_tag_with_the_postings_words_next_to_the_eligibility_verdict(app, sample_jobs, board):
+    from helpers import tracked
+    tracked(app, sample_jobs)
+
+    eligibility_shown = board.get(f"/api/cards/{board.card('Acme AI')[1]['key']}").json()["eligibility"]
+
+    assert eligibility_shown["verdict"] == "Hires where you live"
+    assert eligibility_shown["evidence"][0] == "Location on the posting: Remote - LATAM"
+    assert "We are a remote-first, distributed team and we hire across Latin America" in eligibility_shown["evidence"][1]
+    assert eligibility_shown["tags"] == [
+        {"tag": "International", "evidence": "Location on the posting: Remote - LATAM"},
+        {"tag": "Remote: LATAM", "evidence": "Location on the posting: Remote - LATAM"}]
+
+
+def test_eligibility_evidence_stored_before_reads_in_plain_words_too(app, sample_jobs, board):
+    from helpers import job_of, tracked
+    tracked(app, sample_jobs)
+    app.tracker.update_job(job_of(app, "Acme AI")["uid"],
+                           eligibility_evidence="ELIGIBLE: location field: 'Remote - LATAM'; …we hire across latin america…")
+
+    evidence = board.get(f"/api/cards/{board.card('Acme AI')[1]['key']}").json()["eligibility"]["evidence"]
+
+    assert evidence[0] == "Location on the posting: Remote - LATAM"
+    assert not any("location field" in e or "latin america" in e for e in evidence)
+
+
+def test_a_verdict_the_ai_gave_keeps_the_words_it_was_given(app, sample_jobs, board):
+    from helpers import job_of, tracked
+    tracked(app, sample_jobs, "DevTools Inc")  # the rules say it doesn't hire where you live
+    app.tracker.update_job(job_of(app, "DevTools Inc")["uid"], eligibility="ELIGIBLE",
+                           eligibility_evidence='ELIGIBLE: The posting says: "We hire in Brazil"')
+
+    shown = board.get(f"/api/cards/{board.card('DevTools Inc')[1]['key']}").json()["eligibility"]
+
+    assert shown["evidence"] == ['The posting says: "We hire in Brazil"']

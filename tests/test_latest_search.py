@@ -49,7 +49,8 @@ def test_the_latest_search_lists_the_jobs_first_found_in_the_latest_run_ranked_b
         "company": "Trappy", "title": "Senior Product Manager", "source": "Lever",
         "fit": {"score": 91, "word": "Excellent", "chance": "high"},
         "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
-        "eligibility": "Hires where you live", "age": _posted(2, "2 days ago")}
+        "eligibility": "Hires where you live", "age": _posted(2, "2 days ago"),
+        "location_tags": ["International", "Remote: LATAM"]}
     assert search["jobs"][2]["eligibility"] == "Likely hires where you live"
     assert search["jobs"][2]["source"] == "We Work Remotely"
 
@@ -65,10 +66,11 @@ def test_filtered_out_jobs_are_apart_and_each_says_why(app, tmp_path, board):
     assert filtered["SaaSy"]["reason"] == "Not a role you're searching for (the title contains 'product marketing')"
     assert filtered["OldCo"]["reason"] == "The posting was 40 days old (your limit is 14 days)"
     assert filtered["OldCo"]["age"] == _posted(40, "5 weeks ago")
-    assert filtered["Gringo Corp"]["reason"] == "Doesn't hire where you live (location restricted to: us)"
+    assert filtered["Gringo Corp"]["reason"] == "Doesn't hire where you live (Only hires in: US)"
     assert {k: v for k, v in filtered["Gringo Corp"].items() if k not in ("key", "reason")} == {
         "company": "Gringo Corp", "title": "Senior Product Manager", "source": "Ashby",
-        "eligibility": "Doesn't hire where you live", "age": _posted(2, "2 days ago")}  # never scored: no Fit, no ATS
+        "eligibility": "Doesn't hire where you live", "age": _posted(2, "2 days ago"),
+        "location_tags": []}  # never scored: no Fit, no ATS; open only to the US: no Remote: US
 
 
 def _at(monkeypatch, days_ago: int, hour: int, minute: int) -> datetime:

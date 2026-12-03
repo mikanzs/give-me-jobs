@@ -35,9 +35,11 @@ def test_the_detail_shows_the_eligibility_verdict_with_the_postings_own_words(ap
     assert (detail["company"], detail["title"]) == ("Acme AI", "Senior Product Manager, AI Platform")
     assert detail["eligibility"] == {
         "verdict": "Hires where you live",
-        "evidence": ["location field: 'Remote - LATAM'",
-                     "…(series b).  we are a remote-first, distributed team and we hire across latin america, "
-                     "including brazil, through our employer of record.…"]}
+        "evidence": ["Location on the posting: Remote - LATAM",
+                     "The posting says: …(Series B).  We are a remote-first, distributed team and we hire across "
+                     "Latin America, including Brazil, through our employer of record.…"],
+        "tags": [{"tag": "International", "evidence": "Location on the posting: Remote - LATAM"},
+                 {"tag": "Remote: LATAM", "evidence": "Location on the posting: Remote - LATAM"}]}
 
 
 def test_an_ai_scored_job_says_ai_scoring_with_ai_in_capitals(app, sample_jobs, board):
@@ -381,7 +383,9 @@ def test_a_job_not_scored_yet_has_no_fit_breakdown(app, sample_jobs, board):
     detail = _detail(board)
 
     assert "fit" not in detail
-    assert detail["eligibility"] == {"verdict": "Not checked yet", "evidence": []}
+    assert detail["eligibility"] == {"verdict": "Not checked yet", "evidence": [], "tags": [
+        {"tag": "International", "evidence": "Location on the posting: Remote - LATAM"},
+        {"tag": "Remote: LATAM", "evidence": "Location on the posting: Remote - LATAM"}]}  # the posting says so
 
 
 CODES = re.compile(  # internal codes, never plain words that happen to share them ("Likely hires where you live")

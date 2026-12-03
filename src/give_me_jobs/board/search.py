@@ -11,12 +11,13 @@ from .. import wording
 from ..ats_match import ats_of
 from ..explanation import fit_of
 from . import ats as board_ats
+from . import location
 from .model import _moment, card_key, dropped, fit_summary, posted
 
 
 def _row(row, settings, now: datetime) -> dict:
     """One Job as its row shows it: company, title and source; its Fit score with its word; its ATS match, only once
-    one has been calculated; its Eligibility; and the posting's age."""
+    one has been calculated; its Eligibility; the posting's age; and its location tags."""
     out = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
            "source": wording.source(row["source"])}
     fit = fit_of(row, settings.thresholds)
@@ -27,6 +28,7 @@ def _row(row, settings, now: datetime) -> dict:
         out["ats"] = ats
     out["eligibility"] = wording.eligibility(row["eligibility"])
     out["age"] = posted(row["published_at"], now)  # card-glance 03: as its card says it
+    out["location_tags"] = location.tags(row)  # card-glance 04: as its card shows them
     return out
 
 

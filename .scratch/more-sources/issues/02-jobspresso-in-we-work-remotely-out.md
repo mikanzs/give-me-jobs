@@ -18,8 +18,12 @@ See `docs/research/job-sources.md`.
 
 **Blocked by:** 01
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] We Work Remotely is gone from code, settings, Preferences and README; old tracker rows still show
-- [ ] Jobspresso Jobs come in from a recorded feed fixture (no real network in tests), Product only, with posting dates
-- [ ] Jobspresso can be switched off in Preferences
+- [x] We Work Remotely is gone from code, settings, Preferences and README; old tracker rows still show
+- [x] Jobspresso Jobs come in from a recorded feed fixture (no real network in tests), Product only, with posting dates
+- [x] Jobspresso can be switched off in Preferences
+
+## Comments
+
+- 2026-12-03: done in eeefba4 (merged a93f1e0); suite 801 passed.

@@ -10,7 +10,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Parsed from a recorded HTML fixture; titles, companies, locations and ATS links come through
 - [ ] The full description comes from the ATS when the link is a supported board

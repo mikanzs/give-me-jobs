@@ -19,4 +19,15 @@ Cite the source for every claim. The output is `docs/research/job-sources.md`.
 
 **Blocked by:** none
 
-**Status:** claimed
+**Status:** resolved
+
+## Answer
+
+See `docs/research/job-sources.md`.
+- **Add:** Product Jobs Anywhere (best for LATAM) and Jobspresso.
+- **Add, low priority:** Working Nomads and Techstars.
+- **Keep:** Remote OK.
+- **Waiting on others:** Apply Chill (needs its written OK); We Work Remotely (the Candidate decides: the feed is
+  free, applying needs Pro).
+- **Alerts / manual:** Indeed, Built In, Welcome to the Jungle, Dynamite, Wellfound, YC Jobs, Work at a Startup.
+- **Leave out:** the rest.

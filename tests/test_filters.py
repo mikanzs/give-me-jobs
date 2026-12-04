@@ -60,6 +60,11 @@ def test_eligibility(loc, wp, desc, expected):
     ("Remote", "remote", "No matter where you are in Latin America, you can apply.", "LIKELY"),
     ("Remote", "remote", "We can't hire in the US. We hire in Brazil.", "ELIGIBLE"),
     ("Remote - LATAM", "remote", "We do not hire contractors; full-time roles across Brazil.", "ELIGIBLE"),
+    # a refusal of "outside" a place means only there; "outside" of where the team is says nothing on hiring
+    ("Remote", "remote", "We don't hire outside Brazil.", "LIKELY"),
+    ("Remote", "remote", "Not open to candidates outside LATAM.", "LIKELY"),
+    ("Remote", "remote", "We cannot hire outside Latin America.", "LIKELY"),
+    ("Remote", "remote", "Our team is mostly outside Brazil but we hire there too.", "LIKELY"),
 ])
 def test_a_posting_that_excludes_brazil_or_latam_does_not_hire_there(loc, wp, desc, expected):
     assert eligibility.check(loc, wp, desc).status == expected

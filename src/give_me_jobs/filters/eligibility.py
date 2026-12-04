@@ -86,8 +86,9 @@ HOME_SAID, LOCATION_HOME = rf"{BRAZIL_NAMES}|{LATAM_PLACES}", rf"{BRAZIL_NAMES}|
 
 # What excludes or negates a place, only where the words govern the place itself (precision over recall: a false
 # exclusion hides a good Job). Said before the place, up to it ("$"):
-#   "except / excluding / outside (of) [the] Brazil", also as a later item of the excluded list ("except the US and
-#   Brazil", "excluding Canada, Brazil"), never across "including" or "welcome"
+#   "except / excluding / hire outside (of) [the] Brazil", also as a later item of the excluded list ("except the US
+#   and Brazil", "excluding Canada, Brazil"), never across "including" or "welcome"; but never "don't hire outside
+#   Brazil" (a double negation: only there)
 #   "not open to / not hiring / can't hire [candidates] (in|from) Brazil"
 #   "no candidates (from|in) Brazil", "no Brazil candidates" (with the words after it)
 # Said after the place, from it ("^"): "Brazil is excluded", "LATAM candidates are not eligible".
@@ -95,12 +96,20 @@ _ITEM = r"(?!(?:including|incl|welcome|and|or)\b)[a-z.&'-]+"
 _LISTED = rf"(?:(?:the\s+)?{_ITEM}(?:\s+{_ITEM}){{0,2}}\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|/\s*)){{0,3}}"
 _WHO = r"(?:\s+(?:candidates|applicants|applications|people|residents|anyone|hires|one))?"
 _WHERE = r"(?:\s+(?:in|from|for|to|based in|located in|residing in|living in))?"
+_REFUSED = (r"\b(?:not open to|not available(?:\s+(?:to|in|for))?|not hiring|not accepting|(?:cannot|can't|can not|"
+            r"unable to|do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|accept))")
+# "outside" excludes only where it is said of hiring or working ("we hire remotely outside of LATAM"), never of
+# where a team is ("our team is mostly outside Brazil")
+_OUTSIDE = (r"\b(?:anywhere|worldwide|globally|remote|remotely|hire|hires|hiring|candidates|applicants|people|"
+            r"residents|anyone|work|working)\s+outside")
+_UPTO = rf"(?:\s+of)?\s+{_LISTED}(?:the\s+)?$"  # from "outside" or "except" up to the place
 EXCLUDED_BEFORE = [
-    rf"\b(?:except|excluding|excludes?|excluded|outside)(?:\s+of)?(?:\s+(?:in|from|for))?\s+{_LISTED}(?:the\s+)?$",
-    rf"\b(?:not open to|not available(?:\s+(?:to|in|for))?|not hiring|not accepting|(?:cannot|can't|can not|unable to|"
-    rf"do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|accept)){_WHO}{_WHERE}\s+(?:the\s+)?$",
+    rf"\b(?:except|excluding|excludes?|excluded)(?:\s+(?:in|from|for))?{_UPTO}",
+    rf"{_OUTSIDE}{_UPTO}",
+    rf"{_REFUSED}{_WHO}{_WHERE}\s+(?:the\s+)?$",
     rf"\bno\s+(?:candidates|applicants|hires|one|hiring)\s+(?:from|in|based in|located in)\s+(?:the\s+)?$",
 ]
+ONLY_THERE = rf"{_REFUSED}{_WHO}\s+outside{_UPTO}"  # "we don't hire outside Brazil": a double negation, only there
 NO_PLACE = r"\bno\s+(?:the\s+)?$"  # "no US candidates": with NO_WHO after the place
 NO_WHO = r"^(?:[\s-]based)?\s+(?:candidates|applicants|residents|hires)\b"
 EXCLUDED_AFTER = (r"^(?:[\s-]based)?(?:\s+(?:candidates|applicants|residents|hires))?\s+(?:is|are)\s+"
@@ -111,6 +120,8 @@ def negated(folded: str, start: int, end: int | None = None) -> bool:
     """Whether the place said from `start` to `end` (in folded text) is excluded or negated by the words that govern
     it; without `end`, only by the words before it."""
     before = re.split(r"[.;!?\n]", folded[:start])[-1][-160:]
+    if re.search(ONLY_THERE, before):
+        return False
     if any(re.search(p, before) for p in EXCLUDED_BEFORE):
         return True
     after = re.split(r"[.;!?\n]", folded[end:])[0] if end is not None else None

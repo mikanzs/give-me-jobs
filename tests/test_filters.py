@@ -79,6 +79,48 @@ def test_an_excluded_brazil_is_evidenced_by_the_postings_own_words(loc, desc, ev
     assert eligibility.check(loc, "remote", desc).evidence == [evidence]
 
 
+LATAM = " We hire across Latin America."
+
+
+@pytest.mark.parametrize("said", [
+    "No relocation needed.",
+    "No relocation required.",
+    "Relocation not required.",
+    "Relocation is not necessary.",
+    "You can work from home without relocating.",
+    "There is no need to relocate.",
+    "You don't need to relocate.",
+    # relocation offered where needed is support, not a requirement
+    "We offer relocation support if needed.",
+    "Relocation package available where required.",
+])
+def test_a_relocation_the_posting_does_not_require_is_no_requirement(said):
+    assert eligibility.check("Remote", "remote", said + LATAM).status == "ELIGIBLE"
+
+
+@pytest.mark.parametrize("said", [
+    "Relocation to Berlin required.",
+    "Relocation required.",
+    "Relocation is necessary.",
+    "Must relocate.",
+    "You will need to relocate to London.",
+    "You will be required to relocate to Berlin.",
+])
+def test_a_required_relocation_is_ineligible(said):
+    assert eligibility.check("Remote", "remote", said + LATAM).status == "INELIGIBLE"
+
+
+@pytest.mark.parametrize("said", [
+    "No office attendance required.",
+    "There is no need to come to the office.",
+    "You are not required to be in the office.",
+    "No in-office attendance requirement.",
+    "There is no in-office requirement.",
+])
+def test_office_attendance_the_posting_says_is_not_needed_is_no_requirement(said):
+    assert eligibility.check("Remote", "remote", said + LATAM).status == "ELIGIBLE"
+
+
 def test_remote_word_alone_is_never_enough():
     r = eligibility.check("Remote", "remote", "We are a remote company building great products.")
     assert r.status != "ELIGIBLE"

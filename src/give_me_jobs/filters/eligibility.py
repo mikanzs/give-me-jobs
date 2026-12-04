@@ -40,10 +40,13 @@ HARD_NEGATIVE = [
     (rf"\b(?:only|exclusively)\s+(?:open|available|accepting\s+applications?|considering\s+candidates)\s+(?:to|for|from)?\s*(?:candidates|applicants|residents|people)?\s*(?:based|located|residing)?\s*(?:in|within)\s+({_REGION_ALT})\b", "Only open to {0}"),
     (r"\b((?:us|u\.s\.|usa|united states|canada|uk|eu|emea|europe|apac)[\s-]+only)\b", "Says {0}"),
     (rf"\b(?:legally\s+)?(?:authori[sz]ed|eligible)\s+to\s+work\s+in\s+({_REGION_ALT})\b", "Requires work authorization in {0}"),
-    (r"\brelocat(?:e|ion)\b[^.\n]{0,40}\b(?:required|mandatory|is a must|needed|expected)\b", "Requires relocation"),
+    (r"\brelocat(?:e|ion)\b[^.\n]{0,40}\b(?<!\bif )(?<!\bas )(?<!\bwhen )(?<!\bwhere )"  # not "if needed": support
+     r"(?:required|mandatory|is a must|needed|necessary|expected)\b", "Requires relocation"),
+    (r"\b(?:must|need to|needs to|required to|have to|has to|expected to)\s+relocate\b", "Requires relocation"),
     (r"\bwilling(?:ness)?\s+to\s+relocate\b", "Expects relocation"),
     (r"\b(?:not|unable to)\s+(?:able\s+to\s+)?(?:hire|consider|sponsor)[^.\n]{0,40}\boutside\s+(?:of\s+)?(?:the\s+)?(us|u\.s\.|united states|uk|eu|europe|canada)\b", "Can't hire outside {0}"),
 ]
+WAIVABLE = ("Requires relocation", "Expects relocation")  # read only where the posting's words don't waive them
 OFFICE_NEGATIVE = [
     r"\b(?:\d|one|two|three|four)\s+days?\s+(?:a|per|each)\s+week\s+(?:in|at)\s+(?:the|our)\s+office\b",
     r"\bin[\s-]office\s+(?:requirement|presence|attendance)\b",
@@ -127,6 +130,25 @@ def negated(folded: str, start: int, end: int | None = None) -> bool:
     after = re.split(r"[.;!?\n]", folded[end:])[0] if end is not None else None
     return after is not None and bool(re.search(EXCLUDED_AFTER, after)
                                       or (re.search(NO_PLACE, before) and re.search(NO_WHO, after)))
+
+
+# What waives a requirement (relocation, office attendance) in its own words, said just before it or inside it: "No
+# relocation needed", "Relocation is not required", "You don't need to relocate", "No in-office requirement".
+# Precision over recall: a wrongly read requirement hides a good Job.
+_NOT = r"(?:\b(?:no|not|never|without)|n['’]t)"
+WAIVED_BEFORE = rf"{_NOT}\s+(?:[a-z]+\s+)?$"  # one word may come between: "will not be required to relocate"
+WAIVED_INSIDE = rf"{_NOT}\b"
+
+
+def waived(folded: str, start: int, end: int) -> bool:
+    """Whether the requirement said from `start` to `end` (in folded text) is waived by its own words."""
+    before = re.split(r"[.;:!?,\n]", folded[:start])[-1]
+    return bool(re.search(WAIVED_BEFORE, before) or re.search(WAIVED_INSIDE, folded[start:end]))
+
+
+def required(pattern: str, folded: str) -> re.Match | None:
+    """The first match of a requirement in folded text that its own words don't waive, or None."""
+    return next((m for m in re.finditer(pattern, folded) if not waived(folded, m.start(), m.end())), None)
 
 
 EXCLUDES = "Excludes {0}: {1}"  # evidence that the posting excludes Brazil or LATAM, with its words
@@ -230,11 +252,11 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
 
     hard_neg = []
     for pat, label in HARD_NEGATIVE:
-        m = re.search(pat, desc)
+        m = required(pat, desc) if label in WAIVABLE else re.search(pat, desc)
         if m:
             region = as_written(description, where, *m.span(1)) if m.lastindex else ""
             hard_neg.append(label.format(region.strip()) + f": {snippet(description, where, m)}")
-    office_neg = [snippet(description, where, m) for p in OFFICE_NEGATIVE for m in [re.search(p, desc)] if m]
+    office_neg = [snippet(description, where, m) for p in OFFICE_NEGATIVE for m in [required(p, desc)] if m]
     strong_pos = [says(snippet(description, where, m))
                   for p in DESC_POSITIVE_STRONG for m in [re.search(p, desc)] if m]
     weak_pos = [label for p, label in DESC_POSITIVE_WEAK if re.search(p, desc)]

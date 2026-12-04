@@ -68,6 +68,7 @@ class Field:
     high: int | None = None  # number: the largest value; lines: the most entries
     invert: bool = False  # the page shows the opposite of the stored setting (show the browser = not headless)
     options: tuple[tuple[str, str], ...] = ()  # choice, days, a group: (value or member, what the Candidate reads)
+    link: tuple[str, str] | None = None  # a guide the field links to: (what the Candidate reads, the board's address)
 
     def read(self, settings: Settings) -> Any:
         if self.kind in GROUPS:  # one value per member, each stored as its own setting
@@ -90,6 +91,8 @@ class Field:
             out["min"], out["max"] = self.low, self.high
         if self.options:
             out["options"] = [{"key": k, "label": label} for k, label in self.options]
+        if self.link:
+            out["link"] = {"label": self.link[0], "href": self.link[1]}
         return out
 
     def check(self, value: Any, current: Any) -> dict[str, Any]:
@@ -352,7 +355,8 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
         Field("queries", "search.queries", "Search terms", "lines", [],
               "One per line. Job sites that take a search term are searched for each.", 1, 30),
         Field("sources", "search.sources", "Where to search", "switches",
-              {"company_boards": True, "linkedin_alert_emails": True}, options=SOURCES),
+              {"company_boards": True, "linkedin_alert_emails": True}, options=SOURCES,
+              link=(wording.MANUAL_SITES_GUIDE, wording.MANUAL_SITES_ADDRESS)),
         Field("companies", "search.companies", "Companies to watch", "companies",
               help="Each company's own job board: its hiring system, and the board name at the end of the board's "
                    "address (gitlab for boards.greenhouse.io/gitlab). Once saved, your list replaces the shared "
@@ -673,4 +677,19 @@ def _write(path: Path, updates: dict[str, Any]) -> None:
     """The local Preferences with these settings changed; everything else in the file stays as it was."""
     raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
     raw = raw if isinstance(raw, dict) else {}
-    write_yaml(path, LOCAL_HEADER, Settings(path.parent, raw).with_changes(updates).raw)
+    write_yaml(path, LOCAL_HEADER, _offered(Settings(path.parent, raw).with_changes(updates).raw, updates))
+
+
+def _offered(raw: dict, updates: dict[str, Any]) -> dict:
+    """The local Preferences without the switches no longer offered (a source since removed, such as We Work
+    Remotely) in each group of switches this change saves; they are ignored when read, and dropped here."""
+    for f in FIELDS.values():
+        if f.kind == "switches" and any(k.startswith(f"{f.setting}.") for k in updates):
+            *parents, name = f.setting.split(".")
+            section = raw
+            for key in parents:
+                section = section.get(key) if isinstance(section, dict) else None
+            if isinstance(section, dict) and isinstance(section.get(name), dict):
+                offered = {k for k, _ in f.options}
+                section[name] = {k: v for k, v in section[name].items() if k in offered}
+    return raw

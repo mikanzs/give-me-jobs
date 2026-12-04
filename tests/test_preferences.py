@@ -141,7 +141,8 @@ def test_thresholds_that_contradict_each_other_are_refused(workspace, board):
 
 
 ALL_SOURCES = {"company_boards": True, "remotive": True, "remoteok": True, "himalayas": True, "jobicy": True,
-               "getonbrd": True, "weworkremotely": True, "linkedin_alert_emails": True}
+               "getonbrd": True, "jobspresso": True, "productjobsanywhere": True,
+               "workingnomads": False, "linkedin_alert_emails": True}
 
 
 def test_the_candidate_turns_sources_on_and_off_and_the_next_run_searches_only_those(workspace, board, monkeypatch):
@@ -161,7 +162,21 @@ def test_the_candidate_turns_sources_on_and_off_and_the_next_run_searches_only_t
     from give_me_jobs import sources
     from give_me_jobs.config import read_settings
     sources.discover(read_settings(workspace), http=object())
-    assert asked == ["remotive", "himalayas", "getonbrd", "weworkremotely"]
+    assert asked == ["remotive", "himalayas", "getonbrd", "jobspresso", "productjobsanywhere"]
+
+
+def test_a_saved_source_no_longer_offered_is_ignored_and_dropped_when_the_sources_are_saved(workspace, board):
+    # a switch saved before We Work Remotely was removed, with every source offered now off
+    _local(workspace, {"search": {"sources": {**{name: False for name in ALL_SOURCES}, "weworkremotely": True}}})
+    assert "weworkremotely" not in _values(_preferences(board))["search"]["sources"]
+
+    response = _save(board, {"search": {"sources": {"remotive": False}}})
+
+    assert (response.status_code, response.json()["error"]) == (400, "Where to search: keep at least one source on.")
+    response = _save(board, {"search": {"sources": {"remotive": True}}})
+    assert response.status_code == 200, response.text
+    saved = yaml.safe_load((workspace / "config" / "settings.local.yaml").read_text(encoding="utf-8"))
+    assert saved["search"]["sources"] == {**{name: False for name in ALL_SOURCES}, "remotive": True}
 
 
 @pytest.mark.parametrize("change, reason", [

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Recorded from https://jobspresso.co/jobs/feed/ on 2026-12-03 and trimmed: two real public postings (not Product roles), plus two fictional Product postings (Example Pay, Sample Market) in the same shape; the second carries a job category, which the live feed did not. -->
+<rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>Jobs &#8211; Jobspresso</title>
+	<atom:link href="https://jobspresso.co/jobs/feed/" rel="self" type="application/rss+xml" />
+	<link>https://jobspresso.co</link>
+	<description>Jobspresso is the easiest way to find remote jobs and careers at interesting and innovative companies.</description>
+	<lastBuildDate>Thu, 03 Dec 2026 05:19:51 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=7.1.5</generator>
+
+<image>
+	<url>https://jobspresso.co/wp-content/uploads/cropped-social-square-1080-32x32.png</url>
+	<title>Jobs &#8211; Jobspresso</title>
+	<link>https://jobspresso.co</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+<site xmlns="com-wordpress:feed-additions:1">88453655</site>	<item>
+		<title>Senior Product Manager, Payments</title>
+		<link>https://jobspresso.co/job/senior-product-manager-payments-example-pay/</link>
+		
+		<dc:creator><![CDATA[Example Pay<br>⚲&nbsp;Latin America]]></dc:creator>
+		<pubDate>Wed, 02 Dec 2026 14:05:10 +0000</pubDate>
+				<guid isPermaLink="false">https://jobspresso.co/job/senior-product-manager-payments-example-pay/</guid>
+
+					<description><![CDATA[<p>Example Pay builds payment tools for small online shops. Own the roadmap for checkout and payouts.</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/senior-product-manager-payments-example-pay/">Senior Product Manager, Payments</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></description>
+										<content:encoded><![CDATA[<p>Example Pay builds payment tools for small online shops. Own the roadmap for checkout and payouts, run discovery with merchants, and define the KPIs the team works to.</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/senior-product-manager-payments-example-pay/">Senior Product Manager, Payments</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></content:encoded>
+					
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">900001</post-id>	</item>
+	<item>
+		<title>Growth Owner, Marketplace</title>
+		<link>https://jobspresso.co/job/growth-owner-marketplace-sample-market/</link>
+		
+		<dc:creator><![CDATA[Sample Market<br>⚲&nbsp;Worldwide]]></dc:creator>
+		<pubDate>Tue, 01 Dec 2026 09:30:00 +0000</pubDate>
+		<category><![CDATA[Product]]></category>
+				<guid isPermaLink="false">https://jobspresso.co/job/growth-owner-marketplace-sample-market/</guid>
+
+					<description><![CDATA[<p>Sample Market connects local makers with buyers. Lead the product work on growth for the marketplace.</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/growth-owner-marketplace-sample-market/">Growth Owner, Marketplace</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></description>
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">900002</post-id>	</item>
+	<item>
+		<title>Product Support Engineer (Spanish Speaking)</title>
+		<link>https://jobspresso.co/job/product-support-engineer-spanish-speaking-island/</link>
+		
+		<dc:creator><![CDATA[Island<br>⚲&nbsp;United States]]></dc:creator>
+		<pubDate>Thu, 03 Dec 2026 05:19:36 +0000</pubDate>
+				<guid isPermaLink="false">https://jobspresso.co/job/product-support-engineer-spanish-speaking-island/</guid>
+
+					<description><![CDATA[<p>Island is shaping the future of work &#8211; creating an enterprise workspace for both knowledge workers and agents &#8211; where access, security, and AI-powered productivity are built in. Our enterprise agentic control plane boosts productivity across devices, browsers, applications, networks, and data while protecting sensitive information, simplifying access, and helping enterprises scale AI safely. Behind</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/product-support-engineer-spanish-speaking-island/">Product Support Engineer (Spanish Speaking)</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></description>
+										<content:encoded><![CDATA[<p>Island is shaping the future of work &#8211; creating an enterprise workspace for both knowledge workers and agents &#8211; where access, security, and AI-powered productivity are built in. Our enterprise agentic control plane boosts productivity across devices, browsers, applications, networks, and data while protecting sensitive information, simplifying access, and helping enterprises scale AI safely.</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/product-support-engineer-spanish-speaking-island/">Product Support Engineer (Spanish Speaking)</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></content:encoded>
+					
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">168317</post-id><media:content xmlns:media="http://search.yahoo.com/mrss/" medium="image" type="image/jpeg" url="https://jobspresso.co/wp-content/uploads/island-400-150x150.jpg" width="70" height="70" />	</item>
+	<item>
+		<title>Senior GTM Program Manager</title>
+		<link>https://jobspresso.co/job/senior-gtm-program-manager-1password/</link>
+		
+		<dc:creator><![CDATA[1Password<br>⚲&nbsp;United States, Canada]]></dc:creator>
+		<pubDate>Thu, 03 Dec 2026 05:19:34 +0000</pubDate>
+				<guid isPermaLink="false">https://jobspresso.co/job/senior-gtm-program-manager-1password/</guid>
+
+					<description><![CDATA[<p>1Password is growing. We’ve surpassed $500M in ARR and we’re continuing to accelerate, earning a spot on the Forbes Cloud 100 for four years in a row and teaming up with iconic partners like Oracle Red Bull Racing. About 1Password At 1Password, we’re building the foundation for a safe, productive digital future. Our mission is</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/senior-gtm-program-manager-1password/">Senior GTM Program Manager</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></description>
+										<content:encoded><![CDATA[<p>1Password is growing. We’ve surpassed $500M in ARR and we’re continuing to accelerate, earning a spot on the Forbes Cloud 100 for four years in a row and teaming up with iconic partners like Oracle Red Bull Racing.</p>
+<p>The post <a rel="nofollow" href="https://jobspresso.co/job/senior-gtm-program-manager-1password/">Senior GTM Program Manager</a> appeared first on <a rel="nofollow" href="https://jobspresso.co">Jobspresso</a>.</p>
+]]></content:encoded>
+					
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">168316</post-id><media:content xmlns:media="http://search.yahoo.com/mrss/" medium="image" type="image/jpeg" url="https://jobspresso.co/wp-content/uploads/1password-400x400-upscaled-1-150x150.png" width="70" height="70" />	</item>
+	</channel>
+</rss>

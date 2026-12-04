@@ -6,7 +6,7 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 | Need | What it does | Command |
 |---|---|---|
 | 1. Is my CV good enough? | Checks 3 things separately: parsing (layout), the ATS match (an estimate, ±10), qualifications. From that same ATS match it decides to **use your CV as it is, lightly optimise it, write a custom CV or ask for your review**, builds a tailored DOCX only when it helps, and shows the match before → after | `gmj cv check [job]` · `gmj cv tailor <job>` |
-| 2. Daily international jobs | Greenhouse/Lever/Ashby/Workable/SmartRecruiters boards + Remotive, RemoteOK, Himalayas, Jobicy (LATAM), Get on Board, WWR. Filters by title, freshness and **real Brazil/LATAM eligibility**, then scores 0-100 with your weights | `gmj discover` |
+| 2. Daily international jobs | Greenhouse/Lever/Ashby/Workable/SmartRecruiters boards + Remotive, RemoteOK, Himalayas, Jobicy (LATAM), Get on Board, Jobspresso, Product Jobs Anywhere, and Working Nomads (off by default: few LATAM jobs). Filters by title, freshness and **real Brazil/LATAM eligibility**, then scores 0-100 with your weights | `gmj discover` |
 | 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template. Each letter is a **draft until you approve it** (in the Job's card on the board, or the terminal): only an approved letter is ever sent; a dry run may preview a draft | automatic · `gmj cover-letter show\|approve\|rewrite\|drop <job>` |
 | 4. Apply | Fills the form in a real browser; stops on CAPTCHAs, logins and unknown/sensitive questions; "submitted" only with a confirmation | `gmj apply <job> --mode dry_run\|assisted\|auto` |
 | 5. Monitor | Read-only email (confirmations, rejections, interviews, assessments), closed postings, follow-up dates, XLSX tracker | `gmj monitor` · `gmj export` |
@@ -113,6 +113,33 @@ The Fit score follows your Preferences too: `scoring.fit.weights` (points per pa
 
 ## What can't be automated (by design)
 LinkedIn Easy Apply, Workday, iCIMS, Gupy and Wellfound need your account → they go to the manual queue (use `gmj add <url> --jd-file jd.txt` to score and tailor for them). LinkedIn job-alert emails are turned into leads in `data/linkedin_leads.csv`. Scheduled runs only happen while the computer is awake.
+
+## Sites the agent can't read
+Some good job sites have no feed the agent may read, or their terms forbid automated reading. Use them by hand:
+1. Set up each site's own job alerts (by email), for remote Product roles open to Brazil or LATAM.
+2. When an alert brings a good posting, add it with `gmj add <url>` (add `--jd-file jd.txt` if the page can't be
+   read). It becomes a Job, scored and tracked like the others.
+
+The sites:
+- **Apply Chill**: the best for Brazil and LATAM, but its terms forbid scraping; you chose manual only.
+- **Indeed Brasil** (br.indeed.com), **Built In**, **Y Combinator Jobs**, **Work at a Startup**, **Techstars Jobs**:
+  their terms ban bots and scrapers.
+- **Welcome to the Jungle**: no feed, and it blocks scripts.
+- **Dynamite Jobs**: no feed, and its API is closed to automated reading.
+- **Wellfound** (the former AngelList Talent), **stealth startups** included: they are ordinary Wellfound listings
+  under placeholder names. Applying needs your Wellfound account.
+
+Left out, with the reasons in [docs/research/job-sources.md](docs/research/job-sources.md):
+- **We Work Remotely**: applying through it needs a paid plan.
+- **Hired**: shut down, folded into LHH in 2024.
+- **FlexJobs**: paid, and it refuses scripts.
+- **VentureLoop**: paid for the full set, and its terms ban scraping.
+- **startup.jobs**, **Fiverr Pro**: a bot check on every page.
+- **Upwork**, **Contra**, **Toptal**, **Braintrust**: freelance gigs or vetted networks, not Job postings.
+- **GrowthRoles**: marketing and sales roles only.
+- **Just Remote**: no Product category, and part of its jobs are paywalled.
+- **Landing.jobs**: Europe only, and its API is closed to automated reading.
+- **EU-Startups Jobs**: a few dozen jobs, EU only.
 
 ## Layout
 ```

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from . import records
 from .filters import eligibility as rules
+from .sources import remote_boards
 
 STAGES = {"new": "New (not scored yet)", "qualified": "Qualified", "review": "In the review queue",
           "prepared": "Ready", "blocked": "Blocked", "manual": "Manual (you apply on the employer's site)",
@@ -22,11 +23,16 @@ COVER_LETTERS = {"not_needed": "No Cover letter: this Job doesn't need one",
                  "sent": "Sent with the application"}
 APPLY_MODES = {"dry_run": "Dry run", "assisted": "Assisted", "auto": "Auto"}
 HIRING_SYSTEMS = ("greenhouse", "lever", "ashby", "workable", "smartrecruiters")  # whose public job boards Runs read
-JOB_SITES = ("remotive", "remoteok", "himalayas", "jobicy", "getonbrd", "weworkremotely")
+JOB_SITES = tuple(remote_boards.BOARDS)  # the job sites Runs read, in the order they are read
 SOURCES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workable": "Workable",
            "smartrecruiters": "SmartRecruiters", "remotive": "Remotive", "remoteok": "Remote OK",
-           "himalayas": "Himalayas", "jobicy": "Jobicy", "getonbrd": "Get on Board",
+           "himalayas": "Himalayas", "jobicy": "Jobicy", "getonbrd": "Get on Board", "jobspresso": "Jobspresso",
+           "productjobsanywhere": "Product Jobs Anywhere", "workingnomads": "Working Nomads",
            "weworkremotely": "We Work Remotely"}  # where a Job was found, by the name the Candidate knows it by
+# We Work Remotely is no longer searched (applying through it needs a paid plan); Jobs it found keep its name.
+MANUAL_SITES = "Sites the agent can't read"  # the README section that guides the Candidate through them
+MANUAL_SITES_GUIDE = "How to use the sites the agent can't read"  # the Preferences sources list's link to it
+MANUAL_SITES_ADDRESS = "/guide/sites-the-agent-cant-read"  # where the board serves it
 RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
 
 

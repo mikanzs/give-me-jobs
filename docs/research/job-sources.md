@@ -13,9 +13,9 @@ Re-check before relying on prices or terms: sites change them often.
 
 | Site | Operating | Publishes | Access | Login/pay | Terms on automation | LATAM coverage | Verdict |
 |---|---|---|---|---|---|---|---|
-| Apply Chill (applychill.com) | Yes | Aggregated postings (~990k) | Server-rendered collection pages with JSON-LD; no public API | None to browse | "no scraping beyond our documented API", but no API is documented | Strong (9,358 remote-Brazil; 21,879 remote-LATAM) | **Add once Apply Chill agrees**; until then manual |
+| Apply Chill (applychill.com) | Yes | Aggregated postings (~990k) | Server-rendered collection pages with JSON-LD; no public API | None to browse | "no scraping beyond our documented API", but no API is documented | Strong (9,358 remote-Brazil; 21,879 remote-LATAM) | Manual only (the Candidate's choice) |
 | Jobspresso | Yes | Curated remote postings | WP Job Manager RSS; WP REST; `/jobs/feed/` | None | robots `Disallow: /*?`; terms: personal, non-commercial viewing | Low (Product roles mostly US/CA/EU) | **Add** (RSS, personal use) |
-| We Work Remotely | Yes | Postings | Product RSS works free (130 items) | Applying to non-Boosted jobs needs WWR Pro | "Anyone can use the feed… attribute the links back" | Medium ("Anywhere in the World" often) | Feed free; applying paid. **The Candidate decides** |
+| We Work Remotely | Yes | Postings | Product RSS works free (130 items) | Applying to non-Boosted jobs needs WWR Pro | "Anyone can use the feed… attribute the links back" | Medium ("Anywhere in the World" often) | Removed: applying needs a paid plan (the Candidate, 2026-12-03) |
 | Remote OK | Yes | Postings | `/api` JSON works | None | Followed link back and "Remote OK" named as source | Low | **Keep** |
 | Welcome to the Jungle | Yes | Postings (EU/US) | No feed; blocks scripts (403) | None to browse | No clause found | Unverified, likely low | Alerts / manual |
 | Built In | Yes | Postings (US) | No feed | None to browse | Bans bots and scrapers | Low | Alerts / manual |
@@ -39,7 +39,7 @@ Re-check before relying on prices or terms: sites change them often.
 | Wellfound "stealth startups" | Yes | Listings under placeholder names | Part of Wellfound | Login to apply | As Wellfound | Unverified | Manual (via Wellfound) |
 | Product Jobs Anywhere | Yes | Remote product-team postings | Server-rendered region pages with direct ATS links | None | robots `Allow: /`; no terms page | **Strong** (LATAM page: 24 PM jobs) | **Add** |
 | GrowthRoles | Yes | Marketing and sales jobs only | Server-rendered | Free | "Automated use… welcome" | n/a | Leave out (no Product roles) |
-| Techstars Jobs | Yes | Portfolio postings (Getro) | Server-rendered `__NEXT_DATA__` | None | robots `Allow: /`, `Crawl-delay: 1` | Low | Add, low priority |
+| Techstars Jobs | Yes | Portfolio postings (Getro) | Server-rendered `__NEXT_DATA__` | None | robots `Allow: /`, `Crawl-delay: 1`; **terms ban bots** (found 2026-12-03) | Low | Manual: its terms ban bots (found 2026-12-03) |
 | VentureLoop | Yes (rebuilt) | VC-backed postings | Details need registration | $19/mo for full set | **Bans scraping** and bypassing membership | Unverified | Leave out |
 
 ## Per site
@@ -56,8 +56,8 @@ Re-check before relying on prices or terms: sites change them often.
   `Disallow: /collections/*?`.
 - **Terms** (https://applychill.com/terms): "no scraping beyond our documented API, no attempting to bypass rate limits
   or authentication."
-- **Verdict:** the best content for Brazil and LATAM, but adding it needs Apply Chill's written OK or API access first.
-  Until then: browse `/collections/remote-brasil` and use `gmj add <url>`.
+- **Verdict:** manual only (the Candidate's choice). The best content for Brazil and LATAM, but its terms forbid
+  scraping: browse `/collections/remote-brasil` and use `gmj add <url>`.
 
 ### Jobspresso (https://jobspresso.co)
 - **Platform:** WordPress with WP Job Manager. Its taxonomy names are swapped: role categories live in `job-types`,
@@ -84,8 +84,8 @@ Re-check before relying on prices or terms: sites change them often.
   not in the feed. To apply, the Candidate would have to find the role on the company's own careers site.
 - **Feed terms** (https://weworkremotely.com/remote-job-rss-feed): "Anyone can use the feed, all we ask is that you
   attribute the links back."
-- **Verdict:** the feed still works for finding Jobs, but applying through WWR needs Pro. Keeping or removing it is
-  the Candidate's choice.
+- **Verdict:** removed: applying needs a paid plan (the Candidate, 2026-12-03). The feed still works for finding
+  Jobs, but applying through WWR needs Pro.
 
 ### Remote OK (https://remoteok.com/api)
 - **Works:** JSON with 100 latest jobs.
@@ -109,6 +109,9 @@ Re-check before relying on prices or terms: sites change them often.
 - **Free JSON API**, linked in the site footer: `/api/exposed_jobs/`. It held 38 recent jobs, none of them Product.
 - **Some locations name LATAM** ("Europe, Latin America, Canada").
 - **robots.txt** disallows nothing, and no scraping clause was found.
+- **Terms** (`/terms-and-conditions`, checked 2026-12-03): no scraping clause; they forbid reselling or
+  commercially exploiting the Service and building a competing product. The API has no Product category: PM roles sit
+  under Management, so titles decide.
 - **Verdict:** add, low priority.
 
 ### Product Jobs Anywhere (https://productjobsanywhere.com)
@@ -126,7 +129,14 @@ Re-check before relying on prices or terms: sites change them often.
 - **Platform:** a Getro board. `?q=product manager` is server-rendered, with jobs in `__NEXT_DATA__`.
 - **robots.txt:** `Allow: /`, `Crawl-delay: 1`. Getro's own API host disallows everything, so it must not be used.
 - **LATAM coverage:** the first page of PM results was all on-site and outside LATAM.
-- **Verdict:** add, low priority. Filter remote and LATAM locally, and keep 1 s between requests.
+- **Verdict:** manual: its terms ban bots (found 2026-12-03). Browse the board and use `gmj add <url>`.
+- **Terms (found while building ticket 04, 2026-12-03):** the board's footer links to Techstars' Terms of Use
+  (https://www.techstars.com/terms-of-use), which cover "each website that links to these Terms" and forbid using "any
+  bot, spider, indexing agent, AI tool [...] or other manual or automatic device to retrieve, index, 'scrape' [...] any
+  Content". That fails the spec's rule of terms that allow automated reading, so the source was not built.
+- **Also seen:** `?q=product manager` lists 20 roles per page, almost all on-site; adding
+  `filter=eyJ3b3JrX21vZGUiOlsicmVtb3RlIl19` (base64 of `{"work_mode":["remote"]}`) lists remote ones only (42 then).
+  `page=` is ignored, so further pages need the Getro API, which robots disallows.
 
 ### Left out, and why
 - **Shut down:** Hired. It redirects to LHH; its own notice says it was folded into LHH on 14 June 2024.

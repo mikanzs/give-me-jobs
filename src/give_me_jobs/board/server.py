@@ -32,7 +32,7 @@ from .. import preferences
 from ..actions import Refused
 from ..config import find_root, load_settings, read_settings
 from ..db import Tracker
-from . import checklist, detail, letter, live, model, moves, questions
+from . import checklist, detail, guide, letter, live, model, moves, questions
 from . import search as latest_search
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
@@ -116,6 +116,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/preferences": ("_preferences",),  # the Preferences page (10)
         "/api/setup": ("_setup",),  # the Finish setup checklist (12)
         "/api/search": ("_search",),  # the Latest search tab (09)
+        guide.HREF: ("_guide",),  # the guide for the sites the agent can't read (more-sources 05)
     }
     PATTERNS = [  # reads naming a card, one of its files or a Run, by opaque key
         (re.compile(r"/api/cards/([0-9a-f]{16})"), ("_card_detail",)),  # card detail (05)
@@ -308,6 +309,17 @@ class Handler(BaseHTTPRequestHandler):
         """The Preferences page: every field with its value as the files hold it now (the board reads them again),
         and each secret only as set or missing."""
         self._json(200, preferences.view(self.server.reload()))
+
+    def _guide(self) -> None:
+        """The README's section on the sites the agent can't read, as a plain page of its own."""
+        markdown = guide.section(self.server.settings.root)
+        if markdown is None:
+            self._json(404, {"error": guide.MISSING})
+            return
+        nonce = secrets.token_urlsafe(16)
+        self._send(200, guide.page(markdown, nonce).encode("utf-8"), "text/html; charset=utf-8",
+                   f"default-src 'none'; style-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'; "
+                   "frame-ancestors 'none'")
 
     def _save_preferences(self) -> None:
         """A change from the Preferences page, checked, then saved to the Candidate's local Preferences only; the

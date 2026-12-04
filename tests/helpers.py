@@ -165,6 +165,17 @@ def watch_only(workspace: Path, companies: list[dict], **preferences) -> None:
     (workspace / "config" / "settings.local.yaml").write_text(yaml.safe_dump(local), encoding="utf-8")
 
 
+def only_source(workspace: Path, name: str, companies: list[dict] | None = None) -> None:
+    """The workspace searches only this job site (every other source off); with `companies`, it also watches those
+    company boards."""
+    sources = yaml.safe_load((workspace / "config" / "settings.yaml").read_text(encoding="utf-8"))["search"]["sources"]
+    local = {"search": {"sources": {source: source == name for source in sources}}}
+    if companies is not None:
+        local["search"]["sources"]["company_boards"] = True
+        (workspace / "config" / "companies.yaml").write_text(yaml.safe_dump({"companies": companies}), encoding="utf-8")
+    (workspace / "config" / "settings.local.yaml").write_text(yaml.safe_dump(local), encoding="utf-8")
+
+
 def boards_answering(monkeypatch, answers: dict) -> None:
     """Every source check and Run in this test process gets its board answers from `answers`, not the network."""
     from give_me_jobs import sources
@@ -431,6 +442,14 @@ class BoardClient:
 
     def close(self) -> None:
         self.http.close()
+
+
+def sources_field(board: BoardClient) -> dict:
+    """The Preferences page's "Where to search" field, as the board's JSON gives it."""
+    response = board.get("/api/preferences")
+    assert response.status_code == 200, response.text
+    search = next(s for s in response.json()["sections"] if s["key"] == "search")
+    return next(f for f in search["fields"] if f["key"] == "sources")
 
 
 def texts(node, skip: tuple[str, ...] = ("key",)) -> list[str]:

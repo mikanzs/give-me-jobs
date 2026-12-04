@@ -110,7 +110,6 @@ def smartrecruiters(http: HTTP, company: str, token: str) -> list[Job]:
     return out
 
 
-
 def posting(http: HTTP, url: str, company: str = "", boards: dict | None = None) -> Job | None:
     """One posting read from its hiring system's public API, when `url` is a Greenhouse, Lever or Ashby posting;
     None otherwise or when that system doesn't list it. `boards` keeps the Ashby boards already read (Ashby only

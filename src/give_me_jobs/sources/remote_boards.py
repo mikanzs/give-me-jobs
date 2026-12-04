@@ -104,30 +104,41 @@ def getonbrd(http: HTTP, queries: list[str]) -> list[Job]:
     return out
 
 
+PRODUCT_CATEGORY = re.compile(r"product(?: management| managers?)?")  # a category naming product management
+
+
+def _is_product(title: str, categories: list[str]) -> bool:
+    """Whether a job site's posting is a Product role: by a category naming product management ("Product", "Product
+    Management", never "Product Design" or "Product Marketing"), otherwise by its title."""
+    return (any(PRODUCT_CATEGORY.fullmatch(" ".join(c.lower().split())) for c in categories)
+            or role.classify_title(title)[0] in ("primary", "secondary"))
+
+
 JOBSPRESSO_FEED = "https://jobspresso.co/jobs/feed/"  # robots.txt disallows every URL with a query string
-DC, CONTENT, WP = ("{http://purl.org/dc/elements/1.1/}", "{http://purl.org/rss/1.0/modules/content/}",
-                   "{com-wordpress:feed-additions:1}")
+DUBLIN_CORE = "{http://purl.org/dc/elements/1.1/}"  # the feed's XML namespaces: the byline,
+RSS_CONTENT = "{http://purl.org/rss/1.0/modules/content/}"  # the full description,
+WORDPRESS = "{com-wordpress:feed-additions:1}"  # and the post id
 
 
 def jobspresso(http: HTTP, queries: list[str]) -> list[Job]:
     """Jobspresso's latest postings (all kinds, WP Job Manager RSS), of which only Product roles are kept: by the
-    item's job category when it has one, otherwise by its title. Company and location come from the feed's byline."""
+    item's job category when it names product management, otherwise by its title. Company and location come from
+    the feed's byline."""
     xml = http.get_text(JOBSPRESSO_FEED)
     out = []
     for it in ET.fromstring(xml).iter("item"):
         title = (it.findtext("title") or "").strip()
         categories = [c.text or "" for c in it.findall("category")]
-        is_product = any("product" in c.lower() for c in categories) or role.classify_title(title)[0] in (
-            "primary", "secondary")
-        if not is_product:
+        if not _is_product(title, categories):
             continue
-        byline = it.findtext(f"{DC}creator") or ""  # "Company<br>⚲&nbsp;Location"
+        byline = it.findtext(f"{DUBLIN_CORE}creator") or ""  # "Company<br>⚲&nbsp;Location"
         company, _, location = re.sub(r"<br\s*/?>", "\n", byline).partition("\n")
         link = (it.findtext("link") or "").strip()
-        body = it.findtext(f"{CONTENT}encoded") or it.findtext("description") or ""
+        body = it.findtext(f"{RSS_CONTENT}encoded") or it.findtext("description") or ""
         body = re.sub(r"<p>The post .*?appeared first on .*?</p>", "", body, flags=re.S)
         out.append(Job(
-            source="jobspresso", external_id=(it.findtext(f"{WP}post-id") or link.rstrip("/").rsplit("/", 1)[-1]),
+            source="jobspresso",
+            external_id=(it.findtext(f"{WORDPRESS}post-id") or link.rstrip("/").rsplit("/", 1)[-1]),
             company=html_to_text(company).strip(), title=title, url=link, apply_url=link,
             location=html_to_text(location).replace("⚲", "").strip(), workplace="remote",
             description=html_to_text(body), published_at=parse_date(it.findtext("pubDate")), tags=categories))
@@ -137,58 +148,81 @@ def jobspresso(http: HTTP, queries: list[str]) -> list[Job]:
 PJA_PAGES = ("https://productjobsanywhere.com/jobs/product-managers/latam/",
              "https://productjobsanywhere.com/jobs/product-managers/worldwide/")  # robots.txt: Allow: /
 PJA_CARD = re.compile(r'<div class="relative flex flex-col[^"]*">')
-PJA_AGE = {"day": 1, "week": 7, "month": 30, "year": 365}
+PJA_AGE = {"minute": 0, "hour": 0, "day": 1, "week": 7, "month": 30, "year": 365}  # days per unit of a posting's age
+PJA_REGIONS = {"NA": "North America"}  # region chips the page abbreviates, in full
+
+
+class PageNotRecognised(RuntimeError):
+    """A job site's page that yields no listings: its layout changed, so the Run can't tell it from an empty page."""
 
 
 def _posted(words: str) -> str | None:
-    """The latest date a posting's age in words allows ("Today", "4 days ago", "2 weeks ago", "1 month ago"), so a
-    Run never drops it as older than it is."""
+    """The latest date a posting's age in words allows ("Today", "an hour ago", "4 days ago", "2 weeks ago",
+    "1 month ago"), so a Run never drops it as older than it is. Minutes and hours mean today."""
     words = words.strip().lower()
     if words in ("today", "just now", "new"):
         days = 0
     elif words == "yesterday":
         days = 1
     else:
-        m = re.match(r"(\d+|an?)\s+(day|week|month|year)s?\s+ago", words)
+        m = re.match(r"(\d+|an?)\s+(minute|hour|day|week|month|year)s?\s+ago", words)
         if not m:
             return None
         days = (1 if m[1] in ("a", "an") else int(m[1])) * PJA_AGE[m[2]]
     return (date.today() - timedelta(days=days)).isoformat()
 
 
+def _pja_listings(page: str) -> list[tuple[str, str, dict]]:
+    """A region page's listings: each card's markup, its link to the hiring system, and the details it carries."""
+    out = []
+    for card in PJA_CARD.split(page)[1:]:
+        link = re.search(r'<a class="absolute inset-0[^"]*" href="([^"]+)"', card)
+        props = re.search(r'data-ph-props="([^"]+)"', card)
+        if link and props:
+            out.append((card, html.unescape(link[1]), json.loads(html.unescape(props[1]))))
+    return out
+
+
+def _pja_regions(card: str) -> list[str]:
+    """Where a card says the role hires from, as its region chips name it ("LATAM", "North America")."""
+    chips = [re.sub(r"^[^\w]+", "", html_to_text(r)).strip()
+             for r in re.findall(r'<span class="whitespace-nowrap">(.*?)</span>', card)]
+    return [PJA_REGIONS.get(c, c) for c in chips if c]
+
+
 def productjobsanywhere(http: HTTP, queries: list[str]) -> list[Job]:
     """Product Jobs Anywhere's remote PM roles open to LATAM and worldwide: each card links straight to the employer's
     hiring system, with a utm_source tag kept as attribution. A role listed on both pages counts once. Where that
-    system is a board the agent reads (Greenhouse, Lever, Ashby), the posting's full description, date, location and
-    pay come from it."""
+    system is a board the agent reads (Greenhouse, Lever, Ashby), the posting comes from it (see
+    `_with_full_posting`). A page with no listing the agent can read fails the source for the Run: its layout may have
+    changed, and "0 roles" would hide that."""
     out, seen, boards = [], set(), {}
     for page in PJA_PAGES:
-        for card in PJA_CARD.split(http.get_text(page))[1:]:
-            link = re.search(r'<a class="absolute inset-0[^"]*" href="([^"]+)"', card)
-            props = re.search(r'data-ph-props="([^"]+)"', card)
-            if not link or not props:
-                continue
-            info = json.loads(html.unescape(props[1]))
+        listings = _pja_listings(http.get_text(page))
+        if not listings:
+            raise PageNotRecognised(f"page layout not recognised: {page}")
+        for card, apply_url, info in listings:
             job_id = str(info.get("job_id") or "")
             if not job_id or job_id in seen:
                 continue
             seen.add(job_id)
-            apply_url = html.unescape(link[1])
             age = re.search(r'<span class="text-sm text-gray-400">(.*?)</span>', card)
-            regions = [re.sub(r"^[^\w]+", "", html_to_text(r)).strip()
-                       for r in re.findall(r'<span class="whitespace-nowrap">(.*?)</span>', card)]
+            regions = _pja_regions(card)
             job = Job(
                 source="productjobsanywhere", external_id=job_id, company=info.get("company_name") or "",
                 title=info.get("job_title") or "", url=apply_url, apply_url=apply_url,
-                location=", ".join(r for r in regions if r), workplace="remote",
+                location=", ".join(regions), workplace="remote",
                 published_at=_posted(age[1]) if age else None, ats=detect_ats(apply_url))
-            out.append(_with_full_posting(http, job, boards))
+            out.append(_with_full_posting(http, job, boards, regions))
     return out
 
 
-def _with_full_posting(http: HTTP, job: Job, boards: dict) -> Job:
-    """The listing, completed from its hiring system's posting when the agent can read it; the listing alone when it
-    can't (an unsupported system, a closed posting or an error)."""
+def _with_full_posting(http: HTTP, job: Job, boards: dict, regions: list[str]) -> Job:
+    """The listing, completed from its hiring system's posting when the agent can read it: that posting's description,
+    date, location, workplace and pay are the Job's, as on the company's own board, and the listing's region chips
+    become tags (they never outweigh what the employer says, e.g. a hybrid role in New York listed under LATAM). The
+    listing alone when it can't be read (an unsupported system, a closed posting or an error): its region chips are
+    the location, and the role counts as remote."""
     try:
         full = ats_boards.posting(http, job.apply_url, job.company, boards)
     except Exception:
@@ -196,8 +230,8 @@ def _with_full_posting(http: HTTP, job: Job, boards: dict) -> Job:
     if full:
         job.description = full.description
         job.published_at = full.published_at or job.published_at
-        job.location = " | ".join(x for x in (job.location, full.location) if x)
-        job.salary, job.tags = full.salary, full.tags
+        job.tags = [*full.tags, *regions]
+        job.location, job.workplace, job.salary = full.location, full.workplace, full.salary
     return job
 
 
@@ -206,12 +240,11 @@ WORKING_NOMADS_API = "https://www.workingnomads.com/api/exposed_jobs/"  # free, 
 
 def workingnomads(http: HTTP, queries: list[str]) -> list[Job]:
     """Working Nomads' latest postings (all kinds, its free API), of which only Product roles are kept: by the
-    posting's category when it names Product, otherwise by its title."""
+    posting's category when it names product management, otherwise by its title."""
     out = []
     for j in http.get_json(WORKING_NOMADS_API) or []:
         title = (j.get("title") or "").strip()
-        category = j.get("category_name") or ""
-        if "product" not in category.lower() and role.classify_title(title)[0] not in ("primary", "secondary"):
+        if not _is_product(title, [j.get("category_name") or ""]):
             continue
         url = j.get("url") or ""
         out.append(Job(

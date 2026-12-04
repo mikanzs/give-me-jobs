@@ -7,11 +7,11 @@ import re
 from pathlib import Path
 
 import give_me_jobs
+from .. import wording
 
-HREF = "/guide/sites-the-agent-cant-read"
-LABEL = "How to use the sites the agent can't read"
-HEADING = "## Sites the agent can't read"
-MISSING = "The guide is in README.md, section \"Sites the agent can't read\"; this folder has no README.md."
+HREF = wording.MANUAL_SITES_ADDRESS
+HEADING = f"## {wording.MANUAL_SITES}"
+MISSING = f"The guide is in README.md, section \"{wording.MANUAL_SITES}\"; this folder has no README.md."
 STYLE = """
   :root { color-scheme: light dark; --bg: #f6f7f9; --fg: #1d2330; --muted: #5b6475; --code: #e9ecf1; }
   @media (prefers-color-scheme: dark) { :root { --bg: #15181e; --fg: #e4e7ec; --muted: #a3abb9; --code: #262b34; } }
@@ -79,6 +79,6 @@ def page(markdown: str, nonce: str) -> str:
             body.append(f"<{kind}>" + "".join(f"<li>{_inline(i)}</li>" for i in items) + f"</{kind}>")
     return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            f"<title>Sites the agent can't read · give-me-jobs</title><style nonce=\"{nonce}\">{STYLE}</style></head>"
+            f"<title>{wording.MANUAL_SITES} · give-me-jobs</title><style nonce=\"{nonce}\">{STYLE}</style></head>"
             f"<body><main>{''.join(body)}<p class=\"from\">From README.md, the project's guide.</p></main></body>"
             "</html>\n")

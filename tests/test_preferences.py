@@ -165,6 +165,20 @@ def test_the_candidate_turns_sources_on_and_off_and_the_next_run_searches_only_t
     assert asked == ["remotive", "himalayas", "getonbrd", "jobspresso", "productjobsanywhere"]
 
 
+def test_a_saved_source_no_longer_offered_is_ignored_and_dropped_when_the_sources_are_saved(workspace, board):
+    # a switch saved before We Work Remotely was removed, with every source offered now off
+    _local(workspace, {"search": {"sources": {**{name: False for name in ALL_SOURCES}, "weworkremotely": True}}})
+    assert "weworkremotely" not in _values(_preferences(board))["search"]["sources"]
+
+    response = _save(board, {"search": {"sources": {"remotive": False}}})
+
+    assert (response.status_code, response.json()["error"]) == (400, "Where to search: keep at least one source on.")
+    response = _save(board, {"search": {"sources": {"remotive": True}}})
+    assert response.status_code == 200, response.text
+    saved = yaml.safe_load((workspace / "config" / "settings.local.yaml").read_text(encoding="utf-8"))
+    assert saved["search"]["sources"] == {**{name: False for name in ALL_SOURCES}, "remotive": True}
+
+
 @pytest.mark.parametrize("change, reason", [
     ({"linkedin_scraping": True}, "Where to search: choose from the sources listed."),
     ({"remotive": "off"}, "Where to search: turn each source on or off."),

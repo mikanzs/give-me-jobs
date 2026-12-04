@@ -13,4 +13,4 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** claimed

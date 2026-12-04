@@ -55,5 +55,9 @@ def test_we_work_remotely_is_gone_from_the_shared_settings_and_the_readme():
 
     assert "weworkremotely" not in settings["search"]["sources"]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    assert "WWR" not in readme and "We Work Remotely" not in readme
+    before, guide = readme.split("## Sites the agent can't read", 1)
+    guide, after = guide.split("\n## ", 1)  # up to the next section
+    rest = before + after
+    assert "WWR" not in rest and "We Work Remotely" not in rest  # named only where the sites left out are (05)
+    assert "**We Work Remotely**: applying through it needs a paid plan." in guide
     assert "Jobspresso" in readme

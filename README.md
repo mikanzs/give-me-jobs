@@ -114,6 +114,33 @@ The Fit score follows your Preferences too: `scoring.fit.weights` (points per pa
 ## What can't be automated (by design)
 LinkedIn Easy Apply, Workday, iCIMS, Gupy and Wellfound need your account → they go to the manual queue (use `gmj add <url> --jd-file jd.txt` to score and tailor for them). LinkedIn job-alert emails are turned into leads in `data/linkedin_leads.csv`. Scheduled runs only happen while the computer is awake.
 
+## Sites the agent can't read
+Some good job sites have no feed the agent may read, or their terms forbid automated reading. Use them by hand:
+1. Set up each site's own job alerts (by email), for remote Product roles open to Brazil or LATAM.
+2. When an alert brings a good posting, add it with `gmj add <url>` (add `--jd-file jd.txt` if the page can't be
+   read). It becomes a Job, scored and tracked like the others.
+
+The sites:
+- **Apply Chill**: the best for Brazil and LATAM, but its terms forbid scraping; you chose manual only.
+- **Indeed Brasil** (br.indeed.com), **Built In**, **Y Combinator Jobs**, **Work at a Startup**, **Techstars Jobs**:
+  their terms ban bots and scrapers.
+- **Welcome to the Jungle**: no feed, and it blocks scripts.
+- **Dynamite Jobs**: no feed, and its API is closed to automated reading.
+- **Wellfound** (the former AngelList Talent), **stealth startups** included: they are ordinary Wellfound listings
+  under placeholder names. Applying needs your Wellfound account.
+
+Left out, with the reasons in [docs/research/job-sources.md](docs/research/job-sources.md):
+- **We Work Remotely**: applying through it needs a paid plan.
+- **Hired**: shut down, folded into LHH in 2024.
+- **FlexJobs**: paid, and it refuses scripts.
+- **VentureLoop**: paid for the full set, and its terms ban scraping.
+- **startup.jobs**, **Fiverr Pro**: a bot check on every page.
+- **Upwork**, **Contra**, **Toptal**, **Braintrust**: freelance gigs or vetted networks, not Job postings.
+- **GrowthRoles**: marketing and sales roles only.
+- **Just Remote**: no Product category, and part of its jobs are paywalled.
+- **Landing.jobs**: Europe only, and its API is closed to automated reading.
+- **EU-Startups Jobs**: a few dozen jobs, EU only.
+
 ## Layout
 ```
 config/    settings.yaml (shared defaults) · settings.local.yaml (your Preferences) · companies.yaml (boards to watch) · keywords.yaml (ATS taxonomy) · ats_models.yaml (what each hiring system is known to do, from docs/research)

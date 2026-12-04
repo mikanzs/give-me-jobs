@@ -1300,6 +1300,15 @@ window.boardView = (() => {
       if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
       if (field.required) item.append(el("p", "help", "Most forms ask this: setup isn't finished while it's empty."));
       if (field.help) item.append(el("p", "help", field.help));
+      if (field.link) {  /* more-sources 05: a guide the board serves, opened in its own tab */
+        const guide = el("a", null, field.link.label);
+        guide.href = field.link.href;
+        guide.target = "_blank";
+        guide.rel = "noopener";
+        const line = el("p", "help");
+        line.append(guide);
+        item.append(line);
+      }
       const problem = el("p", "field-problem");
       problem.hidden = true;
       item.append(problem);

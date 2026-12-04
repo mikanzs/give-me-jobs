@@ -68,6 +68,7 @@ class Field:
     high: int | None = None  # number: the largest value; lines: the most entries
     invert: bool = False  # the page shows the opposite of the stored setting (show the browser = not headless)
     options: tuple[tuple[str, str], ...] = ()  # choice, days, a group: (value or member, what the Candidate reads)
+    link: tuple[str, str] | None = None  # a guide the field links to: (what the Candidate reads, the board's address)
 
     def read(self, settings: Settings) -> Any:
         if self.kind in GROUPS:  # one value per member, each stored as its own setting
@@ -90,6 +91,8 @@ class Field:
             out["min"], out["max"] = self.low, self.high
         if self.options:
             out["options"] = [{"key": k, "label": label} for k, label in self.options]
+        if self.link:
+            out["link"] = {"label": self.link[0], "href": self.link[1]}
         return out
 
     def check(self, value: Any, current: Any) -> dict[str, Any]:
@@ -352,7 +355,8 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
         Field("queries", "search.queries", "Search terms", "lines", [],
               "One per line. Job sites that take a search term are searched for each.", 1, 30),
         Field("sources", "search.sources", "Where to search", "switches",
-              {"company_boards": True, "linkedin_alert_emails": True}, options=SOURCES),
+              {"company_boards": True, "linkedin_alert_emails": True}, options=SOURCES,
+              link=("How to use the sites the agent can't read", "/guide/sites-the-agent-cant-read")),
         Field("companies", "search.companies", "Companies to watch", "companies",
               help="Each company's own job board: its hiring system, and the board name at the end of the board's "
                    "address (gitlab for boards.greenhouse.io/gitlab). Once saved, your list replaces the shared "

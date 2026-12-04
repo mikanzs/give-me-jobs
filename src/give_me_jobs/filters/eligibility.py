@@ -84,18 +84,38 @@ LOCATION_BRAZIL, LOCATION_LATAM = BRAZIL_PLACES + "|br", alternatives(LATAM_TERM
 # what can exclude the Candidate's whole country or region: excluding a city ("outside São Paulo") doesn't
 HOME_SAID, LOCATION_HOME = rf"{BRAZIL_NAMES}|{LATAM_PLACES}", rf"{BRAZIL_NAMES}|br|{LOCATION_LATAM}"
 
-# what excludes or negates a place said after it in the same sentence ("anywhere except the US", "not open to
-# candidates in Brazil", "outside of LATAM"); a bare "no" reaches only its own clause ("no US candidates")
-EXCLUDED = (r"\b(?:except|excluding|excludes?|excluded|not open to|not available|not hiring|not accepting|outside|"
-            r"(?:cannot|can't|can not|unable to|do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|"
-            r"accept))\b")
-NEGATED = r"\bno\b"
+# What excludes or negates a place, only where the words govern the place itself (precision over recall: a false
+# exclusion hides a good Job). Said before the place, up to it ("$"):
+#   "except / excluding / outside (of) [the] Brazil", also as a later item of the excluded list ("except the US and
+#   Brazil", "excluding Canada, Brazil"), never across "including" or "welcome"
+#   "not open to / not hiring / can't hire [candidates] (in|from) Brazil"
+#   "no candidates (from|in) Brazil", "no Brazil candidates" (with the words after it)
+# Said after the place, from it ("^"): "Brazil is excluded", "LATAM candidates are not eligible".
+_ITEM = r"(?!(?:including|incl|welcome|and|or)\b)[a-z.&'-]+"
+_LISTED = rf"(?:(?:the\s+)?{_ITEM}(?:\s+{_ITEM}){{0,2}}\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|/\s*)){{0,3}}"
+_WHO = r"(?:\s+(?:candidates|applicants|applications|people|residents|anyone|hires|one))?"
+_WHERE = r"(?:\s+(?:in|from|for|to|based in|located in|residing in|living in))?"
+EXCLUDED_BEFORE = [
+    rf"\b(?:except|excluding|excludes?|excluded|outside)(?:\s+of)?(?:\s+(?:in|from|for))?\s+{_LISTED}(?:the\s+)?$",
+    rf"\b(?:not open to|not available(?:\s+(?:to|in|for))?|not hiring|not accepting|(?:cannot|can't|can not|unable to|"
+    rf"do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|accept)){_WHO}{_WHERE}\s+(?:the\s+)?$",
+    rf"\bno\s+(?:candidates|applicants|hires|one|hiring)\s+(?:from|in|based in|located in)\s+(?:the\s+)?$",
+]
+NO_PLACE = r"\bno\s+(?:the\s+)?$"  # "no US candidates": with NO_WHO after the place
+NO_WHO = r"^(?:[\s-]based)?\s+(?:candidates|applicants|residents|hires)\b"
+EXCLUDED_AFTER = (r"^(?:[\s-]based)?(?:\s+(?:candidates|applicants|residents|hires))?\s+(?:is|are)\s+"
+                  r"(?:excluded|not eligible|not supported|not included)\b")
 
 
-def negated(folded: str, start: int) -> bool:
-    """Whether the place said at `start` (in folded text) is excluded or negated by what comes before it."""
-    sentence = re.split(r"[.;!?\n]|\bbut\b", folded[:start])[-1]
-    return bool(re.search(EXCLUDED, sentence) or re.search(NEGATED, re.split(r"[,(]", sentence)[-1]))
+def negated(folded: str, start: int, end: int | None = None) -> bool:
+    """Whether the place said from `start` to `end` (in folded text) is excluded or negated by the words that govern
+    it; without `end`, only by the words before it."""
+    before = re.split(r"[.;!?\n]", folded[:start])[-1][-160:]
+    if any(re.search(p, before) for p in EXCLUDED_BEFORE):
+        return True
+    after = re.split(r"[.;!?\n]", folded[end:])[0] if end is not None else None
+    return after is not None and bool(re.search(EXCLUDED_AFTER, after)
+                                      or (re.search(NO_PLACE, before) and re.search(NO_WHO, after)))
 
 
 EXCLUDES = "Excludes {0}: {1}"  # evidence that the posting excludes Brazil or LATAM, with its words
@@ -107,7 +127,7 @@ def _excluded_home(location: str, description: str) -> str | None:
                                 (description, HOME_SAID, snippet)):
         folded, where = fold_map(text)
         for m in re.finditer(region(places), folded):
-            if negated(folded, m.start("place")):
+            if negated(folded, m.start("place"), m.end("place")):
                 return EXCLUDES.format(as_written(text, where, *m.span("place")), quote(text, where, m))
     return None
 

@@ -40,6 +40,10 @@ def test_eligibility(loc, wp, desc, expected):
     ("Remote - Worldwide, excluding LATAM", "remote", "", "INELIGIBLE"),
     ("Remote", "remote", "We hire remotely worldwide, excluding LATAM.", "INELIGIBLE"),
     ("Remote", "remote", "No candidates from Brazil, sorry. Remote across LATAM.", "INELIGIBLE"),
+    ("Remote", "remote", "We hire anywhere except the US and Brazil.", "INELIGIBLE"),
+    ("Remote", "remote", "We hire remotely, excluding Canada, Brazil.", "INELIGIBLE"),
+    ("Remote", "remote", "Remote, no LATAM candidates.", "INELIGIBLE"),
+    ("Remote", "remote", "We hire remotely. Brazil is excluded.", "INELIGIBLE"),
     # "Brazil-based" says where it hires, never a negation
     ("Remote", "remote", "Brazil-based candidates welcome.", "ELIGIBLE"),
     ("", "", "We are Brazil-based.", "ELIGIBLE"),
@@ -48,6 +52,14 @@ def test_eligibility(loc, wp, desc, expected):
     ("Remote", "remote", "Not open to candidates in the US. We hire across Brazil.", "ELIGIBLE"),
     ("Remote", "remote", "No visa sponsorship, but we hire across Latin America.", "ELIGIBLE"),
     ("Remote", "remote", "We hire across Brazil, outside São Paulo too.", "ELIGIBLE"),  # a city is not the country
+    # an exclusion or negation of something else never excludes Brazil or LATAM
+    ("Remote", "remote", "No visa sponsorship needed for candidates in Brazil.", "ELIGIBLE"),
+    ("Remote", "remote", "Not available in the US, Brazil candidates welcome.", "LIKELY"),
+    ("Remote", "remote", "No office needed: work from anywhere in LATAM.", "LIKELY"),
+    ("Remote", "remote", "Candidates outside the US, including Brazil, are welcome.", "LIKELY"),
+    ("Remote", "remote", "No matter where you are in Latin America, you can apply.", "LIKELY"),
+    ("Remote", "remote", "We can't hire in the US. We hire in Brazil.", "ELIGIBLE"),
+    ("Remote - LATAM", "remote", "We do not hire contractors; full-time roles across Brazil.", "ELIGIBLE"),
 ])
 def test_a_posting_that_excludes_brazil_or_latam_does_not_hire_there(loc, wp, desc, expected):
     assert eligibility.check(loc, wp, desc).status == expected

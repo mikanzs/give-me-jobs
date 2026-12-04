@@ -66,7 +66,7 @@ ABROAD_SAID = [EMPLOYER_OF_RECORD]  # hiring through an employer of record (Elig
 def _location_says(location: str, place: str) -> bool:
     folded, where = fold_map(location)
     for m in re.finditer(region(place), folded):
-        if _real(location, where, m) and not negated(folded, m.start("place")):
+        if _real(location, where, m) and not negated(folded, m.start("place"), m.end("place")):
             return True
     return False
 
@@ -82,7 +82,9 @@ def _description_says(description: str, folded: str, where: list[int], patterns:
     for pattern in patterns:
         for m in re.finditer(pattern, folded):
             placed = "place" in m.re.groupindex
-            if (placed and not _real(description, where, m)) or negated(folded, m.start("place" if placed else 0)):
+            if placed and (not _real(description, where, m) or negated(folded, m.start("place"), m.end("place"))):
+                continue
+            if not placed and negated(folded, m.start()):
                 continue
             return says(snippet(description, where, m))
     return None

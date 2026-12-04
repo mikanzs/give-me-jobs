@@ -33,6 +33,52 @@ def test_eligibility(loc, wp, desc, expected):
     assert eligibility.check(loc, wp, desc).status == expected
 
 
+@pytest.mark.parametrize("loc,wp,desc,expected", [
+    # an excluded or negated Brazil or LATAM is a restriction, not a Brazil-friendly signal
+    ("Remote", "remote", "Not open to candidates in Brazil.", "INELIGIBLE"),
+    ("Anywhere except Brazil", "remote", "", "INELIGIBLE"),
+    ("Remote - Worldwide, excluding LATAM", "remote", "", "INELIGIBLE"),
+    ("Remote", "remote", "We hire remotely worldwide, excluding LATAM.", "INELIGIBLE"),
+    ("Remote", "remote", "No candidates from Brazil, sorry. Remote across LATAM.", "INELIGIBLE"),
+    ("Remote", "remote", "We hire anywhere except the US and Brazil.", "INELIGIBLE"),
+    ("Remote", "remote", "We hire remotely, excluding Canada, Brazil.", "INELIGIBLE"),
+    ("Remote", "remote", "Remote, no LATAM candidates.", "INELIGIBLE"),
+    ("Remote", "remote", "We hire remotely. Brazil is excluded.", "INELIGIBLE"),
+    # "Brazil-based" says where it hires, never a negation
+    ("Remote", "remote", "Brazil-based candidates welcome.", "ELIGIBLE"),
+    ("", "", "We are Brazil-based.", "ELIGIBLE"),
+    # nearby cases keep their verdicts
+    ("Remote, Brazil or LATAM", "remote", "", "ELIGIBLE"),
+    ("Remote", "remote", "Not open to candidates in the US. We hire across Brazil.", "ELIGIBLE"),
+    ("Remote", "remote", "No visa sponsorship, but we hire across Latin America.", "ELIGIBLE"),
+    ("Remote", "remote", "We hire across Brazil, outside São Paulo too.", "ELIGIBLE"),  # a city is not the country
+    # an exclusion or negation of something else never excludes Brazil or LATAM
+    ("Remote", "remote", "No visa sponsorship needed for candidates in Brazil.", "ELIGIBLE"),
+    ("Remote", "remote", "Not available in the US, Brazil candidates welcome.", "LIKELY"),
+    ("Remote", "remote", "No office needed: work from anywhere in LATAM.", "LIKELY"),
+    ("Remote", "remote", "Candidates outside the US, including Brazil, are welcome.", "LIKELY"),
+    ("Remote", "remote", "No matter where you are in Latin America, you can apply.", "LIKELY"),
+    ("Remote", "remote", "We can't hire in the US. We hire in Brazil.", "ELIGIBLE"),
+    ("Remote - LATAM", "remote", "We do not hire contractors; full-time roles across Brazil.", "ELIGIBLE"),
+    # a refusal of "outside" a place means only there; "outside" of where the team is says nothing on hiring
+    ("Remote", "remote", "We don't hire outside Brazil.", "LIKELY"),
+    ("Remote", "remote", "Not open to candidates outside LATAM.", "LIKELY"),
+    ("Remote", "remote", "We cannot hire outside Latin America.", "LIKELY"),
+    ("Remote", "remote", "Our team is mostly outside Brazil but we hire there too.", "LIKELY"),
+])
+def test_a_posting_that_excludes_brazil_or_latam_does_not_hire_there(loc, wp, desc, expected):
+    assert eligibility.check(loc, wp, desc).status == expected
+
+
+@pytest.mark.parametrize("loc,desc,evidence", [
+    ("Remote", "We are a Remote-First team. Not open to candidates in Brazil.",
+     "Excludes Brazil: …We are a Remote-First team. Not open to candidates in Brazil.…"),
+    ("Anywhere except Brazil", "", "Excludes Brazil: Location on the posting: Anywhere except Brazil"),
+])
+def test_an_excluded_brazil_is_evidenced_by_the_postings_own_words(loc, desc, evidence):
+    assert eligibility.check(loc, "remote", desc).evidence == [evidence]
+
+
 def test_remote_word_alone_is_never_enough():
     r = eligibility.check("Remote", "remote", "We are a remote company building great products.")
     assert r.status != "ELIGIBLE"

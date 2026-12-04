@@ -4,7 +4,7 @@ Statuses
   ELIGIBLE    explicit Brazil/LATAM/South America/Americas, or structured 'Worldwide' with no exclusions found
   LIKELY      remote and Brazil-friendly signals, but not explicit  -> review queue (LLM may upgrade with a verbatim quote)
   UNCLEAR     says remote, nothing about where                      -> review queue
-  INELIGIBLE  restricted to other countries/regions, office attendance or relocation required
+  INELIGIBLE  restricted to other countries/regions, excludes Brazil/LATAM, office attendance or relocation required
 Only ELIGIBLE jobs can be applied to autonomously. "Remote" alone is never enough.
 """
 from __future__ import annotations
@@ -63,6 +63,84 @@ DESC_POSITIVE_WEAK = [(r"\bbrazil\b|\bbrasil\b", "Brazil"), (r"\blatam\b|\blatin
                       (EMPLOYER_OF_RECORD, "employer-of-record hiring")]
 OFFICE_WORDS = ["hybrid", "on-site", "onsite", "on site", "in-office", "in office", "office-based"]
 OFFICE_WORKPLACES = ("hybrid", "onsite", "on-site", "in office")
+
+
+def alternatives(terms) -> str:
+    """A regex alternation of terms, longest first (so "latin american" wins over "latin america")."""
+    return "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True))
+
+
+def region(places: str) -> str:
+    """Where folded text names one of `places` (a regex alternation) as a whole word, as the group "place"."""
+    return rf"(?<![a-z0-9])(?:the\s+)?(?P<place>{places})(?![a-z0-9])"
+
+
+# what names Brazil or LATAM in folded text (lower case, no accents)
+BRAZIL_NAMES = "brazil|brasil"
+BRAZIL_PLACES = rf"{BRAZIL_NAMES}|{alternatives(BR_CITIES)}"
+LATAM_PLACES = alternatives(t for t in LATAM_TERMS if t != "amer")  # "amer" alone is too loose in running text
+# a location field may also write "BR" or "AMER"
+LOCATION_BRAZIL, LOCATION_LATAM = BRAZIL_PLACES + "|br", alternatives(LATAM_TERMS)
+# what can exclude the Candidate's whole country or region: excluding a city ("outside São Paulo") doesn't
+HOME_SAID, LOCATION_HOME = rf"{BRAZIL_NAMES}|{LATAM_PLACES}", rf"{BRAZIL_NAMES}|br|{LOCATION_LATAM}"
+
+# What excludes or negates a place, only where the words govern the place itself (precision over recall: a false
+# exclusion hides a good Job). Said before the place, up to it ("$"):
+#   "except / excluding / hire outside (of) [the] Brazil", also as a later item of the excluded list ("except the US
+#   and Brazil", "excluding Canada, Brazil"), never across "including" or "welcome"; but never "don't hire outside
+#   Brazil" (a double negation: only there)
+#   "not open to / not hiring / can't hire [candidates] (in|from) Brazil"
+#   "no candidates (from|in) Brazil", "no Brazil candidates" (with the words after it)
+# Said after the place, from it ("^"): "Brazil is excluded", "LATAM candidates are not eligible".
+_ITEM = r"(?!(?:including|incl|welcome|and|or)\b)[a-z.&'-]+"
+_LISTED = rf"(?:(?:the\s+)?{_ITEM}(?:\s+{_ITEM}){{0,2}}\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|/\s*)){{0,3}}"
+_WHO = r"(?:\s+(?:candidates|applicants|applications|people|residents|anyone|hires|one))?"
+_WHERE = r"(?:\s+(?:in|from|for|to|based in|located in|residing in|living in))?"
+_REFUSED = (r"\b(?:not open to|not available(?:\s+(?:to|in|for))?|not hiring|not accepting|(?:cannot|can't|can not|"
+            r"unable to|do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|accept))")
+# "outside" excludes only where it is said of hiring or working ("we hire remotely outside of LATAM"), never of
+# where a team is ("our team is mostly outside Brazil")
+_OUTSIDE = (r"\b(?:anywhere|worldwide|globally|remote|remotely|hire|hires|hiring|candidates|applicants|people|"
+            r"residents|anyone|work|working)\s+outside")
+_UPTO = rf"(?:\s+of)?\s+{_LISTED}(?:the\s+)?$"  # from "outside" or "except" up to the place
+EXCLUDED_BEFORE = [
+    rf"\b(?:except|excluding|excludes?|excluded)(?:\s+(?:in|from|for))?{_UPTO}",
+    rf"{_OUTSIDE}{_UPTO}",
+    rf"{_REFUSED}{_WHO}{_WHERE}\s+(?:the\s+)?$",
+    rf"\bno\s+(?:candidates|applicants|hires|one|hiring)\s+(?:from|in|based in|located in)\s+(?:the\s+)?$",
+]
+ONLY_THERE = rf"{_REFUSED}{_WHO}\s+outside{_UPTO}"  # "we don't hire outside Brazil": a double negation, only there
+NO_PLACE = r"\bno\s+(?:the\s+)?$"  # "no US candidates": with NO_WHO after the place
+NO_WHO = r"^(?:[\s-]based)?\s+(?:candidates|applicants|residents|hires)\b"
+EXCLUDED_AFTER = (r"^(?:[\s-]based)?(?:\s+(?:candidates|applicants|residents|hires))?\s+(?:is|are)\s+"
+                  r"(?:excluded|not eligible|not supported|not included)\b")
+
+
+def negated(folded: str, start: int, end: int | None = None) -> bool:
+    """Whether the place said from `start` to `end` (in folded text) is excluded or negated by the words that govern
+    it; without `end`, only by the words before it."""
+    before = re.split(r"[.;!?\n]", folded[:start])[-1][-160:]
+    if re.search(ONLY_THERE, before):
+        return False
+    if any(re.search(p, before) for p in EXCLUDED_BEFORE):
+        return True
+    after = re.split(r"[.;!?\n]", folded[end:])[0] if end is not None else None
+    return after is not None and bool(re.search(EXCLUDED_AFTER, after)
+                                      or (re.search(NO_PLACE, before) and re.search(NO_WHO, after)))
+
+
+EXCLUDES = "Excludes {0}: {1}"  # evidence that the posting excludes Brazil or LATAM, with its words
+
+
+def _excluded_home(location: str, description: str) -> str | None:
+    """Evidence that the location field or the description excludes or negates Brazil or LATAM, or None."""
+    for text, places, quote in ((location, LOCATION_HOME, lambda *_: on_location(location)),
+                                (description, HOME_SAID, snippet)):
+        folded, where = fold_map(text)
+        for m in re.finditer(region(places), folded):
+            if negated(folded, m.start("place"), m.end("place")):
+                return EXCLUDES.format(as_written(text, where, *m.span("place")), quote(text, where, m))
+    return None
 
 
 @dataclass
@@ -170,7 +248,12 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
     if office_neg and not (loc_br or loc_latam):
         return Eligibility("INELIGIBLE", ["The posting asks for office attendance: " + office_neg[0]], notes)
 
-    # 2) Explicit Brazil / LATAM in the structured location
+    # 2) Brazil or LATAM excluded ("Not open to candidates in Brazil", "Anywhere except Brazil", "excluding LATAM")
+    excluded = _excluded_home(loc_raw, description or "")
+    if excluded:
+        return Eligibility("INELIGIBLE", [excluded], notes)
+
+    # 3) Explicit Brazil / LATAM in the structured location
     if loc_br or loc_latam:
         ev.append(on_location(loc_raw))
         if loc_br and not loc_remote and not loc_latam:
@@ -180,7 +263,7 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
             return Eligibility("UNCLEAR", ev + hard_neg, notes + ["The description contradicts the LATAM location"])
         return Eligibility("ELIGIBLE", ev + strong_pos[:1], notes)
 
-    # 3) Restricted to other countries/regions
+    # 4) Restricted to other countries/regions
     if other and not loc_global:
         if strong_pos:
             return Eligibility("LIKELY", [on_location(loc_raw)] + strong_pos[:1],
@@ -191,7 +274,7 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
     if hard_neg:
         return Eligibility("INELIGIBLE", hard_neg[:2], notes)
 
-    # 4) Worldwide
+    # 5) Worldwide
     if loc_global:
         ev.append(on_location(loc_raw))
         if other:
@@ -199,7 +282,7 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
             return Eligibility("LIKELY", ev, notes)
         return Eligibility("ELIGIBLE", ev + (strong_pos[:1] or ["The description names no country restriction"]), notes)
 
-    # 5) Remote with no location detail
+    # 6) Remote with no location detail
     if strong_pos:
         return Eligibility("ELIGIBLE", strong_pos[:1], notes)
     if loc_remote or "remote" in desc:

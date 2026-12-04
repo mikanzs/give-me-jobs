@@ -19,8 +19,8 @@ import re
 from dataclasses import dataclass
 
 from ..textutil import as_written, fold_map
-from .eligibility import (BR_CITIES, EMPLOYER_OF_RECORD, GLOBAL_TERMS, LATAM_TERMS, office, on_location, says,
-                          snippet, us_states)
+from .eligibility import (BRAZIL_PLACES, EMPLOYER_OF_RECORD, GLOBAL_TERMS, LATAM_PLACES, LOCATION_BRAZIL,
+                          LOCATION_LATAM, alternatives, negated, office, on_location, region, says, snippet, us_states)
 
 NATIONAL, INTERNATIONAL = "National", "International"
 BRAZIL, LATAM, US, ANYWHERE = "Remote: Brazil", "Remote: LATAM", "Remote: US", "Remote: anywhere"
@@ -33,31 +33,23 @@ class Tag:
     evidence: str  # the posting's own words behind it, in plain words
 
 
-def _alt(terms) -> str:
-    return "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True))
-
-
 # what names each place, in folded text (lower case, no accents)
 PLACES = {
-    BRAZIL: rf"brazil|brasil|{_alt(BR_CITIES)}",
-    LATAM: _alt(t for t in LATAM_TERMS if t != "amer"),  # "amer" alone is too loose in running text
+    BRAZIL: BRAZIL_PLACES,
+    LATAM: LATAM_PLACES,
     US: r"united states(?: of america)?|u\.s\.a\.?|u\.s\.|usa|us",
 }
-LOCATION_PLACES = {**PLACES, BRAZIL: PLACES[BRAZIL] + "|br", LATAM: _alt(LATAM_TERMS)}
+LOCATION_PLACES = {**PLACES, BRAZIL: LOCATION_BRAZIL, LATAM: LOCATION_LATAM}
 NOT_ELSEWHERE = r"(?!\s+in\s+(?!the world))"  # "anywhere in LATAM" is only LATAM; "anywhere in the world" is anywhere
-ANYWHERE_LOCATION = rf"(?:{_alt(GLOBAL_TERMS)}){NOT_ELSEWHERE}"
+ANYWHERE_LOCATION = rf"(?:{alternatives(GLOBAL_TERMS)}){NOT_ELSEWHERE}"
 REMOTE = r"\b(?:remote(?:ly)?|remot[oa])\b"
 HIRING = (r"\b(?:hire|hires|hiring|recruit(?:ing)?|employ(?:ing)?|candidates?|applicants?|team members?|"
           r"contractors?|talent|people)\b")
 
 
-def _region(place: str) -> str:
-    return rf"(?<![a-z0-9])(?:the\s+)?(?P<place>{place})(?![a-z0-9])"
-
-
 def _said(place: str) -> list[str]:
     """How a description says the employer hires (remotely) from a place."""
-    where = _region(place)
+    where = region(place)
     return [rf"{REMOTE}[^.\n]{{0,30}}?{where}",                                     # remote (LATAM), remote in Brazil
             rf"{HIRING}[^.\n]{{0,60}}?\b(?:in|from|across|throughout|based in|located in)\s+{where}",
             rf"{where}[\s-]based\b",
@@ -71,24 +63,10 @@ NATIONAL_SAID = [r"\bclt\b", r"\bpj\b[^.\n]{0,20}\bcontra", r"\bcontra[a-z]*\s+(
                  r"\b(?:brazil|brasil)(?:ian)?\s+(?:entity|subsidiary|legal entity)\b"]
 ABROAD_SAID = [EMPLOYER_OF_RECORD]  # hiring through an employer of record (Eligibility's words)
 
-# what excludes or negates a place said after it in the same sentence ("anywhere except the US", "not open to
-# candidates in Brazil", "outside of LATAM"); a bare "no" reaches only its own clause ("no US candidates")
-EXCLUDED = (r"\b(?:except|excluding|excludes?|excluded|not open to|not available|not hiring|not accepting|outside|"
-            r"(?:cannot|can't|can not|unable to|do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|"
-            r"accept))\b")
-NEGATED = r"\bno\b"
-
-
-def _negated(folded: str, start: int) -> bool:
-    """Whether the place said at `start` (in folded text) is excluded or negated by what comes before it."""
-    sentence = re.split(r"[.;!?\n]|\bbut\b", folded[:start])[-1]
-    return bool(re.search(EXCLUDED, sentence) or re.search(NEGATED, re.split(r"[,(]", sentence)[-1]))
-
-
 def _location_says(location: str, place: str) -> bool:
     folded, where = fold_map(location)
-    for m in re.finditer(_region(place), folded):
-        if _real(location, where, m) and not _negated(folded, m.start("place")):
+    for m in re.finditer(region(place), folded):
+        if _real(location, where, m) and not negated(folded, m.start("place")):
             return True
     return False
 
@@ -104,7 +82,7 @@ def _description_says(description: str, folded: str, where: list[int], patterns:
     for pattern in patterns:
         for m in re.finditer(pattern, folded):
             placed = "place" in m.re.groupindex
-            if (placed and not _real(description, where, m)) or _negated(folded, m.start("place" if placed else 0)):
+            if (placed and not _real(description, where, m)) or negated(folded, m.start("place" if placed else 0)):
                 continue
             return says(snippet(description, where, m))
     return None

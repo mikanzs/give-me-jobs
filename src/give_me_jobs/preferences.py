@@ -356,7 +356,7 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
               "One per line. Job sites that take a search term are searched for each.", 1, 30),
         Field("sources", "search.sources", "Where to search", "switches",
               {"company_boards": True, "linkedin_alert_emails": True}, options=SOURCES,
-              link=("How to use the sites the agent can't read", "/guide/sites-the-agent-cant-read")),
+              link=(wording.MANUAL_SITES_GUIDE, wording.MANUAL_SITES_ADDRESS)),
         Field("companies", "search.companies", "Companies to watch", "companies",
               help="Each company's own job board: its hiring system, and the board name at the end of the board's "
                    "address (gitlab for boards.greenhouse.io/gitlab). Once saved, your list replaces the shared "
@@ -677,4 +677,19 @@ def _write(path: Path, updates: dict[str, Any]) -> None:
     """The local Preferences with these settings changed; everything else in the file stays as it was."""
     raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
     raw = raw if isinstance(raw, dict) else {}
-    write_yaml(path, LOCAL_HEADER, Settings(path.parent, raw).with_changes(updates).raw)
+    write_yaml(path, LOCAL_HEADER, _offered(Settings(path.parent, raw).with_changes(updates).raw, updates))
+
+
+def _offered(raw: dict, updates: dict[str, Any]) -> dict:
+    """The local Preferences without the switches no longer offered (a source since removed, such as We Work
+    Remotely) in each group of switches this change saves; they are ignored when read, and dropped here."""
+    for f in FIELDS.values():
+        if f.kind == "switches" and any(k.startswith(f"{f.setting}.") for k in updates):
+            *parents, name = f.setting.split(".")
+            section = raw
+            for key in parents:
+                section = section.get(key) if isinstance(section, dict) else None
+            if isinstance(section, dict) and isinstance(section.get(name), dict):
+                offered = {k for k, _ in f.options}
+                section[name] = {k: v for k, v in section[name].items() if k in offered}
+    return raw

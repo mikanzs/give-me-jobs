@@ -9,20 +9,14 @@ import yaml
 from give_me_jobs.config import read_settings
 from give_me_jobs.sources import discover
 
-from helpers import FakeBoards
+from helpers import FakeBoards, only_source, sources_field
 
 API_URL = "https://www.workingnomads.com/api/exposed_jobs/"
 ANSWER = json.loads((Path(__file__).parent / "fixtures" / "workingnomads_jobs.json").read_text(encoding="utf-8"))
 
 
-def _only_working_nomads(workspace) -> None:
-    sources = yaml.safe_load((workspace / "config" / "settings.yaml").read_text(encoding="utf-8"))["search"]["sources"]
-    local = {"search": {"sources": {name: False for name in sources} | {"workingnomads": True}}}
-    (workspace / "config" / "settings.local.yaml").write_text(yaml.safe_dump(local), encoding="utf-8")
-
-
 def test_a_run_keeps_only_the_product_roles_from_the_working_nomads_api(workspace):
-    _only_working_nomads(workspace)
+    only_source(workspace, "workingnomads")
 
     jobs, report = discover(read_settings(workspace), http=FakeBoards({API_URL: ANSWER}))
 
@@ -61,14 +55,9 @@ def test_a_run_with_the_shared_defaults_does_not_read_working_nomads(workspace):
 
 
 def test_the_candidate_switches_working_nomads_on_in_preferences(board):
-    [sources] = [f for s in board.get("/api/preferences").json()["sections"] for f in s["fields"]
-                 if f["key"] == "sources"]
-    assert "Working Nomads" in [o["label"] for o in sources["options"]]
+    assert "Working Nomads" in [o["label"] for o in sources_field(board)["options"]]
 
-    response = board.http.post("/api/preferences", json={"changes": {"search": {"sources": {"workingnomads": True}}}},
-                               headers={"Origin": board.server.url.rstrip("/"), "X-Board-Token": board.token()})
+    response = board.change("/api/preferences", {"changes": {"search": {"sources": {"workingnomads": True}}}})
 
     assert response.status_code == 200, response.text
-    [sources] = [f for s in board.get("/api/preferences").json()["sections"] for f in s["fields"]
-                 if f["key"] == "sources"]
-    assert sources["value"]["workingnomads"] is True
+    assert sources_field(board)["value"]["workingnomads"] is True

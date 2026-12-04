@@ -2,25 +2,21 @@
 Seam 1: a Run's discovery against a throwaway workspace, fed a recorded Jobspresso feed instead of the network."""
 from pathlib import Path
 
+import pytest
 import yaml
 
+from give_me_jobs.board import guide
 from give_me_jobs.config import read_settings
 from give_me_jobs.sources import discover
 
-from helpers import FakeBoards
+from helpers import FakeBoards, only_source, sources_field
 
 FEED_URL = "https://jobspresso.co/jobs/feed/"
 FEED = (Path(__file__).parent / "fixtures" / "jobspresso_feed.xml").read_text(encoding="utf-8")
 
 
-def _only_jobspresso(workspace) -> None:
-    sources = yaml.safe_load((workspace / "config" / "settings.yaml").read_text(encoding="utf-8"))["search"]["sources"]
-    local = {"search": {"sources": {name: name == "jobspresso" for name in sources}}}
-    (workspace / "config" / "settings.local.yaml").write_text(yaml.safe_dump(local), encoding="utf-8")
-
-
 def test_a_run_keeps_only_the_product_roles_from_the_jobspresso_feed_with_their_posting_dates(workspace):
-    _only_jobspresso(workspace)
+    only_source(workspace, "jobspresso")
 
     jobs, report = discover(read_settings(workspace), http=FakeBoards({FEED_URL: FEED}))
 
@@ -35,15 +31,20 @@ def test_a_run_keeps_only_the_product_roles_from_the_jobspresso_feed_with_their_
     assert pay.description.startswith("Example Pay builds payment tools") and "appeared first on" not in pay.description
 
 
-def _source_options(board) -> list[str]:
-    response = board.get("/api/preferences")
-    assert response.status_code == 200, response.text
-    [sources] = [f for s in response.json()["sections"] for f in s["fields"] if f["key"] == "sources"]
-    return [o["label"] for o in sources["options"]]
+@pytest.mark.parametrize("category, kept", [
+    ("Product Management", True), ("product", True),
+    ("Product Design", False), ("Product Marketing", False), ("Product Support", False)])
+def test_a_jobspresso_category_keeps_a_role_only_when_it_names_product_management(workspace, category, kept):
+    only_source(workspace, "jobspresso")
+    feed = FEED.replace("<category><![CDATA[Product]]></category>", f"<category><![CDATA[{category}]]></category>")
+
+    jobs, _ = discover(read_settings(workspace), http=FakeBoards({FEED_URL: feed}))
+
+    assert ("Growth Owner, Marketplace" in [j.title for j in jobs]) is kept  # a title that alone isn't Product
 
 
 def test_the_preferences_page_offers_jobspresso_and_no_longer_we_work_remotely(board):
-    options = _source_options(board)
+    options = [o["label"] for o in sources_field(board)["options"]]
 
     assert "Jobspresso" in options
     assert "We Work Remotely" not in options
@@ -55,9 +56,8 @@ def test_we_work_remotely_is_gone_from_the_shared_settings_and_the_readme():
 
     assert "weworkremotely" not in settings["search"]["sources"]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    before, guide = readme.split("## Sites the agent can't read", 1)
-    guide, after = guide.split("\n## ", 1)  # up to the next section
-    rest = before + after
+    manual = guide.section(root)  # the section on the sites the agent can't read
+    rest = readme.replace(manual, "")
     assert "WWR" not in rest and "We Work Remotely" not in rest  # named only where the sites left out are (05)
-    assert "**We Work Remotely**: applying through it needs a paid plan." in guide
+    assert "**We Work Remotely**: applying through it needs a paid plan." in manual
     assert "Jobspresso" in readme

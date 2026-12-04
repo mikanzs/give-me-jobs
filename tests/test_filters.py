@@ -110,6 +110,21 @@ def test_a_required_relocation_is_ineligible(said):
     assert eligibility.check("Remote", "remote", said + LATAM).status == "INELIGIBLE"
 
 
+@pytest.mark.parametrize("desc,expected", [
+    # a conditional relocation binds only others: "if you are not in Brazil" means Brazil is fine
+    ("If you are not in Brazil, you will need to relocate.", "LIKELY"),
+    ("Candidates outside LATAM must relocate to Sao Paulo.", "LIKELY"),
+    # nobody has to relocate
+    ("Nobody needs to relocate; we hire across Latin America.", "ELIGIBLE"),
+    # a hedged relocation is not a requirement
+    ("You may need to relocate to Berlin later. We hire across Latin America.", "ELIGIBLE"),
+    # relocating to Brazil is moving home, never a reason the Candidate can't be hired
+    ("Open to candidates in Brazil or those willing to relocate to Brazil.", "ELIGIBLE"),
+])
+def test_only_an_unconditional_relocation_away_from_brazil_is_ineligible(desc, expected):
+    assert eligibility.check("Remote", "remote", desc).status == expected
+
+
 @pytest.mark.parametrize("said", [
     "No office attendance required.",
     "There is no need to come to the office.",

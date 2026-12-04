@@ -113,6 +113,8 @@ EXCLUDED_BEFORE = [
     rf"\bno\s+(?:candidates|applicants|hires|one|hiring)\s+(?:from|in|based in|located in)\s+(?:the\s+)?$",
 ]
 ONLY_THERE = rf"{_REFUSED}{_WHO}\s+outside{_UPTO}"  # "we don't hire outside Brazil": a double negation, only there
+# "Candidates outside LATAM must relocate": those outside it move, so the place itself is welcome
+MOVES = r"\b(?:relocat\w*|move|moving)\b"
 NO_PLACE = r"\bno\s+(?:the\s+)?$"  # "no US candidates": with NO_WHO after the place
 NO_WHO = r"^(?:[\s-]based)?\s+(?:candidates|applicants|residents|hires)\b"
 EXCLUDED_AFTER = (r"^(?:[\s-]based)?(?:\s+(?:candidates|applicants|residents|hires))?\s+(?:is|are)\s+"
@@ -125,25 +127,46 @@ def negated(folded: str, start: int, end: int | None = None) -> bool:
     before = re.split(r"[.;!?\n]", folded[:start])[-1][-160:]
     if re.search(ONLY_THERE, before):
         return False
+    rest = re.split(r"[.;!?\n]", folded[start if end is None else end:])[0]
+    if re.search(rf"{_OUTSIDE}{_UPTO}", before) and re.search(MOVES, rest):
+        return False
     if any(re.search(p, before) for p in EXCLUDED_BEFORE):
         return True
-    after = re.split(r"[.;!?\n]", folded[end:])[0] if end is not None else None
+    after = rest if end is not None else None
     return after is not None and bool(re.search(EXCLUDED_AFTER, after)
                                       or (re.search(NO_PLACE, before) and re.search(NO_WHO, after)))
 
 
-# What waives a requirement (relocation, office attendance) in its own words, said just before it or inside it: "No
-# relocation needed", "Relocation is not required", "You don't need to relocate", "No in-office requirement".
-# Precision over recall: a wrongly read requirement hides a good Job.
-_NOT = r"(?:\b(?:no|not|never|without)|n['’]t)"
+# What waives a requirement (relocation, office attendance): it binds the Candidate only where it is unconditional
+# and unhedged. Precision over recall: a wrongly read requirement hides a good Job.
+#   negated, just before it or inside it: "No relocation needed", "Relocation is not required", "You don't need to
+#   relocate", "Nobody needs to relocate", "No in-office requirement"
+#   hedged, before it in its clause: "You may need to relocate"; or anywhere in its sentence: "… later",
+#   "… occasionally"
+#   conditional, anywhere in its sentence: "If you are not in Brazil, …", "Unless …", "Otherwise …", "Those …",
+#   "Candidates outside LATAM …", "For candidates not in Brazil …"
+#   to the Candidate's home: "relocate to Brazil", "Relocation to São Paulo required"
+_NOT = r"(?:\b(?:no|not|never|without|nobody|none)|n['’]t)"
 WAIVED_BEFORE = rf"{_NOT}\s+(?:[a-z]+\s+)?$"  # one word may come between: "will not be required to relocate"
 WAIVED_INSIDE = rf"{_NOT}\b"
+HEDGED_BEFORE = r"\b(?:may|might|could|possibly|perhaps|eventually)\b"
+HEDGED = r"\b(?:later|occasionally|eventually|in the future|from time to time)\b"
+CONDITIONAL = (r"\b(?:if|unless|otherwise|whoever|those)\b|\bfor\s+(?:candidates|applicants|people|anyone)\b|"
+               r"\b(?:candidates|applicants|people|anyone)\s+(?:who\s+(?:are|live)\s+)?(?:not\s+)?"
+               r"(?:outside|in|from|based|living|located)\b")
+TO_HOME = (r"\b(?:relocat\w*|move|moving)\s+(?:[a-z]+\s+){0,3}?(?:to|in|within)\s+"
+           + region(rf"{HOME_SAID}|{alternatives(BR_CITIES)}"))
 
 
 def waived(folded: str, start: int, end: int) -> bool:
-    """Whether the requirement said from `start` to `end` (in folded text) is waived by its own words."""
-    before = re.split(r"[.;:!?,\n]", folded[:start])[-1]
-    return bool(re.search(WAIVED_BEFORE, before) or re.search(WAIVED_INSIDE, folded[start:end]))
+    """Whether the requirement said from `start` to `end` (in folded text) doesn't bind the Candidate: negated,
+    hedged, conditional, or a move to the Candidate's home."""
+    clause = re.split(r"[.;:!?,\n]", folded[:start])[-1]
+    sentence_start = len(re.split(r"[.;!?\n]", folded[:start])[-1])
+    sentence = folded[start - sentence_start:start] + re.split(r"[.;!?\n]", folded[start:])[0]
+    return bool(re.search(WAIVED_BEFORE, clause) or re.search(WAIVED_INSIDE, folded[start:end])
+                or re.search(HEDGED_BEFORE, clause) or re.search(HEDGED, sentence)
+                or re.search(CONDITIONAL, sentence) or re.search(TO_HOME, sentence[sentence_start:]))
 
 
 def required(pattern: str, folded: str) -> re.Match | None:

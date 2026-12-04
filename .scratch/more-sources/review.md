@@ -70,3 +70,7 @@ ADR-0001 and CLAUDE.md: no breach. Fixtures use fictional companies; shared defa
 
 ## Also seen (not from this spec)
 - On narrow screens the hiring-system dropdowns in Companies to watch are cut off ("Greenh…"). For a later ticket.
+
+## Resolution
+
+2026-12-03: every **Fix** applied in 59a32db (merged 8fb57b7). Verified by the orchestrator: personal-data scan of main...spec clean; full suite 826 passed. No-change items stay as decided. Open: the narrow-screen dropdown cut-off in Companies to watch (later ticket).

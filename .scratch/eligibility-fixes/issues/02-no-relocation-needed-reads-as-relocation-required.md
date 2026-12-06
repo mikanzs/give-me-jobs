@@ -13,4 +13,12 @@
 
 **Blocked by:** none
 
-**Status:** claimed
+**Status:** resolved
+
+## Comments
+
+- 2026-12-03 e15747d, 411cc43: negated, hedged and conditional relocation and office requirements are waived
+  (`eligibility.waived`/`required`); a move to Brazil or LATAM never excludes.
+- 2026-12-05 869cce0: "outside X" excludes X only when said of the hiring scope ("we hire (people) outside LATAM"),
+  never of who applies or works. 6edbdd0: a test dated 20 Nov fell past `max_age_days`; it is now dated from today.
+- Review (`../review.md`, p4/p5): a condition waives only when it leaves the Candidate out; "if hired" binds.

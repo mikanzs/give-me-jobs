@@ -219,11 +219,11 @@
   .card .open-detail:hover, .card .open-detail:focus-visible {
     color: var(--accent); background: var(--panel); border-color: var(--line);
   }
-  .card.expanded { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-  .card.expanded.moved { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px var(--accent); }
+  .card.expanded { border-color: var(--accent); background: var(--card-open); }
+  .card.expanded.moved { box-shadow: 0 0 0 2px var(--accent); }
   .card .more { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
   .card .more:empty { display: none; }
-  .card:not(.expanded) .card-names > div {  /* compact: at most two lines each; expanded and the detail show all */
+  .card:not(.expanded) .card-toggle > span {  /* compact: at most two lines each; expanded and the detail show all */
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   }
   .posted span { display: inline-block; white-space: nowrap; }  /* card-glance 03 */
@@ -275,6 +275,131 @@
   #latest-filtered summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 </style>
 <!-- /latest-search -->
+<!-- board-design -->
+<style nonce="{{nonce}}">
+  /* board-design (test): one type and spacing scale, controls sized for touch, feedback on hover and press, and the
+     browser's own surfaces in the board's colours. Last, so it settles what the blocks above leave open. */
+  :root {
+    --step--1: 12.5px; --step-0: 14px; --step-1: 15.5px; --step-2: 18px; --step-3: 22px;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+    --target: 36px; --radius: 8px;
+    --card-open: color-mix(in srgb, var(--accent) 6%, var(--card));
+    --lift: 0 1px 2px rgb(16 24 40 / .06), 0 4px 12px rgb(16 24 40 / .08);
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
+    color-scheme: light dark;
+    accent-color: var(--accent);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --lift: 0 1px 2px rgb(0 0 0 / .4), 0 6px 16px rgb(0 0 0 / .35); }
+  }
+  @media (pointer: coarse) { :root { --target: 44px; } }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  body { font-size: var(--step-0); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  p, li, .line, .help, .setup-says, .quote { text-wrap: pretty; }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  h1 { font-size: var(--step-3); letter-spacing: -.01em; }
+  /* section headings speak in their own words: sentence case, full colour, a step above body */
+  main > section > h2, #latest-title, #preferences-title {
+    font-size: var(--step-2); text-transform: none; letter-spacing: -.005em; color: var(--text);
+    margin: var(--space-6) 0 var(--space-3);
+  }
+  main > section:first-of-type > h2 { margin-top: var(--space-5); }
+  .count, .score, .chance, .latest-table td, .points input, .timeline .when { font-variant-numeric: tabular-nums; }
+
+  /* controls: one height, sized for the pointer in hand */
+  button, select, .pref-field input, .answer-row input, .question textarea, #ask-text, summary {
+    min-height: var(--target);
+  }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+    padding: 0 var(--space-3); border-radius: var(--radius); background: var(--card);
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out),
+                transform 120ms var(--ease-out);
+  }
+  button:hover { border-color: var(--accent); background: var(--card-open); }
+  button:active { transform: translateY(1px); }
+  button:disabled:hover { border-color: var(--line); background: var(--card); }
+  #views button[aria-pressed="true"]:hover { background: var(--accent); }
+  summary { display: flex; align-items: center; }
+  a { text-underline-offset: 2px; }
+
+  /* the board: columns as tall as what they hold, cards that answer the pointer */
+  .lane { align-items: start; gap: var(--space-3); scrollbar-color: var(--line) transparent; }
+  .column { border-radius: var(--radius); padding: var(--space-2); min-height: 0; }
+  .column h3 { font-size: var(--step-1); margin: var(--space-1) var(--space-1) var(--space-2); }
+  .empty { font-style: normal; font-size: var(--step--1); padding: var(--space-2) var(--space-1); margin: 0; }
+  .card {
+    border-radius: var(--radius); padding: var(--space-2) var(--space-3) var(--space-3);
+    transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out),
+                border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  }
+  .card:hover { transform: translateY(-1px); box-shadow: var(--lift); }
+  .card.moved:hover { box-shadow: 0 0 0 2px var(--accent), var(--lift); }
+  .card-toggle {
+    display: block; flex: 1 1 auto; min-width: 0; min-height: 0; padding: var(--space-1) 0; margin: 0;
+    text-align: left; color: inherit; background: none; border: 0; border-radius: 4px;
+    overflow-wrap: anywhere; cursor: pointer;
+  }
+  .card-toggle:hover { background: none; }
+  .card-toggle:active { transform: none; }
+  .card-toggle > span { display: block; }
+  .card-toggle .company { font-size: var(--step-1); }
+  .card .open-detail {
+    width: var(--target); height: var(--target); min-height: var(--target); margin: -2px -6px 0 0;
+  }
+  .card .open-detail svg { width: 16px; height: 16px; }
+  .scores { margin: var(--space-2) 0 var(--space-1); }
+  .move-to {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+    margin-top: var(--space-3); font-size: var(--step--1); color: var(--muted);
+  }
+  .move-to select {
+    flex: 1 1 140px; font: inherit; font-size: var(--step-0); color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 0 var(--space-2);
+  }
+  #hidden-cards { gap: var(--space-3); }
+  #setup { border-radius: var(--radius); padding: var(--space-1) var(--space-4) var(--space-3); }
+  #setup h2 { text-transform: none; letter-spacing: 0; font-size: var(--step-2); color: var(--text); }
+
+  /* Preferences: an index of its sections, kept in reach while scrolling; no boxes inside its boxes */
+  #pref-index {
+    position: sticky; top: 0; z-index: 1; display: flex; gap: var(--space-2); overflow-x: auto;
+    padding: var(--space-2) 0; margin: 0 0 var(--space-2); background: var(--bg);
+    border-bottom: 1px solid var(--line); scrollbar-width: thin;
+  }
+  #pref-index a {
+    flex: none; display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--space-3);
+    border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: var(--card);
+    text-decoration: none; font-size: var(--step--1); white-space: nowrap;
+    transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  }
+  #pref-index a:hover { border-color: var(--accent); background: var(--card-open); }
+  .pref-section { border-radius: var(--radius); padding: var(--space-4); scroll-margin-top: 64px; }
+  .pref-section h3 { font-size: var(--step-2); }
+  .pref-section fieldset { border: 0; padding: 0; margin: var(--space-3) 0; }
+  .pref-section legend { padding: 0; margin-bottom: var(--space-1); }
+  .pref-field input[type="text"], .pref-field input[type="number"], .pref-field select, .pref-field textarea {
+    border-radius: var(--radius); padding: var(--space-1) var(--space-2);
+  }
+  fieldset label { min-height: var(--target); margin: 0 var(--space-4) 0 0; }
+  input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; }
+
+  #detail, dialog { border-radius: 12px; box-shadow: 0 24px 48px rgb(0 0 0 / .18); }
+  #detail h4 { font-size: var(--step-2); }
+
+  /* phone: one column at a time, the next one peeking, each stopping square at the edge when swiped */
+  @media (max-width: 600px) {
+    .lane { grid-auto-columns: 84%; scroll-snap-type: x mandatory; scroll-padding-inline: 0; }
+    .lane > .column { scroll-snap-align: start; }
+  }
+  .latest-pick:has(select:empty) { display: none; }  /* no Run yet: nothing to pick */
+
+  @media (prefers-reduced-motion: reduce) {  /* states still change, at once and in place */
+    .card, button, #pref-index a { transition-duration: 0s; }
+    .card:hover, button:active { transform: none; }
+  }
+</style>
+<!-- /board-design -->
 </head>
 <body>
 <header>
@@ -349,6 +474,7 @@
   <p class="line">Your choices are saved on this computer only, in your own Preferences. The shared defaults never
     change.</p>
   <p id="preferences-problem" class="problem" hidden></p>
+  <nav id="pref-index" aria-label="Preferences sections"></nav>  <!-- board-design -->
   <div id="preferences-sections"></div>
   <section class="pref-section" id="board-view" aria-labelledby="board-view-title">
     <h3 id="board-view-title">Board view</h3>
@@ -474,12 +600,14 @@ const expandedCards = new Set();
 function renderCard(card, where) {
   const node = el("article", "card");
   node.dataset.key = card.key;
-  node.tabIndex = 0;  // Enter or Space expands or collapses it, like a click
-  node.setAttribute("role", "button");  // so its aria-expanded is announced: the card itself is the toggle
-  const names = el("div", "card-names");
-  names.append(el("div", "company", card.company), el("div", "title", card.title));
+  /* board-design: the company and title are the card's toggle, a real button (Enter or Space expands it, and its
+     aria-expanded is announced); a click anywhere else on the card toggles it too. The corner button sits beside it,
+     never inside it. */
+  const toggle = el("button", "card-toggle");
+  toggle.type = "button";
+  toggle.append(el("span", "company", card.company), el("span", "title", card.title));
   const head = el("div", "card-head");
-  head.append(names, openButton());
+  head.append(toggle, openButton());
   node.append(head);
   const scores = el("div", "scores");
   if (card.fit) scores.append(fitScore(card.fit, "span"));
@@ -501,9 +629,27 @@ function renderCard(card, where) {
   if (card.strengths && card.strengths.length) more.append(list(card.strengths, "strength"));
   if (card.lacking && card.lacking.length) more.append(list(card.lacking, "lacking"));
   if (card.in_column) more.append(el("div", "line", card.in_column));
+  if (where !== "hidden") more.append(moveControl(card, where));
   node.append(more);
   showExpanded(node, expandedCards.has(card.key));
   return node;
+}
+
+/* board-design: "Move to", the way to move a card without dragging it (keyboard, touch screen): the same move a drop
+   asks for, so a move that needs one more thing still asks for it. */
+function moveControl(card, where) {
+  const label = el("label", "move-to", "Move to");
+  const select = el("select");
+  select.append(Object.assign(el("option", null, "Choose a column"), {value: ""}));
+  for (const column of (latest ? latest.columns : []).filter(c => c.key !== where)) {
+    select.append(Object.assign(el("option", null, column.name), {value: column.key}));
+  }
+  select.addEventListener("change", () => {
+    const to = latest.columns.find(c => c.key === select.value);
+    if (to) move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
+  });
+  label.append(select);
+  return label;
 }
 
 const OPEN_DETAIL = "Open the full detail";
@@ -519,7 +665,7 @@ function openButton() {  /* the corner button: two arrows pointing out, "open in
 
 function showExpanded(node, expanded) {
   node.classList.toggle("expanded", expanded);
-  node.setAttribute("aria-expanded", String(expanded));
+  node.querySelector(".card-toggle").setAttribute("aria-expanded", String(expanded));
   node.querySelector(".more").hidden = !expanded;
 }
 
@@ -569,15 +715,17 @@ function renderHidden(hidden) {
 
 let latest = null;
 
-function focusedCard() {  /* card-glance 01: the card that has the focus (itself or its corner button), if any */
+const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select"];  // what in a card can hold the focus
+
+function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
   const active = document.activeElement;
   const card = active && active.closest ? active.closest(".card") : null;
-  return card ? {key: card.dataset.key, corner: active !== card} : null;
+  return card ? {key: card.dataset.key, control: CARD_CONTROLS.find(c => active.matches(c)) || ".card-toggle"} : null;
 }
 
 function refocus(was) {  /* a redraw keeps the focus where it was, when the card is still shown */
   const card = was && document.querySelector(`.card[data-key="${CSS.escape(was.key)}"]`);
-  const target = card && (was.corner ? card.querySelector(".open-detail") : card);
+  const target = card && (card.querySelector(was.control) || card.querySelector(".card-toggle"));
   if (target) target.focus({preventScroll: true});
 }
 
@@ -806,14 +954,7 @@ document.querySelector("main").addEventListener("click", event => {  /* card-gla
   const card = event.target.closest(".card");
   if (!card || !card.dataset.key) return;
   if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
-  else toggleCard(card);
-});
-document.querySelector("main").addEventListener("keydown", event => {
-  const card = event.target.closest(".card");
-  if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
-    event.preventDefault();
-    toggleCard(card);
-  }
+  else if (!event.target.closest(".move-to, a")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
 
@@ -1326,6 +1467,17 @@ window.boardView = (() => {
     return box;
   }
 
+  /* board-design: a link to each Preferences section, by its own heading, kept in reach while scrolling */
+  function renderPreferencesIndex() {
+    const links = [...document.querySelectorAll("#preferences-page .pref-section")].map(section => {
+      const heading = section.querySelector("h3");
+      const link = el("a", null, heading ? heading.textContent : section.id);
+      link.href = `#${section.id}`;
+      return link;
+    });
+    document.getElementById("pref-index").replaceChildren(...links);
+  }
+
   async function loadPreferences() {
     const problem = document.getElementById("preferences-problem");
     let shown;
@@ -1338,6 +1490,7 @@ window.boardView = (() => {
       return;
     }
     document.getElementById("preferences-sections").replaceChildren(...shown.sections.map(renderSection));
+    renderPreferencesIndex();
     document.getElementById("secrets-list").replaceChildren(...shown.secrets.map(secret => {
       const item = el("li", null, `${secret.name}: `);
       item.append(el("strong", null, secret.state), el("span", "help", ` (${secret.where})`));

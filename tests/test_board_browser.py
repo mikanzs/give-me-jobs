@@ -51,41 +51,43 @@ def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_col
             expect(needs_you.locator(".card").filter(has_text="PayLatam").get_by_text(
                 "Apply on the employer's site with your own account")).to_be_visible()
 
-            # A click expands it in place, showing what cards show today; a second click collapses it.
-            expect(card).to_have_attribute("role", "button")  # the card is the toggle its aria-expanded speaks of
+            # A click expands it in place, showing what cards show today; a second click collapses it. The company
+            # and title are the card's toggle: a real button, beside the corner button, never around it.
+            toggle = card.get_by_role("button", name="Acme AI Senior Product Manager, AI Platform", exact=True)
+            expect(card).not_to_have_attribute("role", "button")
             card.get_by_text("Senior Product Manager, AI Platform").click()
             expect(card.get_by_text("Submitted 2 weeks ago")).to_be_visible()
-            expect(card).to_have_attribute("aria-expanded", "true")
+            expect(toggle).to_have_attribute("aria-expanded", "true")
             expect(detail).not_to_be_visible()
             card.get_by_text("Submitted 2 weeks ago").click()
             expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
-            expect(card).to_have_attribute("aria-expanded", "false")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
 
             # The corner button opens the full detail, by click or by Enter, and never toggles the card.
             corner = card.get_by_role("button", name="Open the full detail", exact=True)
             corner.click()
             expect(detail).to_be_visible()
             expect(detail).to_contain_text("Fit score breakdown")
-            expect(card).to_have_attribute("aria-expanded", "false")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
             detail.get_by_role("button", name="Close").click()
             expect(detail).not_to_be_visible()
             corner.focus()
             page.keyboard.press("Enter")
             expect(detail).to_contain_text("Fit score breakdown")
             detail.get_by_role("button", name="Close").click()
-            expect(card).to_have_attribute("aria-expanded", "false")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
 
             # Enter expands it from the keyboard; it stays expanded, and focused, while the board refreshes live.
-            card.focus()
+            toggle.focus()
             page.keyboard.press("Enter")
-            expect(card).to_have_attribute("aria-expanded", "true")
+            expect(toggle).to_have_attribute("aria-expanded", "true")
             app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="closed")  # a change the page picks up
             closed = page.get_by_role("region", name="Closed", exact=True)
             expect(closed.locator(".card").filter(has_text="PayLatam")).to_be_visible(timeout=10_000)  # 3 s polls
             expect(card.get_by_text("Submitted 2 weeks ago")).to_be_visible()
-            expect(card).to_be_focused()
+            expect(toggle).to_be_focused()
             page.keyboard.press(" ")
-            expect(card).to_have_attribute("aria-expanded", "false")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
             expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
 
             card.drag_to(in_process)
@@ -98,6 +100,39 @@ def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_col
             expect(submitted.locator(".card")).to_have_count(0)
             moved.get_by_text("Senior Product Manager, AI Platform").click()
             expect(moved.get_by_text("Response: Interview")).to_be_visible()
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "In process"
+
+
+def test_a_card_moves_from_the_keyboard_without_dragging(app, sample_jobs, board):
+    """board-design: "Move to" on the expanded card moves it as a drop does, and asks the same question."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            submitted = page.get_by_role("region", name="Submitted", exact=True)
+            card = submitted.locator(".card").filter(has_text="Acme AI")
+            card.get_by_role("button", name="Acme AI Senior Product Manager, AI Platform", exact=True).focus()
+            page.keyboard.press("Enter")
+            moving = card.get_by_label("Move to")
+            expect(moving).to_be_visible()
+            moving.select_option(label="In process")
+            asked = page.get_by_role("dialog")
+            expect(asked).to_contain_text("Say which Response it is")
+            asked.get_by_role("button", name="Interview", exact=True).click()
+            in_process = page.get_by_role("region", name="In process", exact=True)
+            expect(in_process.locator(".card").filter(has_text="Acme AI")).to_be_visible()
         finally:
             browser.close()
 

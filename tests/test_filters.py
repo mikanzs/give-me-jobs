@@ -120,6 +120,14 @@ def test_a_required_relocation_is_ineligible(said):
     ("You may need to relocate to Berlin later. We hire across Latin America.", "ELIGIBLE"),
     # relocating to Brazil is moving home, never a reason the Candidate can't be hired
     ("Open to candidates in Brazil or those willing to relocate to Brazil.", "ELIGIBLE"),
+    ("Unless you are based in LATAM, relocation to Austin is required.", "LIKELY"),
+    # a condition that holds for the Candidate too binds them (review: false ELIGIBLE)
+    ("If hired, you must relocate to Berlin.", "INELIGIBLE"),
+    ("Those hired must relocate to Berlin.", "INELIGIBLE"),
+    ("Relocation to Austin required for candidates outside the US.", "INELIGIBLE"),
+    ("If you are in Brazil, you must relocate to Berlin.", "INELIGIBLE"),
+    # hedged inside the requirement (review: false INELIGIBLE)
+    ("Relocation to Berlin may be required. We hire across Latin America.", "ELIGIBLE"),
 ])
 def test_only_an_unconditional_relocation_away_from_brazil_is_ineligible(desc, expected):
     assert eligibility.check("Remote", "remote", desc).status == expected
@@ -139,6 +147,78 @@ def test_only_an_unconditional_relocation_away_from_brazil_is_ineligible(desc, e
 ])
 def test_outside_excludes_a_place_only_when_said_of_where_the_employer_hires(desc, expected):
     assert eligibility.check("Remote", "remote", desc).status == expected
+
+
+WORLD = "Anywhere in the World"  # a board's generic label, whatever the posting itself says
+
+
+@pytest.mark.parametrize("loc,desc", [
+    # the posting's own location line names only other countries or regions
+    (WORLD, "Remote - USA\nAbout the role: own the roadmap."),
+    (WORLD, "Remote US\nWe build payments software."),
+    (WORLD, "Remote, USA\nOwn the roadmap."),
+    (WORLD, "US - Remote\nOwn the roadmap."),
+    (WORLD, "United States - Remote\nOwn the roadmap."),
+    (WORLD, "-REMOTE, USA-\nOwn the roadmap."),
+    (WORLD, "Location: Remote, USA\nOwn the roadmap."),
+    (WORLD, "Remote Canada | Remote United States\nOwn the roadmap."),
+    (WORLD, "Austin, TX, or Remote within Canada or United States\nOwn the roadmap."),
+    (WORLD, "EMEA - Remote, UNITED STATES - Remote\nOwn the roadmap."),
+    (WORLD, "Remote US (EST), Germany, London\nOwn the roadmap."),
+    (WORLD, "Denver, Colorado, United States; Remote; Boston, Massachusetts, United States\nOwn the roadmap."),
+    (WORLD, "This is an all-remote team and we're looking for someone located in the U.S. with no preference for "
+            "time zone."),
+    (WORLD, "You may work remotely from anywhere in the US where we are registered."),
+    (WORLD, "We're excited to consider talent currently based in India for this role."),
+    (WORLD, "Remote position. You are currently based in the United States or Canada."),
+    ("Worldwide", "Remote - Mexico\nOwn the roadmap."),
+    ("Remote", "Remote - USA\nOwn the roadmap."),
+])
+def test_a_location_line_naming_only_other_places_outweighs_a_generic_location(loc, desc):
+    assert eligibility.check(loc, "remote", desc).status == "INELIGIBLE"
+
+
+@pytest.mark.parametrize("desc,places", [
+    ("Remote - USA\nOwn the roadmap.", "USA"),
+    ("Austin, TX, or Remote within Canada or United States\nOwn the roadmap.", "Canada, United States"),
+    ("EMEA - Remote, UNITED STATES - Remote\nOwn the roadmap.", "EMEA, UNITED STATES"),
+])
+def test_the_posting_s_own_location_line_is_the_evidence(desc, places):
+    found = eligibility.check(WORLD, "remote", desc)
+    assert found.evidence[0] == f"Only hires in: {places}"
+    assert desc.split("\n")[0] in found.evidence[1]
+
+
+@pytest.mark.parametrize("desc,expected", [
+    # the location line also names Brazil, LATAM or the Americas
+    ("Remote - US or LATAM\nOwn the roadmap.", "LIKELY"),
+    ("Remote, Any, United States, AMER\nOwn the roadmap.", "LIKELY"),
+    ("US - Remote / Brazil - Remote\nOwn the roadmap.", "LIKELY"),
+    ("Remote - USA\nWe hire across Latin America too.", "LIKELY"),
+    # mentions of the US that are not where the role is
+    ("We raised US$ 755 million to build the future of housing.", "ELIGIBLE"),
+    ("Daily collaboration with US-based stakeholders.", "ELIGIBLE"),
+    ("Availability for occasional travel to the USA.", "ELIGIBLE"),
+    ("US Pay Range\n$150,000 - $180,000", "ELIGIBLE"),
+    ("US Applicants: by submitting your application, you agree to our terms.", "ELIGIBLE"),
+    ("Headquartered in NYC with team members in Europe and South America.", "ELIGIBLE"),
+    ("Join us - remote-first since day one.", "ELIGIBLE"),
+    ("Contact us remotely at any time.", "ELIGIBLE"),
+    ("Hubs in Costa Rica, India, Japan and the United States, with remote work and hybrid options.", "ELIGIBLE"),
+    # a country said of pay, perks, hours or the company, not of where the role is (review: false INELIGIBLE)
+    ("Candidates based in the US will be paid in USD; others in local currency.", "ELIGIBLE"),
+    ("For people located in the US, we offer a 401k. Others get equivalent benefits.", "ELIGIBLE"),
+    ("We're a remote, US-headquartered company hiring globally.", "ELIGIBLE"),
+    ("We are a remote US company and hire anywhere.", "ELIGIBLE"),
+    ("Remote (US time zones preferred). We hire globally.", "ELIGIBLE"),
+    ("Remote, US hours overlap required.", "ELIGIBLE"),
+    ("Remote - US/EU hours.", "ELIGIBLE"),
+    # the posting also says it hires anywhere: no longer certain either way
+    ("Our team: 40% remote, US and Europe; we hire anywhere.", "LIKELY"),
+    ("Remote - US; open worldwide", "LIKELY"),
+])
+def test_a_generic_location_stays_open_unless_the_posting_places_the_role_elsewhere(desc, expected):
+    assert eligibility.check(WORLD, "remote", desc).status == expected
 
 
 @pytest.mark.parametrize("said", [

@@ -33,7 +33,9 @@ you. Opening the board never asks your AI option anything or starts the browser:
 board keeps what it found until it stops.
 On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
-with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date).
+with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date). After an update
+to the Eligibility rules, `gmj recheck-eligibility` checks the Jobs already found again (no AI call) and says what
+changed.
 
 ## Quick start
 ```bash

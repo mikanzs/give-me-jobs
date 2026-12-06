@@ -34,6 +34,7 @@ class Format:
 CODE, NUMBER = r"\w+", r"\d+"
 EVALUATED = Format("{stage} score={score} ({method}) eligibility={eligibility}",  # "evaluated"
                    stage=CODE, score=NUMBER, method=CODE, eligibility=CODE)
+RECHECKED = Format("eligibility={before} -> {after}", before=CODE, after=CODE)  # "eligibility_rechecked"
 PREPARED = Format("cv={cv} ({decision}); cover={cover} ({why})", decision=CODE, cover="yes|no")  # "prepared"
 CONFIRMATION_SEEN = Format("confirmation observed: {seen}")  # what the apply step says of a submission it saw
 QUESTIONS_WAITING = Format("{count} question(s) need your answer", count=NUMBER)  # what the apply step says when Blocked

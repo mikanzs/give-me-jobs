@@ -106,9 +106,10 @@ class App:
                                    self.fit_prefs)
                     if el.status in ("LIKELY", "UNCLEAR") and lf.eligibility_verdict == "yes" and lf.eligibility_quote:
                         el.status, el.evidence = "ELIGIBLE", [eligibility.says(f'"{lf.eligibility_quote[:160]}"')]
-                    elif lf.eligibility_verdict == "no" and el.status != "ELIGIBLE":
-                        el.status, el.evidence = "INELIGIBLE", el.evidence + [
-                            "The AI read an office, relocation or country restriction in the posting"]
+                    elif lf.eligibility_verdict == "no" and (el.status != "ELIGIBLE" or el.label_only):
+                        # an ELIGIBLE on a generic location field alone ("Anywhere in the World") is no stronger
+                        # than a LIKELY: some boards write it whatever the posting says
+                        el.status, el.evidence = "INELIGIBLE", el.evidence + [eligibility.AI_SAID_NO]
                     fit = lf
                 except Exception as e:
                     notes.append(f"AI scoring failed, rules-based score kept ({type(e).__name__})")
@@ -174,6 +175,38 @@ class App:
                 match = self.assessment.recheck(j)  # the checks, and the system's label that reads them
                 self.tracker.update_job(j["uid"], ats_explanation=match)
                 out["rechecked"].append(j["uid"])
+        self.tracker.commit()
+        return out
+
+    def recheck_eligibility(self) -> dict:
+        """The rules' Eligibility worked out again for every checked Job not past applying, with no AI call, so a fix
+        to the rules reaches the Jobs already found. A verdict the AI gave is kept: only the AI can work it out again.
+        A Job the rules now find INELIGIBLE is filtered out ("filtered"); one they had filtered out and now let
+        through is new again, for the next Run to evaluate ("renewed"); a Qualified Job they no longer find ELIGIBLE
+        goes to Review ("to_review"); any other changed verdict is stored ("updated"). The uids of each."""
+        out = {"filtered": [], "renewed": [], "to_review": [], "updated": []}
+        for j in self.tracker.jobs(where="eligibility IS NOT NULL"):
+            if j["stage"] in freshness.PAST_APPLYING or eligibility.by_ai(j["eligibility_evidence"]):
+                continue
+            before, el = j["eligibility"], eligibility.check(j["location"], j["workplace"], j["description"])
+            if el.status == before:
+                continue
+            if el.status == "INELIGIBLE":
+                change, fields = "filtered", {"stage": "filtered_out"}
+            elif before == "INELIGIBLE":
+                if j["stage"] != "filtered_out" or j["role_tier"] in ("excluded", "none"):
+                    continue  # filtered out for something else, which still holds
+                change, fields = "renewed", {"stage": "new", "eligibility": None, "eligibility_evidence": None}
+            elif j["stage"] == "qualified" and el.status != "ELIGIBLE":
+                change, fields = "to_review", {"stage": "review", "notes": (
+                    f"{wording.eligibility(el.status)}: verify Brazil hiring before applying")}
+            else:
+                change, fields = "updated", {}
+            fields = {"eligibility": el.status, "eligibility_evidence": el.summary, **fields}
+            self.tracker.update_job(j["uid"], **fields)
+            self.tracker.event(j["uid"], "eligibility_rechecked",
+                               records.RECHECKED.write(before=before, after=el.status))
+            out[change].append(j["uid"])
         self.tracker.commit()
         return out
 

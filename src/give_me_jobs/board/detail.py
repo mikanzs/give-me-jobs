@@ -71,6 +71,15 @@ def _evaluated(detail: str) -> str:
             f"{wording.stage(scored['stage'])} · {wording.eligibility(scored['eligibility'])}")
 
 
+def _rechecked(detail: str) -> str:
+    """The rules' Eligibility worked out again after the rules changed (eligibility-fixes 03)."""
+    read = records.RECHECKED.read(detail)
+    if not read:
+        return "Eligibility checked again with the updated rules"
+    return (f"Eligibility checked again with the updated rules: {wording.eligibility(read['after'])} "
+            f"(was {wording.eligibility(read['before'])})")
+
+
 def _prepared(detail: str) -> str:
     made = records.PREPARED.read(detail)
     if not made:
@@ -149,6 +158,7 @@ EVENTS = {  # each kind of timeline event, in plain words, from its stored detai
     "discovered": lambda detail: f"Found on {_found_on(detail)}",
     "duplicate_seen": lambda detail: f"Seen again on {_found_on(detail)}",
     "evaluated": _evaluated,
+    "eligibility_rechecked": _rechecked,
     "prepared": _prepared,
     "llm_answer": _drafted,
     "status": _status,

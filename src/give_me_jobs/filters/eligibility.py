@@ -158,6 +158,46 @@ TO_HOME = (r"\b(?:relocat\w*|move|moving)\s+(?:[a-z]+\s+){0,3}?(?:to|in|within)\
            + region(rf"{HOME_SAID}|{alternatives(BR_CITIES)}"))
 
 
+# Where the posting itself places a remote role: its location line ("Remote - USA", "US - Remote", "Location: Remote,
+# USA", "Remote within Canada or United States") or who it looks for ("someone located in the U.S.", "talent
+# currently based in India"). Some boards write a generic location field ("Anywhere in the World", "Remote")
+# whatever the posting says, so this outweighs it. Never a mention that doesn't place the role ("US$ 755 million",
+# "US-based stakeholders", "travel to the USA", "US Pay Range"), and "us" counts only when written "US".
+_ELSEWHERE = region(alternatives([*OTHER_COUNTRIES, "u.s.a.", *(r for r in OTHER_REGIONS if r != "na")]))
+_SEP = r"\s*[-–—,:;|(/]\s*"
+PLACED_ELSEWHERE = [
+    rf"\bremote(?:ly)?(?:{_SEP}|\s+)(?:(?:any|within|in|from\s+anywhere\s+in|anywhere\s+in)[\s,]+)?{_ELSEWHERE}",
+    rf"(?:^|[\n;|,(/]|\s[-–—]\s|-)\s*{_ELSEWHERE}{_SEP}remote\b",
+    rf"\b(?:someone|candidates?|applicants?|talent|people|you)\s+(?:who\s+(?:is|are)\s+)?(?:currently\s+)?"
+    rf"(?:located|based|residing|living)\s+in\s+{_ELSEWHERE}",
+]
+_AND_ELSEWHERE = rf"\s*(?:,|/|&|\||\bor\b|\band\b)\s*(?:remote\s+)?{_ELSEWHERE}"  # a later place of the same list
+
+
+def placed_elsewhere(original: str, folded: str, where: list[int]) -> tuple[str, str, bool] | None:
+    """Where the posting's own words place the role, when that is another country or region: the places as written
+    ("Canada, United States"), the posting's words around the first, and whether a line saying it also names Brazil,
+    LATAM or the Americas ("Remote - US or LATAM", "Remote, Any, United States, AMER"). None when it says nowhere."""
+    places, first, home_too = [], None, False
+    for pattern in PLACED_ELSEWHERE:
+        for m in re.finditer(pattern, folded):
+            written = as_written(original, where, *m.span("place"))
+            clause = re.split(r"[.;!?\n]", folded[:m.start("place")])[-1]
+            if (fold(written) == "us" and written != "US") or re.search(rf"{_NOT}|\bunable\b", clause):
+                continue
+            first = m if first is None or m.start() < first.start() else first
+            listed, end = [(m.start("place"), written)], m.end()
+            while more := re.compile(_AND_ELSEWHERE).match(folded, end):
+                listed.append((more.start("place"), as_written(original, where, *more.span("place"))))
+                end = more.end()
+            for at, place in listed:
+                if fold(place) not in [fold(p) for _, p in places] and not (fold(place) == "us" and place != "US"):
+                    places.append((at, place))
+            line = folded[folded.rfind("\n", 0, m.start()) + 1:].split("\n")[0]
+            home_too = home_too or bool(re.search(region(LOCATION_HOME), line))
+    return (", ".join(p for _, p in sorted(places)), snippet(original, where, first), home_too) if first else None
+
+
 def waived(folded: str, start: int, end: int) -> bool:
     """Whether the requirement said from `start` to `end` (in folded text) doesn't bind the Candidate: negated,
     hedged, conditional, or a move to the Candidate's home."""
@@ -193,6 +233,7 @@ class Eligibility:
     status: str
     evidence: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    label_only: bool = False  # ELIGIBLE only on a generic location field ("Worldwide"): the AI's "no" may lower it
 
     @property
     def summary(self) -> str:
@@ -228,6 +269,16 @@ def on_location(location: str) -> str:
 def says(words: str) -> str:
     """Evidence from the posting's description: its own words (a snippet or a quote)."""
     return SAYS.format(words)
+
+
+AI_SAID_NO = "The AI read an office, relocation or country restriction in the posting"  # the AI lowered the verdict
+AI_QUOTED = SAYS.format('"')  # the AI raised it, quoting the posting (a rules snippet starts with "…")
+
+
+def by_ai(summary: str | None) -> bool:
+    """Whether a stored Eligibility summary is a verdict the AI gave, which only the AI can work out again."""
+    return any(part.startswith(AI_QUOTED) or part == AI_SAID_NO
+               for part in records.eligibility_evidence(None, (summary or "").split(": ", 1)[-1]))
 
 
 def office(location: str | None, workplace: str | None) -> bool:
@@ -319,15 +370,26 @@ def check(location: str, workplace: str, description: str) -> Eligibility:
     if hard_neg:
         return Eligibility("INELIGIBLE", hard_neg[:2], notes)
 
-    # 5) Worldwide
+    # 5) A generic location field ("Anywhere in the World", "Remote", none) the posting's own words place elsewhere
+    elsewhere = None if other else placed_elsewhere(description or "", desc, where)
+    if elsewhere:
+        places, said, home_too = elsewhere
+        if home_too or strong_pos:
+            return Eligibility("LIKELY", [says(said)] + strong_pos[:1],
+                               notes + [f"Places the role in {places}, and also in Brazil or LATAM"])
+        return Eligibility("INELIGIBLE", [f"Only hires in: {places}", says(said)], notes)
+
+    # 6) Worldwide
     if loc_global:
         ev.append(on_location(loc_raw))
         if other:
             notes.append(f"Also names: {_places(loc_raw, other)}")
             return Eligibility("LIKELY", ev, notes)
-        return Eligibility("ELIGIBLE", ev + (strong_pos[:1] or ["The description names no country restriction"]), notes)
+        if strong_pos:
+            return Eligibility("ELIGIBLE", ev + strong_pos[:1], notes)
+        return Eligibility("ELIGIBLE", ev + ["The description names no country restriction"], notes, label_only=True)
 
-    # 6) Remote with no location detail
+    # 7) Remote with no location detail
     if strong_pos:
         return Eligibility("ELIGIBLE", strong_pos[:1], notes)
     if loc_remote or "remote" in desc:

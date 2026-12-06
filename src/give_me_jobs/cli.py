@@ -199,6 +199,26 @@ def rescore(uid: Optional[str] = typer.Argument(None, help="Job id; omit for eve
         typer.echo("Every score is up to date: nothing to rescore.")
 
 
+@app.command("recheck-eligibility")
+def recheck_eligibility():
+    """Check Eligibility again with the current rules (no AI) for every Job not applied to yet, after the rules
+    changed. A verdict the AI gave is kept."""
+    from . import wording
+    a = _app()
+    done = a.recheck_eligibility()
+    for key, what in (("filtered", "Filtered out: the rules now find them ineligible"),
+                      ("renewed", "No longer filtered out: the next Run evaluates them"),
+                      ("to_review", "Moved from Qualified to Review: Eligibility is no longer certain"),
+                      ("updated", "Eligibility changed")):
+        if done[key]:
+            typer.echo(f"{what} ({len(done[key])}):")
+            for r in (a.tracker.job(u) for u in done[key]):
+                why = wording.eligibility_said(r)[:1] if r["eligibility"] else []
+                typer.echo(f"  {r['uid'][:8]}  {r['company']} — {r['title']}" + "".join(f" · {w}" for w in why))
+    if not any(done.values()):
+        typer.echo("Every Eligibility the rules give is up to date.")
+
+
 @app.command()
 def jobs(stage: Optional[str] = typer.Option(None, help="new|qualified|review|prepared|blocked|manual|applied|low_fit|filtered_out|closed"),
          limit: int = 30):

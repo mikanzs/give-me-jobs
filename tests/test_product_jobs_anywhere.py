@@ -117,6 +117,7 @@ def test_a_hybrid_role_in_new_york_listed_under_latam_is_not_eligible(workspace,
     only_source(workspace, "productjobsanywhere")
     [pay_board] = [url for url in ATS_ANSWERS if "examplepay" in url]
     office = {**ATS_ANSWERS[pay_board]["jobs"][1], "location": "New York, NY", "workplaceType": "Hybrid",
+              "publishedAt": f"{_days_ago(1)}T12:00:00Z",  # recent whatever the day: a stale posting isn't checked
               "descriptionPlain": "Example Pay builds payment tools. Three days a week in our New York office."}
     answers = {**PAGES, **ATS_ANSWERS, pay_board: {"jobs": [office]}}
 

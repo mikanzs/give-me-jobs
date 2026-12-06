@@ -34,6 +34,7 @@ class Format:
 CODE, NUMBER = r"\w+", r"\d+"
 EVALUATED = Format("{stage} score={score} ({method}) eligibility={eligibility}",  # "evaluated"
                    stage=CODE, score=NUMBER, method=CODE, eligibility=CODE)
+RECHECKED = Format("eligibility={before} -> {after}", before=CODE, after=CODE)  # "eligibility_rechecked"
 PREPARED = Format("cv={cv} ({decision}); cover={cover} ({why})", decision=CODE, cover="yes|no")  # "prepared"
 CONFIRMATION_SEEN = Format("confirmation observed: {seen}")  # what the apply step says of a submission it saw
 QUESTIONS_WAITING = Format("{count} question(s) need your answer", count=NUMBER)  # what the apply step says when Blocked
@@ -55,6 +56,7 @@ def read_status_event(detail: str | None, known: Iterable[str]) -> tuple[str, st
 # ---------------------------------------------------------------- a Job's notes and Eligibility evidence
 STALE = Format("stale: published {days} days ago", days=NUMBER)  # why a Job was filtered out for its posting's age
 TITLE_EXCLUDED = Format("title contains '{words}'")  # why a Job was filtered out for its title
+VERIFY_HIRING = Format("{eligibility}: verify Brazil hiring before applying")  # why a Job not ELIGIBLE is in Review
 CV_REVIEW = "CV manual review"  # how the notes of a Job Blocked on its CV start
 COVER_LETTER_REQUIRED = "cover letter required"  # how a Job's notes, or a question's reason, start when a letter is
 

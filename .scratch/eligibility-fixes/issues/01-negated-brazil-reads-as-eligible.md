@@ -16,4 +16,8 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
+
+## Comments
+
+- 2026-12-03: done in df32966, e8dbd88, f84f3bf (merged 12547bc); suite 854 passed. An excluded Brazil/LATAM is INELIGIBLE ("Excludes Brazil: …"). The shared `eligibility.negated()` (also used by location tags) counts an exclusion only where it governs the place; "don't hire outside Brazil" is not one. Orchestrator probes: welcoming phrasings keep their main verdicts. 13 verdicts change vs main, all real exclusions. Known limit: "candidates based outside Brazil" is not caught (a missed exclusion beats hiding a good Job).

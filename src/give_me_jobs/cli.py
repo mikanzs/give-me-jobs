@@ -208,12 +208,12 @@ def recheck_eligibility():
     done = a.recheck_eligibility()
     for key, what in (("filtered", "Filtered out: the rules now find them ineligible"),
                       ("renewed", "No longer filtered out: the next Run evaluates them"),
-                      ("to_review", "Moved from Qualified to Review: Eligibility is no longer certain"),
+                      ("to_review", "Moved from Qualified to the review queue: Eligibility is no longer certain"),
                       ("updated", "Eligibility changed")):
         if done[key]:
             typer.echo(f"{what} ({len(done[key])}):")
             for r in (a.tracker.job(u) for u in done[key]):
-                why = wording.eligibility_said(r)[:1] if r["eligibility"] else []
+                why = wording.eligibility_said(r)[:1]
                 typer.echo(f"  {r['uid'][:8]}  {r['company']} — {r['title']}" + "".join(f" · {w}" for w in why))
     if not any(done.values()):
         typer.echo("Every Eligibility the rules give is up to date.")

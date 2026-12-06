@@ -105,8 +105,8 @@ class App:
                     lf = llm_score(self.llm, self.profile, j["company"], j["title"], j["location"], j["description"],
                                    self.fit_prefs)
                     if el.status in ("LIKELY", "UNCLEAR") and lf.eligibility_verdict == "yes" and lf.eligibility_quote:
-                        el.status, el.evidence = "ELIGIBLE", [eligibility.says(f'"{lf.eligibility_quote[:160]}"')]
-                    elif lf.eligibility_verdict == "no" and (el.status != "ELIGIBLE" or el.label_only):
+                        el.status, el.evidence = "ELIGIBLE", [eligibility.ai_quoted(lf.eligibility_quote)]
+                    elif lf.eligibility_verdict == "no" and (el.status != "ELIGIBLE" or el.location_field_only):
                         # an ELIGIBLE on a generic location field alone ("Anywhere in the World") is no stronger
                         # than a LIKELY: some boards write it whatever the posting says
                         el.status, el.evidence = "INELIGIBLE", el.evidence + [eligibility.AI_SAID_NO]
@@ -122,7 +122,7 @@ class App:
             else:
                 stage = "review"
                 if el.status != "ELIGIBLE":
-                    notes.append(f"{wording.eligibility(el.status)}: verify Brazil hiring before applying")
+                    notes.append(records.VERIFY_HIRING.write(eligibility=wording.eligibility(el.status)))
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
             if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got
@@ -186,23 +186,24 @@ class App:
         goes to Review ("to_review"); any other changed verdict is stored ("updated"). The uids of each."""
         out = {"filtered": [], "renewed": [], "to_review": [], "updated": []}
         for j in self.tracker.jobs(where="eligibility IS NOT NULL"):
-            if j["stage"] in freshness.PAST_APPLYING or eligibility.by_ai(j["eligibility_evidence"]):
+            before = j["eligibility"]
+            if j["stage"] in freshness.PAST_APPLYING or eligibility.by_ai(before, j["eligibility_evidence"]):
                 continue
-            before, el = j["eligibility"], eligibility.check(j["location"], j["workplace"], j["description"])
+            el = eligibility.check(j["location"], j["workplace"], j["description"])
             if el.status == before:
                 continue
+            verdict = {"eligibility": el.status, "eligibility_evidence": el.summary}
             if el.status == "INELIGIBLE":
-                change, fields = "filtered", {"stage": "filtered_out"}
+                change, fields = "filtered", {**verdict, "stage": "filtered_out"}
             elif before == "INELIGIBLE":
                 if j["stage"] != "filtered_out" or j["role_tier"] in ("excluded", "none"):
                     continue  # filtered out for something else, which still holds
                 change, fields = "renewed", {"stage": "new", "eligibility": None, "eligibility_evidence": None}
             elif j["stage"] == "qualified" and el.status != "ELIGIBLE":
-                change, fields = "to_review", {"stage": "review", "notes": (
-                    f"{wording.eligibility(el.status)}: verify Brazil hiring before applying")}
+                change, fields = "to_review", {**verdict, "stage": "review", "notes": records.VERIFY_HIRING.write(
+                    eligibility=wording.eligibility(el.status))}
             else:
-                change, fields = "updated", {}
-            fields = {"eligibility": el.status, "eligibility_evidence": el.summary, **fields}
+                change, fields = "updated", verdict
             self.tracker.update_job(j["uid"], **fields)
             self.tracker.event(j["uid"], "eligibility_rechecked",
                                records.RECHECKED.write(before=before, after=el.status))

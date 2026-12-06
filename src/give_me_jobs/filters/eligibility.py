@@ -101,10 +101,10 @@ _WHO = r"(?:\s+(?:candidates|applicants|applications|people|residents|anyone|hir
 _WHERE = r"(?:\s+(?:in|from|for|to|based in|located in|residing in|living in))?"
 _REFUSED = (r"\b(?:not open to|not available(?:\s+(?:to|in|for))?|not hiring|not accepting|(?:cannot|can't|can not|"
             r"unable to|do not|don't|does not|doesn't|will not|won't)\s+(?:hire|consider|accept))")
-# "outside" excludes only where it is said of hiring or working ("we hire remotely outside of LATAM"), never of
-# where a team is ("our team is mostly outside Brazil")
-_OUTSIDE = (r"\b(?:anywhere|worldwide|globally|remote|remotely|hire|hires|hiring|candidates|applicants|people|"
-            r"residents|anyone|work|working)\s+outside")
+# "outside" excludes only where it is said of the hiring scope ("we hire remotely outside of LATAM"), never of who
+# applies or works ("candidates outside LATAM are welcome", "working outside Brazil is fine") or where a team is
+# ("our team is mostly outside Brazil"); the hiring verb may name whom ("we hire people outside LATAM")
+_OUTSIDE = rf"\b(?:anywhere|worldwide|globally|remote|remotely|(?:hire|hires|hiring){_WHO})\s+outside"
 _UPTO = rf"(?:\s+of)?\s+{_LISTED}(?:the\s+)?$"  # from "outside" or "except" up to the place
 EXCLUDED_BEFORE = [
     rf"\b(?:except|excluding|excludes?|excluded)(?:\s+(?:in|from|for))?{_UPTO}",
@@ -113,7 +113,7 @@ EXCLUDED_BEFORE = [
     rf"\bno\s+(?:candidates|applicants|hires|one|hiring)\s+(?:from|in|based in|located in)\s+(?:the\s+)?$",
 ]
 ONLY_THERE = rf"{_REFUSED}{_WHO}\s+outside{_UPTO}"  # "we don't hire outside Brazil": a double negation, only there
-# "Candidates outside LATAM must relocate": those outside it move, so the place itself is welcome
+# "We hire outside LATAM and relocate hires to São Paulo": those outside it move, so the place itself is welcome
 MOVES = r"\b(?:relocat\w*|move|moving)\b"
 NO_PLACE = r"\bno\s+(?:the\s+)?$"  # "no US candidates": with NO_WHO after the place
 NO_WHO = r"^(?:[\s-]based)?\s+(?:candidates|applicants|residents|hires)\b"

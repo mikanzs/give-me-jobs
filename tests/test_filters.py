@@ -125,6 +125,22 @@ def test_only_an_unconditional_relocation_away_from_brazil_is_ineligible(desc, e
     assert eligibility.check("Remote", "remote", desc).status == expected
 
 
+@pytest.mark.parametrize("desc,expected", [
+    # "outside" said of who applies or where they work describes people, not where the employer hires
+    ("Candidates outside LATAM are welcome to apply.", "LIKELY"),
+    ("Applicants outside Brazil are also considered.", "LIKELY"),
+    ("People outside Latin America can apply too.", "LIKELY"),
+    ("Working outside Brazil is fine; we hire across LATAM.", "ELIGIBLE"),
+    ("Candidates outside Brazil will not be considered.", "LIKELY"),
+    # "outside" said of the hiring scope excludes the place
+    ("We hire remotely outside of Latin America.", "INELIGIBLE"),
+    ("We hire people outside of Latin America.", "INELIGIBLE"),
+    ("We are hiring candidates outside Brazil for this role.", "INELIGIBLE"),
+])
+def test_outside_excludes_a_place_only_when_said_of_where_the_employer_hires(desc, expected):
+    assert eligibility.check("Remote", "remote", desc).status == expected
+
+
 @pytest.mark.parametrize("said", [
     "No office attendance required.",
     "There is no need to come to the office.",

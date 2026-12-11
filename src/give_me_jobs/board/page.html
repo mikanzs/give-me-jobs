@@ -669,22 +669,50 @@
   }
 
   /* phone: the stage list becomes a row of chips under the sign, scrolled sideways on its own */
+  .setup-narrow { display: none; }
   @media (max-width: 720px) {
-    header { gap: var(--space-1) var(--space-4); }
-    #run-box { margin-left: 0; width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
-    #run-status, #run-note { text-align: left; }
-    #run-why { margin-left: 0; }
-    #next { gap: var(--space-2) var(--space-3); }
-    #next h2 { font-size: var(--step-2); }
-    .next-sign { width: 36px; height: 36px; }
-    .next-sign svg { width: 22px; height: 22px; }
-    .next-text { flex-basis: calc(100% - 60px); }
-    .next-actions { margin-left: 48px; }
+    /* a compact top: row 1 the name with the Run's status under it, and Run now; row 2 the pages */
+    header {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3);
+      row-gap: 0; min-height: 0; padding: var(--space-1) var(--gutter) 0;
+      grid-template-areas: "brand now" "status now" "note note" "views views";
+    }
+    #run-box { display: contents; }
+    .brand { grid-area: brand; font-size: 18px; padding-top: var(--space-1); }
+    #run-status { grid-area: status; text-align: left; padding-bottom: var(--space-1); }
+    #run { font-size: 12px; line-height: 1.35; }
+    #run-why { margin: 0; font-size: 12px; }
+    #run-now { grid-area: now; }
+    #run-note { grid-area: note; text-align: left; }
+    #views { grid-area: views; }
+    /* the sign: its message beside Open when it fits */
+    #next {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+      gap: 2px var(--space-3); padding: var(--space-2) var(--gutter);
+      grid-template-areas: "sign title open" "sign what open" "also also also";
+    }
+    #next.quiet { grid-template-areas: "title title open" "what what open"; }
+    .next-text { display: contents; }
+    .next-sign { grid-area: sign; align-self: start; width: 28px; height: 28px; margin-top: 2px; }
+    .next-sign svg { width: 18px; height: 18px; }
+    #next h2 { grid-area: title; font-size: var(--step-2); }
+    .next-what { grid-area: what; margin: 0; font-size: var(--step--1); }
+    .next-also { grid-area: also; margin: 0; font-size: var(--step--1); }
+    .next-actions { grid-area: open; }
+    .next-open, .next-open:hover { padding: 0 var(--space-3); }
+    /* Finish setup on one line: the count and Show steps; the rest opens with the steps */
+    #setup { padding-block: var(--space-1); }
+    .setup-line { flex-wrap: nowrap; gap: var(--space-2); }
+    .setup-line .setup-wide, .setup-line .setup-next { display: none; }
+    .setup-left { white-space: nowrap; }
+    .setup-left::before { content: "· "; color: var(--muted); }
+    .setup-narrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+    .setup-narrow p { margin: 0; }
     .board { grid-template-columns: minmax(0, 1fr); }
     .board::before { display: none; }
     #stages {
       display: flex; gap: var(--space-2); max-height: none; overflow-x: auto; overflow-y: hidden;
-      padding: var(--space-2) var(--gutter); background: var(--rail); border-bottom: 1px solid var(--line);
+      padding: var(--space-1) var(--gutter); background: var(--rail); border-bottom: 1px solid var(--line);
       scrollbar-width: none;
     }
     .stages-side { display: flex; flex: none; gap: var(--space-2); align-items: center; }
@@ -696,13 +724,15 @@
     .stage[aria-pressed="true"] { border-color: var(--sign); }
     .stage-count { min-width: 0; font-size: var(--step-0); }
     .stage:focus-visible { outline-offset: 2px; }
-    #departures { padding-top: var(--space-3); }
+    #departures { padding-top: var(--space-2); }
     .stop { font-size: 10px; letter-spacing: .01em; }
   }
 
   /* motion, subtle only: the sign's message fades in when it changes; a moved row's current stop slides in */
   @media (prefers-reduced-motion: no-preference) {
-    #next.swap .next-text, #next.swap .next-actions { animation: next-swap 320ms var(--ease-out); }
+    #next.swap h2, #next.swap .next-what, #next.swap .next-also, #next.swap .next-actions {
+      animation: next-swap 320ms var(--ease-out);
+    }
     .stop.current.advance { animation: advance 480ms var(--ease-out); }
   }
   @keyframes next-swap { from { opacity: .15; } }
@@ -2142,8 +2172,8 @@ window.boardView = (() => {
     return node;
   }
 
-  function fixButton(item) {  /* the button that opens the item's Preferences section, when the board can fix it */
-    const open = el("button", null, item.fix.link);
+  function fixButton(item, className) {  /* the button that opens the item's Preferences section, when it can */
+    const open = el("button", className, item.fix.link);
     open.type = "button";
     open.addEventListener("click", () => openSection(item.fix.section));
     return open;
@@ -2161,18 +2191,24 @@ window.boardView = (() => {
       const left = el("p", "setup-left", setup.left === 1 ? "1 step left" : `${setup.left} steps left`);
       if (next) left.append(el("span", "setup-next", ` · Next: ${next.name}`));
       line.append(left);
-      if (next && next.fix && next.fix.section) line.append(fixButton(next));
+      if (next && next.fix && next.fix.section) line.append(fixButton(next, "setup-wide"));
     }
-    if (setup.unchecked) line.append(el("p", "setup-unchecked", `${setup.unchecked} not checked yet`));
+    if (setup.unchecked) {  /* on a phone it stays on the line only when no step is left */
+      const className = setup.left ? "setup-unchecked setup-wide" : "setup-unchecked";
+      line.append(el("p", className, `${setup.unchecked} not checked yet`));
+    }
     const toggle = el("button", "setup-toggle", stepsOpen ? "Hide steps" : "Show steps");
     toggle.type = "button";
     toggle.setAttribute("aria-expanded", String(stepsOpen));
     toggle.setAttribute("aria-controls", "setup-steps");
-    const again = el("button", null, "Check again");
-    again.type = "button";
-    again.addEventListener("click", () => check(true));
+    const againButton = className => {
+      const again = el("button", className, "Check again");
+      again.type = "button";
+      again.addEventListener("click", () => check(true));
+      return again;
+    };
     const controls = el("div", "setup-controls");
-    controls.append(toggle, again);
+    controls.append(toggle, againButton("setup-wide"));
     line.append(controls);
     const status = el("p", "line setup-status");
     status.setAttribute("role", "status");
@@ -2186,7 +2222,13 @@ window.boardView = (() => {
     if (setup.unchecked) {
       intro.append(" Not checked yet: Check again starts the browser and asks your AI option one short question.");
     }
-    steps.append(intro, items);
+    /* board-design 08: on a phone the line keeps only the count and Show steps; the rest waits in the steps */
+    const narrow = el("div", "setup-narrow");
+    if (setup.left && next) narrow.append(el("p", "setup-next", `Next: ${next.name}`));
+    if (setup.left && next && next.fix && next.fix.section) narrow.append(fixButton(next));
+    if (setup.unchecked) narrow.append(el("p", "setup-unchecked", `${setup.unchecked} not checked yet`));
+    narrow.append(againButton());
+    steps.append(narrow, intro, items);
     toggle.addEventListener("click", () => {
       stepsOpen = !stepsOpen;
       steps.hidden = !stepsOpen;

@@ -1,0 +1,24 @@
+{
+  "hook": {
+    "enabled": true,
+    "limits": {
+      "maxFindings": 5,
+      "maxChars": 8000
+    }
+  },
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "src/give_me_jobs/board/page.html"
+        ],
+        "createdAt": "2026-12-06T02:55:10.569Z",
+        "reason": "Agent: .pref-section fieldset sets border:0 and no background (board-design block); computed style in Chromium is 0px border, transparent background, so no boundary to inset from. The static detector sees the older fieldset border rule only"
+      }
+    ]
+  }
+}

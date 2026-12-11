@@ -1,8 +1,10 @@
 """The board in a real browser (skipped if Playwright's Chromium isn't installed): one smoke test that opens the board,
-sees its columns and compact cards with a score colored by its chance and their location tags, expands and collapses
-a card (by click and by keyboard, across a live refresh), opens its full detail from the corner button, drags it from
-Submitted to In process, and sees it move. Board design adds the keyboard move, the one-line Finish setup and Run now
-(with its launcher stubbed: no real Run starts)."""
+sees its stage list, the next decision and compact rows with a score colored by its chance, their route and location
+tags, filters the list by stage, expands and collapses a row (by click and by keyboard, across a live refresh), opens
+its full detail from the corner button and from the next decision, drags it from Submitted onto In process in the stage
+list, and sees it move. Board design adds the keyboard move, the one-line Finish setup and Run now (with its launcher
+stubbed: no real Run starts)."""
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -15,7 +17,13 @@ pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium n
 COLUMNS = ["Qualified", "Review", "Ready", "Needs you", "Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
 
 
-def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_column(app, sample_jobs, board):
+def _stage(page, name: str, count: int | None = None):
+    """A stage in the board's stage list (board-design 08), by its name and, when given, its count."""
+    said = rf"{re.escape(name)} \d+" if count is None else f"{re.escape(name)} {count}"
+    return page.locator("#stages").get_by_role("button", name=re.compile(f"^{said}$"))
+
+
+def test_rows_expand_in_place_open_their_detail_filter_by_stage_and_drag_onto_another_stage(app, sample_jobs, board):
     from playwright.sync_api import expect, sync_playwright
     app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
     app.evaluate()
@@ -34,37 +42,58 @@ def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_col
             page = browser.new_page()
             page.goto(board.server.url)
             for name in COLUMNS:
-                expect(page.get_by_role("region", name=name, exact=True)).to_be_visible()
+                expect(_stage(page, name)).to_be_visible()
+            expect(_stage(page, "All open", 2)).to_have_attribute("aria-pressed", "true")
             submitted = page.get_by_role("region", name="Submitted", exact=True)
-            in_process = page.get_by_role("region", name="In process", exact=True)
             needs_you = page.get_by_role("region", name="Needs you", exact=True)
             detail = page.locator("#detail")
 
-            # Compact by default: company, title, scores, and only the urgent lines.
+            # The next decision: the Job that needs the Candidate, what it needs, and Open for its detail.
+            sign = page.locator("#next")
+            expect(sign.get_by_role("heading", name="Needs you: PayLatam")).to_be_visible()
+            expect(sign).to_contain_text("Apply on the employer's site with your own account")
+            sign.get_by_role("button", name="Open PayLatam").click()
+            expect(detail).to_be_visible()
+            expect(detail).to_contain_text("PayLatam")
+            detail.get_by_role("button", name="Close").click()
+
+            # Compact by default: company, role, scores, route, status, and only the urgent lines.
             card = submitted.locator(".card").filter(has_text="Acme AI")
             expect(card.get_by_text("Senior Product Manager, AI Platform")).to_be_visible()
-            expect(card.get_by_text("Fit score", exact=False)).to_be_visible()
-            fit = card.get_by_text(" · Excellent", exact=False)  # card-glance 02: colored by its chance, word kept
+            fit = card.locator(".fit .chance")  # card-glance 02: colored by its chance, word kept
+            expect(fit).to_contain_text("Excellent")
             expect(fit).to_have_attribute("data-chance", "high")
             expect(card.locator(".location-tag")).to_have_text(["International", "Remote: LATAM"])  # card-glance 04
+            expect(card.locator(".route .stop")).to_have_text(  # passed stops say so in words, not only in colour
+                ["Found, passed", "Qualified, passed", "Ready, passed", "Sent", "Offer"])
+            expect(card.locator('.route [aria-current="step"]')).to_have_text("Sent")
+            expect(card.locator(".stamp")).to_have_text("Confirmed")  # a confirmation was observed
             expect(card.get_by_text(f"Follow-up due since {day_words(due)}")).to_be_visible()
-            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
+            expect(card.get_by_label("Move to")).to_be_hidden()
             expect(needs_you.locator(".card").filter(has_text="PayLatam").get_by_text(
                 "Apply on the employer's site with your own account")).to_be_visible()
 
+            # A stage in the stage list filters the list; All open shows every open Job again.
+            _stage(page, "Needs you").click()
+            expect(_stage(page, "Needs you")).to_have_attribute("aria-pressed", "true")
+            expect(submitted).to_have_count(0)
+            expect(needs_you.locator(".card")).to_have_count(1)
+            _stage(page, "All open").click()
+            expect(card).to_be_visible()
+
             # A click expands it in place, showing what cards show today; a second click collapses it. The company
-            # and title are the card's toggle: a real button, beside the corner button, never around it.
+            # and role are the row's toggle: a real button, beside the corner button, never around it.
             toggle = card.get_by_role("button", name="Acme AI Senior Product Manager, AI Platform", exact=True)
             expect(card).not_to_have_attribute("role", "button")
             card.get_by_text("Senior Product Manager, AI Platform").click()
-            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_visible()
+            expect(card.get_by_label("Move to")).to_be_visible()
             expect(toggle).to_have_attribute("aria-expanded", "true")
             expect(detail).not_to_be_visible()
-            card.get_by_text("Submitted 2 weeks ago").click()
-            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
+            card.locator(".more").get_by_text("Submitted 2 weeks ago").click()  # anywhere on the row
+            expect(card.get_by_label("Move to")).to_be_hidden()
             expect(toggle).to_have_attribute("aria-expanded", "false")
 
-            # The corner button opens the full detail, by click or by Enter, and never toggles the card.
+            # The corner button opens the full detail, by click or by Enter, and never toggles the row.
             corner = card.get_by_role("button", name="Open the full detail", exact=True)
             corner.click()
             expect(detail).to_be_visible()
@@ -83,22 +112,25 @@ def test_compact_cards_expand_in_place_open_their_detail_and_drag_to_another_col
             page.keyboard.press("Enter")
             expect(toggle).to_have_attribute("aria-expanded", "true")
             app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="closed")  # a change the page picks up
-            closed = page.get_by_role("region", name="Closed", exact=True)
-            expect(closed.locator(".card").filter(has_text="PayLatam")).to_be_visible(timeout=10_000)  # 3 s polls
-            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_visible()
+            expect(_stage(page, "Closed", 1)).to_be_visible(timeout=10_000)  # 3 s polls
+            expect(needs_you).to_have_count(0)
+            expect(sign.get_by_role("heading", name="Nothing needs you now")).to_be_visible()
+            expect(card.get_by_label("Move to")).to_be_visible()
             expect(toggle).to_be_focused()
             page.keyboard.press(" ")
             expect(toggle).to_have_attribute("aria-expanded", "false")
-            expect(card.get_by_text("Submitted 2 weeks ago")).to_be_hidden()
+            expect(card.get_by_label("Move to")).to_be_hidden()
 
-            card.drag_to(in_process)
+            card.drag_to(_stage(page, "In process"))
             asked = page.get_by_role("dialog")
             expect(asked).to_contain_text("Say which Response it is")
             asked.get_by_role("button", name="Interview", exact=True).click()
 
+            in_process = page.get_by_role("region", name="In process", exact=True)
             moved = in_process.locator(".card").filter(has_text="Acme AI")
             expect(moved).to_be_visible()
-            expect(submitted.locator(".card")).to_have_count(0)
+            expect(submitted).to_have_count(0)
+            expect(moved.locator('.route [aria-current="step"]')).to_have_text("Reply")
             moved.get_by_text("Senior Product Manager, AI Platform").click()
             expect(moved.get_by_text("Response: Interview")).to_be_visible()
         finally:
@@ -174,8 +206,7 @@ def test_finish_setup_is_one_line_whose_steps_open_and_close_and_stay_as_left(ap
             expect(hide).to_have_attribute("aria-expanded", "true")
 
             app.tracker.update_job(job_of(app, "Acme AI")["uid"], stage="closed")  # a change the page picks up
-            closed = page.get_by_role("region", name="Closed", exact=True)
-            expect(closed.locator(".card").filter(has_text="Acme AI")).to_be_visible(timeout=10_000)
+            expect(_stage(page, "Closed", 1)).to_be_visible(timeout=10_000)
             expect(steps).to_be_visible()
             page.locator("#views").get_by_role("button", name="Preferences").click()
             page.locator("#views").get_by_role("button", name="Board").click()

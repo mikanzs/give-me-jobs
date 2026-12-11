@@ -68,20 +68,25 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def needs(row, questions: int) -> str:
-    """What a Job in Needs you needs from the Candidate."""
+def _needs(row, questions: int) -> tuple[str, str]:
+    """What a Job in Needs you needs from the Candidate: in a sentence, and in a word or two (its status)."""
     notes = row["notes"] or ""
     if row["stage"] == "manual":
-        return "Apply on the employer's site with your own account"
+        return "Apply on the employer's site with your own account", "Your account"
     if row["stage"] == "prepared" or (row["stage"] in ("qualified", "review") and draft_letter(row)):
-        return "Approve the Cover letter"
+        return "Approve the Cover letter", "Approve letter"
     if questions:
-        return f"Answer {_plural(questions, 'Pending question')}"
+        return f"Answer {_plural(questions, 'Pending question')}", _plural(questions, "question")
     if notes.startswith(records.CV_REVIEW):
-        return "Review the CV for this Job"
+        return "Review the CV for this Job", "Review CV"
     if notes.startswith(records.COVER_LETTER_REQUIRED):
-        return "The form requires a Cover letter, and none could be written"
-    return "Approve the Cover letter" if draft_letter(row) else "Needs your review"
+        return "The form requires a Cover letter, and none could be written", "Letter needed"
+    return ("Approve the Cover letter", "Approve letter") if draft_letter(row) else ("Needs your review", "Your review")
+
+
+def needs(row, questions: int) -> str:
+    """What a Job in Needs you needs from the Candidate."""
+    return _needs(row, questions)[0]
 
 
 def ended(row, application) -> str:
@@ -259,8 +264,55 @@ def header(run: dict | None, now: datetime, apply_mode: str = "dry_run") -> dict
     return {"run": shown, "start": start}
 
 
+STOPS = ["Found", "Qualified", "Ready", "Sent", "Offer"]  # board-design 08: a Job's route, from found to an outcome
+AT = {  # a column -> the stop of the route a Job in it is at, and that stop's name where it isn't the usual one
+    "qualified": (1, None), "review": (1, "Review"), "ready": (2, None), "needs_you": (2, "You"),
+    "unconfirmed": (3, None), "submitted": (3, None), "in_process": (4, "Reply"), "offer": (4, None),
+}
+SHORT_ENDINGS = {"The posting was taken down": "Taken down", "Withdrawn by you": "Withdrawn"}
+
+
+def route(where: str, sent: bool) -> list[dict]:
+    """A Job's route of stops, each passed, current or future (board-design 08). A Closed Job's route ends where it
+    closed: after Sent when it was sent, else right after Found. Jobs behind the toggle have none."""
+    if where == HIDDEN:
+        return []
+    if where == "closed":
+        (at, name), stops = ((4, "Closed"), STOPS) if sent else ((1, "Closed"), STOPS[:2])
+    else:
+        (at, name), stops = AT[where], STOPS
+    return [{"stop": name if i == at and name else stop,
+             "state": "passed" if i < at else "current" if i == at else "future"} for i, stop in enumerate(stops)]
+
+
+def status(where: str, card: dict, short_need: str | None) -> dict | None:
+    """A Job's status chip, a word or two (board-design 08): what it needs from the Candidate ("go"), a follow-up
+    that is due ("due"), a submission not confirmed ("warn"), else where it stands ("plain"). None where the route
+    and the CONFIRMED stamp say it all."""
+    if where == "needs_you":
+        return {"text": short_need, "tone": "go"}
+    if where == "unconfirmed":
+        return {"text": "Not confirmed", "tone": "warn"}
+    if card.get("follow_up", {}).get("due"):
+        return {"text": "Follow up", "tone": "due"}
+    text = {"qualified": "Queued", "review": "To review", "ready": "Ready to send", "offer": "Offer",
+            "in_process": card.get("response"),
+            "closed": SHORT_ENDINGS.get(card.get("reason"), card.get("reason"))}.get(where)
+    return {"text": text, "tone": "plain"} if text else None
+
+
+def next_decision(needs_you: list[dict]) -> dict | None:
+    """The next decision the board puts first (board-design 08): the first Job that needs the Candidate, what it
+    needs, and how many more wait; None when nothing waits."""
+    if not needs_you:
+        return None
+    first = needs_you[0]
+    return {"key": first["key"], "company": first["company"], "title": first["title"], "needs": first["reason"],
+            "more": len(needs_you) - 1}
+
+
 def board(tracker, settings, now: datetime) -> dict:
-    """The whole board: its columns with their cards, the Jobs behind the toggle, and the header."""
+    """The whole board: its columns with their cards, the Jobs behind the toggle, the header, and the next decision."""
     applications = {a["job_uid"]: a for a in tracker.applications()}
     questions, timelines = tracker.open_question_counts(), tracker.timelines()
     columns = {key: [] for key, _, _ in [*COLUMNS, (HIDDEN, None, None)]}
@@ -268,18 +320,26 @@ def board(tracker, settings, now: datetime) -> dict:
         application = applications.get(row["uid"])
         where = column(row, application)
         card = _card(row, settings, now)
+        short_need = None
         if where == "needs_you":
-            card["reason"] = needs(row, questions.get(row["uid"], 0))
+            card["reason"], short_need = _needs(row, questions.get(row["uid"], 0))
         elif where == "closed":
             card["reason"] = ended(row, application)
         elif where == HIDDEN:
             card["reason"] = dropped(row, settings)
         if where != HIDDEN:
             _times(card, where, timelines.get(row["uid"], []), application, now)
+            card["route"] = route(where, row["stage"] == "applied")
+            shown = status(where, card, short_need)
+            if shown:
+                card["status"] = shown
+            if where in SENT and application and application["submission_status"] == "Submitted":
+                card["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp
         columns[where].append(card)
     return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),
             "columns": [{"key": key, "name": name, "side": side, "cards": columns[key]} for key, name, side in COLUMNS],
-            "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]}}
+            "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]},
+            "next": next_decision(columns["needs_you"])}
 
 
 def fit_summary(fit: dict) -> dict:

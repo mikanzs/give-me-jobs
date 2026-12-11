@@ -358,8 +358,20 @@
     border: 1px solid var(--line); border-radius: var(--radius); padding: 0 var(--space-2);
   }
   #hidden-cards { gap: var(--space-3); }
-  #setup { border-radius: var(--radius); padding: var(--space-1) var(--space-4) var(--space-3); }
-  #setup h2 { text-transform: none; letter-spacing: 0; font-size: var(--step-2); color: var(--text); }
+  /* Finish setup (board-design 01): one line above the columns; its steps open below it */
+  #setup { border-radius: var(--radius); padding: var(--space-2) var(--space-3); margin: var(--space-3) 0 0; }
+  #setup h2 {
+    text-transform: none; letter-spacing: 0; font-size: var(--step-1); color: var(--text); margin: 0;
+  }
+  .setup-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .setup-line p { margin: 0; }
+  .setup-left { font-weight: 600; color: var(--warn); }
+  .setup-next { font-weight: normal; color: var(--text); }
+  .setup-unchecked { color: var(--muted); }
+  .setup-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+  .setup-status { margin: 0; }
+  .setup-status:not(:empty) { margin-top: var(--space-2); }
+  .setup-steps { margin-top: var(--space-2); }
 
   /* Preferences: an index of its sections, kept in reach while scrolling; no boxes inside its boxes */
   #pref-index {
@@ -1503,7 +1515,9 @@ window.boardView = (() => {
 </script>
 <script nonce="{{nonce}}">
 "use strict";
-/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It is read
+/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. board-design
+   01: one line (the steps left, the next one with its fix button, those not checked yet apart); "Show steps" opens
+   the full list. It is read
    when the board opens and on coming back to the board from the Preferences, without asking the AI or starting the
    browser: those two are checked only when the Candidate presses "Check again", which runs every check as
    `gmj doctor` does. An item left to do opens its Preferences section. */
@@ -1515,6 +1529,7 @@ window.boardView = (() => {
   const main = document.querySelector("main");
   main.insertBefore(box, main.querySelector("section"));
   let checking = false;
+  let stepsOpen = false;  /* the full list, open or closed for the page's life, like expanded cards */
 
   function openSection(key) {  /* the Preferences page, scrolled to the section once its fields have loaded */
     const sections = document.getElementById("preferences-sections");
@@ -1547,14 +1562,16 @@ window.boardView = (() => {
     }
     if (item.fix) {
       node.append(el("p", "line setup-how", item.fix.how));
-      if (item.fix.section) {
-        const open = el("button", null, item.fix.link);
-        open.type = "button";
-        open.addEventListener("click", () => openSection(item.fix.section));
-        node.append(open);
-      }
+      if (item.fix.section) node.append(fixButton(item));
     }
     return node;
+  }
+
+  function fixButton(item) {  /* the button that opens the item's Preferences section, when the board can fix it */
+    const open = el("button", null, item.fix.link);
+    open.type = "button";
+    open.addEventListener("click", () => openSection(item.fix.section));
+    return open;
   }
 
   function renderSetup(setup) {
@@ -1562,21 +1579,46 @@ window.boardView = (() => {
     if (setup.done) return;
     const title = el("h2", null, "Finish setup");
     title.id = "setup-title";
-    const left = setup.left === 1 ? "1 step is left" : `${setup.left} steps are left`;
+    const line = el("div", "setup-line");
+    line.append(title);
+    const next = setup.items.find(item => item.name === setup.next);
+    if (setup.left) {
+      const left = el("p", "setup-left", setup.left === 1 ? "1 step left" : `${setup.left} steps left`);
+      if (next) left.append(el("span", "setup-next", ` · Next: ${next.name}`));
+      line.append(left);
+      if (next && next.fix && next.fix.section) line.append(fixButton(next));
+    }
+    if (setup.unchecked) line.append(el("p", "setup-unchecked", `${setup.unchecked} not checked yet`));
+    const toggle = el("button", "setup-toggle", stepsOpen ? "Hide steps" : "Show steps");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(stepsOpen));
+    toggle.setAttribute("aria-controls", "setup-steps");
     const again = el("button", null, "Check again");
     again.type = "button";
     again.addEventListener("click", () => check(true));
-    const status = el("p", "line");
+    const controls = el("div", "setup-controls");
+    controls.append(toggle, again);
+    line.append(controls);
+    const status = el("p", "line setup-status");
     status.setAttribute("role", "status");
+    const steps = el("div", "setup-steps");
+    steps.id = "setup-steps";
+    steps.hidden = !stepsOpen;
     const items = el("ul", "setup-items");
     items.append(...setup.items.map(renderItem));
-    const intro = el("p", "line", `${left} before the agent can do everything for you. This list goes away once they `
-                                  + "are done; optional ones never keep it here.");
+    const intro = el("p", "line", "The agent can do everything for you once the steps marked To do are done; this "
+                                  + "line goes away then. Optional steps never keep it here.");
     if (setup.unchecked) {
-      intro.append(` ${setup.unchecked === 1 ? "1 isn't" : `${setup.unchecked} aren't`} checked yet: Check again `
-                   + "starts the browser and asks your AI option one short question.");
+      intro.append(" Not checked yet: Check again starts the browser and asks your AI option one short question.");
     }
-    box.replaceChildren(title, intro, items, again, status);
+    steps.append(intro, items);
+    toggle.addEventListener("click", () => {
+      stepsOpen = !stepsOpen;
+      steps.hidden = !stepsOpen;
+      toggle.textContent = stepsOpen ? "Hide steps" : "Show steps";
+      toggle.setAttribute("aria-expanded", String(stepsOpen));
+    });
+    box.replaceChildren(line, status, steps);
   }
 
   async function check(asked) {  /* asked: "Check again", every check run now; else the checklist as it stands */

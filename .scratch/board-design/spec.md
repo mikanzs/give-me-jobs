@@ -19,6 +19,10 @@ still get in the way:
     the bottom.
   - The Companies to watch inputs in Preferences are unstyled.
   - The detail window shows the posting's location quote twice.
+- **Application answers are hard to fill in, and the counts mislead.** The form is one 3,300px column with one Save at
+  the bottom, the same sensitive note under nine fields, free text where the choices are fixed, and no sign of what is
+  still empty. Six answers an answers file can hold (pronouns, CNPJ, EOR, travel, minimum and target compensation) are
+  read by nothing, yet `gmj doctor` and Finish setup list them as missing.
 
 ## Solution
 
@@ -34,6 +38,10 @@ still get in the way:
 - **Preferences polish.** Every field looks the same, the Companies to watch table works on a phone, and the section
   index works on a phone.
 - **Detail polish.** Each quote from the posting appears once; then a final polish pass over every view.
+- **Application answers.** The six unused answers become real, optional answers (the sensitive ones never guessed),
+  and the doctor and Finish setup count only answers the agent uses. The section becomes a real form: groups with
+  counts, "Show only empty", the right control for each kind, one sensitive note per group, and a Save bar that stays
+  in view while there are unsaved changes.
 
 ## User Stories
 
@@ -70,6 +78,18 @@ still get in the way:
 
 **Preferences**
 16. As a Candidate, I want every Preferences field to look and behave the same, in light and dark, on desktop and phone.
+
+**Application answers**
+17. As a Candidate, I want every answer in my answers file to be one I can fill in on the page and the agent uses, so
+    that nothing I write is ignored.
+18. As a Candidate, I want the doctor and Finish setup to list only answers the agent uses as missing, so that the
+    list tells me what really waits on me.
+19. As a Candidate, I want each group to say how many answers are filled in, and to show only the empty ones, so that
+    I can finish quickly.
+20. As a Candidate, I want lists and Yes / No / Not answered yet choices where the answers are fixed, so that I can't
+    type something a form won't take.
+21. As a Candidate, I want the sensitive note once per group, and the Save button in view while I have changes, so
+    that the form is short and I don't lose what I typed.
 
 ## Implementation Decisions
 

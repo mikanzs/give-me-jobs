@@ -392,6 +392,29 @@ def posted(app, description: str, **job) -> dict:
     return ats_of(app.tracker.job(j.uid))
 
 
+# ------------------------------------------------- Runs
+ANOTHER_RUN = """import sys, time
+from pathlib import Path
+from give_me_jobs.db import Tracker
+Tracker(Path(sys.argv[1])).start_run(sys.argv[2])
+print("started", flush=True)
+time.sleep(120)
+"""  # another program's Run (the schedule's, or a terminal's): started, then working
+
+
+@contextmanager
+def another_run(workspace: Path, mode: str = "assisted"):
+    """Another program doing a Run on the workspace for as long as the block lasts (then it is killed)."""
+    program = subprocess.Popen([sys.executable, "-c", ANOTHER_RUN, str(workspace / "data" / "tracker.db"), mode],
+                               stdout=subprocess.PIPE, text=True)
+    try:
+        assert program.stdout.readline().strip() == "started"
+        yield program
+    finally:
+        program.kill()
+        program.wait()
+
+
 # ------------------------------------------------- the board, driven the way its page drives it
 class BoardClient:
     """Talks to a board served in-process on the loopback address, the way its page does: from the page's own

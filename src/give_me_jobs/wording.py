@@ -3,6 +3,8 @@ outcome of preparing its materials, and a Run's Apply mode and status. The codes
 board; every Candidate-facing line uses these words instead."""
 from __future__ import annotations
 
+from datetime import date, datetime
+
 from . import records
 from .filters import eligibility as rules
 from .sources import remote_boards
@@ -33,7 +35,9 @@ SOURCES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "work
 MANUAL_SITES = "Sites the agent can't read"  # the README section that guides the Candidate through them
 MANUAL_SITES_GUIDE = "How to use the sites the agent can't read"  # the Preferences sources list's link to it
 MANUAL_SITES_ADDRESS = "/guide/sites-the-agent-cant-read"  # where the board serves it
-RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed"}
+RUN_STATUSES = {"in_progress": "In progress", "finished": "Finished", "failed": "Failed",
+                "interrupted": "Interrupted"}
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
 def stage(code: str | None) -> str:
@@ -124,3 +128,16 @@ def source(code: str | None) -> str:
 def run_status(code: str | None) -> str:
     """Whether a Run is in progress, finished or failed, in plain words."""
     return RUN_STATUSES.get(code or "", (code or "unknown").replace("_", " ").capitalize())
+
+
+def day(d: date) -> str:
+    """A day as the board says it everywhere ("12 Nov 2026")."""
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+
+
+def moment(at: datetime, now: datetime) -> str:
+    """A moment in this computer's local time, as the board and the terminal say it: "today at 09:12", "yesterday at
+    23:50", "12 Nov 2026 at 09:12"."""
+    days = (now.date() - at.date()).days
+    said = "today" if days == 0 else "yesterday" if days == 1 else day(at.date())
+    return f"{said} at {at:%H:%M}"

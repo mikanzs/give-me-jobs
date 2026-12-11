@@ -175,12 +175,7 @@ def _days_ago(days: int) -> str:
     return f"{_plural(days, 'day')} ago" if days < 14 else f"{_plural(days // 7, 'week')} ago"
 
 
-MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-
-
-def day(d: date) -> str:
-    """A day as the board says it everywhere ("12 Nov 2026")."""
-    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+MONTHS, day = wording.MONTHS, wording.day  # a day as the board says it everywhere ("12 Nov 2026")
 
 
 def _iso_day(text: str | None) -> date | None:
@@ -223,22 +218,45 @@ def _times(card: dict, where: str, events: list, application, now: datetime) -> 
         card["response"] = wording.status(application["current_status"])
 
 
-def _moment(at: datetime, now: datetime) -> str:
-    days = (now.date() - at.date()).days
-    said = "today" if days == 0 else "yesterday" if days == 1 else day(at.date())
-    return f"{said} at {at:%H:%M}"
+_moment = wording.moment  # "today at 09:12"
 
 
-def header(run: dict | None, now: datetime) -> dict:
-    """The header: when the latest Run started, its Apply mode, whether it is in progress, finished or failed, and
-    once over, when it ended (None before the first Run)."""
+ASKS = {  # what "Run now" asks before a Run in this Apply mode starts (a Dry run starts at once)
+    "assisted": "In Assisted mode the Run opens the browser and asks you before each submit.",
+    "auto": "In Auto mode the Run submits every application that passes all the guards, without asking you.",
+}
+
+
+def _ask(apply_mode: str) -> dict | None:
+    said = ASKS.get(apply_mode)
+    return {"title": f"Start a Run in {wording.apply_mode(apply_mode)} mode?", "said": said} if said else None
+
+
+def _ended(started: datetime, ended: datetime, now: datetime) -> str:
+    """When a Run ended: the time alone on the day it started, else the moment ("today at 00:20")."""
+    return f"at {ended:%H:%M}" if ended.date() == started.date() else _moment(ended, now)
+
+
+def header(run: dict | None, now: datetime, apply_mode: str = "dry_run") -> dict:
+    """The header: how the latest Run is going or how it ended, in this computer's local time (None before the
+    first), and what "Run now" would start: a Run in the Candidate's Apply mode, with what to ask first."""
+    start = {"mode": apply_mode, "ask": _ask(apply_mode)}
     if run is None:
-        return {"run": None}
-    shown = {"when": _moment(datetime.fromisoformat(run["started_at"]), now),
-             "mode": wording.apply_mode(run["apply_mode"]), "status": wording.run_status(run["status"])}
-    if run["ended_at"]:
-        shown["ended"] = _moment(datetime.fromisoformat(run["ended_at"]), now)
-    return {"run": shown}
+        return {"run": None, "start": start}
+    mode = wording.apply_mode(run["apply_mode"])
+    started = datetime.fromisoformat(run["started_at"])
+    if run["status"] == "in_progress":
+        since = f"{started:%H:%M}" if started.date() == now.date() else _moment(started, now)
+        return {"run": {"state": "running", "said": f"Running since {since} · {mode}"}, "start": start}
+    if run["status"] == "interrupted":
+        how = "interrupted"
+    else:
+        ended = datetime.fromisoformat(run["ended_at"]) if run["ended_at"] else started
+        how = f"{run['status']} {_ended(started, ended, now)}"
+    shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}"}
+    if run["status"] == "failed" and run["detail"]:
+        shown["why"] = run["detail"]
+    return {"run": shown, "start": start}
 
 
 def board(tracker, settings, now: datetime) -> dict:
@@ -259,7 +277,7 @@ def board(tracker, settings, now: datetime) -> dict:
         if where != HIDDEN:
             _times(card, where, timelines.get(row["uid"], []), application, now)
         columns[where].append(card)
-    return {"header": header(tracker.latest_run(), now),
+    return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),
             "columns": [{"key": key, "name": name, "side": side, "cards": columns[key]} for key, name, side in COLUMNS],
             "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]}}
 

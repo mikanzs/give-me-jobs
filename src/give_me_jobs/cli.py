@@ -448,7 +448,11 @@ def run_daily(from_file: Optional[Path] = typer.Option(None, help="Offline: JSON
                                                   "mode works as dry run")):
     """One Run: discover → evaluate (and rescore what is stale) → prepare → apply → monitor → export → report."""
     from . import runs
-    this_run = runs.daily(_app(), from_file, mode, scheduled)
+    try:
+        this_run = runs.daily(_app(), from_file, mode, scheduled)
+    except runs.RunInProgress as refused:  # one Run at a time, whoever started the other
+        typer.echo(str(refused), err=True)
+        raise typer.Exit(1)
     _refused(this_run["evaluate"])  # nothing was prepared or applied; the Run still ends cleanly, with its report
     for j, r in this_run["results"]:
         typer.echo(f"  {j['company'][:22]:<22} {j['title'][:45]:<45} → {r['status']}: {str(r.get('detail', ''))[:80]}")

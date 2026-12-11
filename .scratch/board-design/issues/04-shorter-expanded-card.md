@@ -12,7 +12,7 @@ Design check (see spec): expanded cards in Qualified, Needs you and In process, 
 
 See spec: Board design (Cards and detail; Implementation Decisions).
 
-**Blocked by:** 03
+**Blocked by:** 09
 
 **Status:** ready-for-agent
 
@@ -20,3 +20,8 @@ See spec: Board design (Cards and detail; Implementation Decisions).
 - [ ] Two strengths and one lacking item at most, with "N more in the detail" opening the detail
 - [ ] The browser smoke test's expand and Move to steps still pass
 - [ ] Design check done
+
+## Comments
+
+- 2026-12-11: after 08 a card is a row in the departures list. Apply this ticket to the expanded row: "Move to"
+  right under the scores and route, two strengths and the first lacking item, then "N more in the detail".

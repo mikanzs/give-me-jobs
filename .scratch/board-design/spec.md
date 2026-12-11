@@ -43,6 +43,14 @@ still get in the way:
   counts, "Show only empty", the right control for each kind, one sensitive note per group, and a Save bar that stays
   in view while there are unsaved changes.
 
+- **A new look (added 2026-12-11, tickets 08 and 09).** The user found the board "too corporate, 90s" and chose a
+  new visual world in an Impeccable direction round: the board as an airport departures list. A yellow
+  next-decision band, a stage list that filters, and every Job as a row with its route of stages (passed solid,
+  current yellow, future dashed), in light and dark. It replaces the columns, so ticket 03 (phone column chips) is
+  superseded by 08's phone chip row, and 04 applies to the expanded row. The direction contract is in
+  `.impeccable/surfaces/src-give-me-jobs-board-page-html.md`; product facts are in `PRODUCT.md`. Order: 01, 02, 08, 09,
+  04, 05, 06, 07; after 07 the orchestrator runs Impeccable's finish review and writes DESIGN.md.
+
 ## User Stories
 
 **Run now**

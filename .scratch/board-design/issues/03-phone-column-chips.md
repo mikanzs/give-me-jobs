@@ -16,9 +16,14 @@ See spec: Board design (Phones; Implementation Decisions).
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 - [ ] Chips with counts on narrow screens only, one row per group
 - [ ] A tap or Enter scrolls to the column; the chip in view is marked while scrolling
 - [ ] No sideways page scroll at 390 wide
 - [ ] Design check done
+
+## Comments
+
+- Superseded by 08 (2026-12-11): the new look replaces columns with a departures list, and on phones its stage
+  list becomes a sideways chip row with counts, which is what this ticket asked for.

@@ -137,3 +137,57 @@ def test_a_card_moves_from_the_keyboard_without_dragging(app, sample_jobs, board
             browser.close()
 
     assert board.card("Acme AI")[0] == "In process"
+
+
+def test_finish_setup_is_one_line_whose_steps_open_and_close_and_stay_as_left(app, sample_jobs, board):
+    """board-design 01: a new workspace's Finish setup says how many steps are left, the next one with its fix button,
+    and the steps not checked yet apart; "Show steps" opens the full list and "Hide steps" closes it, by mouse and by
+    keyboard, and the list stays as it was left across a live refresh and coming back from the Preferences."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            setup = page.get_by_role("region", name="Finish setup")
+            line = setup.locator(".setup-line")
+            # Claude Code is missing (AI option to do) and no schedule is installed; the browser isn't checked yet
+            expect(line).to_contain_text("2 steps left")
+            expect(line).to_contain_text("Next: AI option")
+            expect(line).to_contain_text("1 not checked yet")
+            expect(line.get_by_role("button", name="AI in Preferences", exact=True)).to_be_visible()
+            expect(line.get_by_role("button", name="Check again", exact=True)).to_be_visible()
+            steps = setup.get_by_role("list")
+            expect(steps).to_be_hidden()
+            expect(setup.locator(".setup-item.todo")).to_have_count(2)  # the marks match the line
+            expect(setup.locator(".setup-item.unchecked")).to_have_count(1)
+
+            show = setup.get_by_role("button", name="Show steps", exact=True)
+            expect(show).to_have_attribute("aria-expanded", "false")
+            show.click()
+            hide = setup.get_by_role("button", name="Hide steps", exact=True)
+            expect(steps).to_be_visible()
+            expect(hide).to_have_attribute("aria-expanded", "true")
+
+            app.tracker.update_job(job_of(app, "Acme AI")["uid"], stage="closed")  # a change the page picks up
+            closed = page.get_by_role("region", name="Closed", exact=True)
+            expect(closed.locator(".card").filter(has_text="Acme AI")).to_be_visible(timeout=10_000)
+            expect(steps).to_be_visible()
+            page.locator("#views").get_by_role("button", name="Preferences").click()
+            page.locator("#views").get_by_role("button", name="Board").click()
+            expect(setup.get_by_role("button", name="Hide steps", exact=True)).to_be_visible()
+            expect(steps).to_be_visible()
+
+            hide.focus()
+            page.keyboard.press("Enter")
+            expect(steps).to_be_hidden()
+            expect(show).to_have_attribute("aria-expanded", "false")
+            show.focus()
+            page.keyboard.press(" ")
+            expect(steps).to_be_visible()
+            expect(hide).to_be_focused()
+        finally:
+            browser.close()

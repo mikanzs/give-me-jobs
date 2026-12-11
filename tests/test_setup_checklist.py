@@ -319,3 +319,56 @@ def test_the_email_monitor_is_set_up_once_it_is_on_with_its_address_and_password
     monkeypatch.setenv("IMAP_PASSWORD", "an app password")
     assert email()["done"] is True
     assert "an app password" not in board.get("/api/setup").text
+
+
+# board-design 01: the one-line Finish setup: how many steps are left, the next one, and those not checked yet apart
+def marks(found: dict) -> dict:
+    """How many of each mark the list shows, as the page marks the items."""
+    def mark(item):
+        return ("Done" if item["done"] else "Not checked" if not item["checked"] else
+                "To do" if item["required"] else "Optional")
+    counted: dict = {}
+    for it in found["items"]:
+        counted[mark(it)] = counted.get(mark(it), 0) + 1
+    return counted
+
+
+def test_steps_not_checked_yet_are_counted_apart_from_the_steps_left(board, tmp_path, monkeypatch, no_browser):
+    FakeClaude(tmp_path / "claude", monkeypatch)  # signed in, but not asked until Check again
+
+    found = shown(board)
+
+    assert (found["left"], found["unchecked"], found["next"]) == (1, 2, "Schedule")
+    assert marks(found) == {"Done": 2, "Not checked": 2, "To do": 1, "Optional": 1}
+    assert found["done"] is False
+
+
+def test_the_next_step_is_the_first_required_one_left_once_everything_is_checked(board, tmp_path, monkeypatch,
+                                                                                 no_browser):
+    FakeClaude(tmp_path / "claude", monkeypatch)
+
+    found = checklist(board)
+
+    assert (found["left"], found["unchecked"], found["next"]) == (2, 0, "Browser automation")
+    assert marks(found)["To do"] == 2
+    assert item(found, "Schedule")["fix"]["link"] == "Schedule in Preferences"
+
+
+def test_with_only_unchecked_steps_there_is_no_next_step_and_setup_isnt_finished(board, workspace, scheduler,
+                                                                                tmp_path, monkeypatch, no_browser):
+    FakeClaude(tmp_path / "claude", monkeypatch)
+    schedule_installed(scheduler, workspace)
+
+    found = shown(board)
+
+    assert (found["left"], found["unchecked"], found["next"], found["done"]) == (0, 2, None, False)
+
+
+def test_an_optional_step_is_never_left_nor_the_next(board, workspace, scheduler, tmp_path, monkeypatch, no_browser):
+    FakeClaude(tmp_path / "claude", monkeypatch)
+    schedule_installed(scheduler, workspace)
+
+    found = checklist(board)  # only the browser left; the email monitor, optional, is off
+
+    assert (found["left"], found["next"]) == (1, "Browser automation")
+    assert marks(found) == {"Done": 4, "To do": 1, "Optional": 1}

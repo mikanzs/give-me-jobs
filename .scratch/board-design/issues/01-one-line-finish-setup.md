@@ -19,9 +19,9 @@ See spec: Board design (Finish setup; Implementation Decisions).
 
 **Status:** claimed
 
-- [ ] One line with steps left, the next step and its fix button; not-checked steps said apart
-- [ ] Show steps / Hide steps work by mouse and keyboard (`aria-expanded`), and survive a live refresh
-- [ ] The line goes away when no required step is left
-- [ ] `checklist.py` tests cover the counts (left, not checked, optional) and the next step
-- [ ] The browser smoke test opens and closes the steps
-- [ ] Design check done
+- [x] One line with steps left, the next step and its fix button; not-checked steps said apart
+- [x] Show steps / Hide steps work by mouse and keyboard (`aria-expanded`), and survive a live refresh
+- [x] The line goes away when no required step is left
+- [x] `checklist.py` tests cover the counts (left, not checked, optional) and the next step
+- [x] The browser smoke test opens and closes the steps
+- [x] Design check done

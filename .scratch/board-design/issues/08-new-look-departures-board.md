@@ -4,8 +4,8 @@
 The Board view in the new visual world the user chose (Impeccable direction round, 2026-12-11): airport signage
 yellow, a next-decision band, a stage list that filters, and every Job as a row with its route of stages.
 - **The world:** replace the page's colour and component tokens with the direction's: signage yellow reserved for what
-  to do next and the current stop; black top bar with the name in yellow; light (off-white ground, white rows, white
-  stage list) and dark (near-black ground, graphite rows, black stage list, same yellow), following the computer's
+  to do next and the current stop; light (a white top bar with a hairline and the name in black beside a small yellow
+  mark, off-white ground, white rows, white stage list) and dark (a black top bar with the name in yellow, near-black ground, graphite rows, black stage list, same yellow), following the computer's
   setting. System sans, heavy weights for names and numbers, tabular figures. Text on yellow is always black. Every
   pair passes 4.5:1 in both schemes.
 - **Top bar:** the name, Board / Latest search / Preferences, the Run status and Run now (ticket 02's behaviour,
@@ -31,7 +31,7 @@ yellow, a next-decision band, a stage list that filters, and every Job as a row 
   detail, drag and Move to with their questions, the hidden toggle.
 
 The approved sketches (fictional data) are the composition to match, not pixel law:
-`.impeccable/mocks/decision/f-departures-v2-light.html` and `f-departures-v2-dark.html` in the main checkout
+`.impeccable/mocks/decision/f-departures-v3-light.html` and `f-departures-v3-dark.html` in the main checkout
 (git-ignored, so not in worktrees: read them from the main checkout).
 The direction contract is in `.impeccable/surfaces/src-give-me-jobs-board-page-html.md`: read it before building.
 Never copy the contract into the page.

@@ -1,0 +1,22 @@
+# 04: A shorter expanded card
+
+**What to build:**
+- On an expanded card, "Move to" sits right under the scores, posting date and tags, before the reasons.
+- The reasons show the two strongest strengths and the first lacking item, then "N more in the detail", a button that
+  opens the detail window (as the corner button does). No "more" line when nothing is left out.
+- The urgent lines (what a Needs you card needs, a due follow-up) and the time in the column stay.
+- The detail window keeps the full breakdown, unchanged.
+- Cards that have no Fit score explanation (e.g. after submitting) show no empty reasons block.
+
+Design check (see spec): expanded cards in Qualified, Needs you and In process, light and dark, 1366 and 390 wide.
+
+See spec: Board design (Cards and detail; Implementation Decisions).
+
+**Blocked by:** 03
+
+**Status:** ready-for-agent
+
+- [ ] "Move to" comes before the reasons
+- [ ] Two strengths and one lacking item at most, with "N more in the detail" opening the detail
+- [ ] The browser smoke test's expand and Move to steps still pass
+- [ ] Design check done

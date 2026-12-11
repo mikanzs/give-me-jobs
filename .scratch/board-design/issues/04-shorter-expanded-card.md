@@ -25,3 +25,4 @@ See spec: Board design (Cards and detail; Implementation Decisions).
 
 - 2026-12-11: after 08 a card is a row in the departures list. Apply this ticket to the expanded row: "Move to"
   right under the scores and route, two strengths and the first lacking item, then "N more in the detail".
+- 2026-12-11 (from 08 review): the expanded row shows the posting date twice ("Posted 2 weeks ago" in the row and "Posted 24 Nov 2026 · 2 weeks ago" below). Keep only one.

@@ -43,7 +43,7 @@ See spec: Board design (Solution; Implementation Decisions) and the direction co
 
 **Blocked by:** 02
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] New tokens and the world in light and dark; every text pair 4.5:1 or better
 - [x] Top bar, next-decision band (one, several, none waiting), stage list filter with counts
@@ -53,3 +53,9 @@ See spec: Board design (Solution; Implementation Decisions) and the direction co
 - [x] Subtle motion with a reduced-motion fallback
 - [x] Existing board tests pass, updated where the markup changed; the browser smoke test covers filter and move
 - [x] Design check done; detector findings fixed or justified
+
+## Comments
+
+- Built in 2d64613 and 1492e49 (compact phone header after review), merged 0301f83. Full suite 988 passed.
+  Decisions: "All open" includes Jobs after submitting; the route has five stops; Preferences labels "Stages" and
+  "Sort Jobs by". Open: a long Run status on phones was not shot.

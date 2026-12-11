@@ -17,7 +17,7 @@ See spec: Board design (Finish setup; Implementation Decisions).
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] One line with steps left, the next step and its fix button; not-checked steps said apart
 - [ ] Show steps / Hide steps work by mouse and keyboard (`aria-expanded`), and survive a live refresh

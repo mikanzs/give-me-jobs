@@ -1,7 +1,8 @@
 """The board in a real browser (skipped if Playwright's Chromium isn't installed): one smoke test that opens the board,
 sees its columns and compact cards with a score colored by its chance and their location tags, expands and collapses
 a card (by click and by keyboard, across a live refresh), opens its full detail from the corner button, drags it from
-Submitted to In process, and sees it move."""
+Submitted to In process, and sees it move. Board design adds the keyboard move, the one-line Finish setup and Run now
+(with its launcher stubbed: no real Run starts)."""
 from datetime import date, timedelta
 
 import pytest
@@ -189,5 +190,52 @@ def test_finish_setup_is_one_line_whose_steps_open_and_close_and_stay_as_left(ap
             page.keyboard.press(" ")
             expect(steps).to_be_visible()
             expect(hide).to_be_focused()
+        finally:
+            browser.close()
+
+
+def test_run_now_asks_first_in_assisted_mode_then_shows_the_run_running_and_finished(app, workspace, board):
+    """board-design 02: with the launcher stubbed (it records the Run starting, as `gmj run-daily` would; no real
+    Run starts), Run now asks first in Assisted mode, reads "Running…" while the Run works, and the header says
+    how it ended once it has, by live refresh."""
+    from datetime import datetime
+
+    from playwright.sync_api import expect, sync_playwright
+
+    from give_me_jobs.db import Tracker
+    (workspace / "config" / "settings.local.yaml").write_text("apply:\n  mode: assisted\n", encoding="utf-8")
+    board.server.reload()
+    started = []
+
+    def launcher(settings, mode):  # on the board's thread: its own connection, as the Run's program has
+        tracker = Tracker(settings.data_dir / "tracker.db")
+        started.append(tracker.start_run(mode))
+        tracker.close()
+
+    board.server.launcher = launcher
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            header = page.get_by_role("banner")
+            expect(header).to_contain_text("No Run yet")
+            run_now = header.get_by_role("button", name="Run now", exact=True)
+            run_now.click()
+
+            asked = page.get_by_role("dialog", name="Start a Run in Assisted mode?")
+            expect(asked).to_contain_text("opens the browser and asks you before each submit")
+            asked.get_by_role("button", name="Start the Run", exact=True).click()
+            expect(header.get_by_role("button", name="Running…", exact=True)).to_be_disabled()
+            expect(header).to_contain_text("Running since", timeout=10_000)
+            assert len(started) == 1
+
+            app.tracker.end_run(started[0], "finished", {})
+            run = app.tracker.latest_run()
+            begun, ended = (datetime.fromisoformat(run[at]) for at in ("started_at", "ended_at"))
+            expect(header).to_contain_text(f"Last Run today at {begun:%H:%M}, finished at {ended:%H:%M} · Assisted",
+                                           timeout=10_000)
+            expect(run_now).to_be_enabled()
         finally:
             browser.close()

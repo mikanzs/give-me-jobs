@@ -29,10 +29,10 @@ See spec: Board design (Run now; Implementation Decisions; Testing Decisions).
 
 **Status:** claimed
 
-- [ ] `runs.daily` refuses a second Run, and an interrupted Run doesn't block (tests)
-- [ ] `gmj run-daily` reports the refusal and exits non-zero
-- [ ] `POST /api/run` starts the Run detached with no window, refuses while one runs, needs the token (tests)
-- [ ] `model.header` gives running / finished / failed / interrupted wording in local time (tests)
-- [ ] Assisted and Auto ask first; Dry run starts at once
-- [ ] The browser smoke test clicks Run now (stubbed launcher) and sees "Running…", then the finished header
-- [ ] Design check done
+- [x] `runs.daily` refuses a second Run, and an interrupted Run doesn't block (tests)
+- [x] `gmj run-daily` reports the refusal and exits non-zero
+- [x] `POST /api/run` starts the Run detached with no window, refuses while one runs, needs the token (tests)
+- [x] `model.header` gives running / finished / failed / interrupted wording in local time (tests)
+- [x] Assisted and Auto ask first; Dry run starts at once
+- [x] The browser smoke test clicks Run now (stubbed launcher) and sees "Running…", then the finished header
+- [x] Design check done

@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
-from . import records
+from . import processes, records
 from .models import ATS_SOURCES, Job
 from .textutil import now_iso, today
 
@@ -67,14 +68,16 @@ CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   started_at TEXT, ended_at TEXT,
   apply_mode TEXT,                   -- the mode the Run used: dry_run | assisted | auto
-  status TEXT,                       -- in_progress | finished | failed
+  status TEXT,                       -- in_progress | finished | failed | interrupted
   counts TEXT,                       -- json: found, new, evaluated, qualified, ... and the apply outcomes
-  detail TEXT                        -- why it failed, or what held it back (e.g. onboarding needed)
+  detail TEXT,                       -- why it failed, or what held it back (e.g. onboarding needed)
+  pid INTEGER                        -- the process id of the program doing the Run
 );
 """
 
 ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", "found_in_run": "INTEGER",
-                          "cover_letter_state": "TEXT", "cover_letter_required": "INTEGER"}}
+                          "cover_letter_state": "TEXT", "cover_letter_required": "INTEGER"},
+                 "runs": {"pid": "INTEGER"}}
 """Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
@@ -85,8 +88,25 @@ LOCK_WAIT_SECONDS = 10.0
 
 
 def _run(row: sqlite3.Row) -> dict:
-    """A Run record as callers read it: its counts decoded."""
-    return {**dict(row), "counts": json.loads(row["counts"] or "{}")}
+    """A Run record as callers read it: its counts decoded, and interrupted when it was left in progress by a program
+    that is gone (turned off, killed)."""
+    run = {**dict(row), "counts": json.loads(row["counts"] or "{}")}
+    if run["status"] == "in_progress" and not _working(run):
+        run["status"] = "interrupted"
+    return run
+
+
+def _working(run: dict) -> bool:
+    """Whether the program doing this Run is still running (a Run recorded before programs were, never)."""
+    return processes.alive(run.get("pid"), datetime.fromisoformat(run["started_at"]))
+
+
+class RunInProgress(Exception):
+    """A Run was refused: another one is in progress (`run`, as `Tracker.runs` reads it)."""
+
+    def __init__(self, run: dict):
+        super().__init__(f"A Run is already in progress (started {run['started_at']})")
+        self.run = run
 
 
 class Tracker:
@@ -278,11 +298,28 @@ class Tracker:
 
     # ---------- runs (one pass of the agent's routine; see GLOSSARY.md, Run) ----------
     def start_run(self, apply_mode: str) -> int:
-        """Records a Run starting now, in progress; its id."""
-        cur = self.conn.execute("INSERT INTO runs (started_at, apply_mode, status, counts) VALUES (?,?,?,?)",
-                                (now_iso(), apply_mode, "in_progress", "{}"))
+        """Records a Run starting now, in progress, done by this program; its id. Only one Run is in progress at a
+        time: while another one's program is still running this one is refused (RunInProgress) and nothing is
+        recorded. Runs left in progress by a program that is gone are recorded as interrupted first."""
+        self.conn.execute("BEGIN IMMEDIATE")  # no other Run starts between the look and the record
+        try:
+            for run in map(_run, self.conn.execute("SELECT * FROM runs WHERE status='in_progress' ORDER BY id")):
+                if run["status"] == "in_progress":
+                    raise RunInProgress(run)
+                self.conn.execute("UPDATE runs SET status='interrupted' WHERE id=?", (run["id"],))
+            cur = self.conn.execute("INSERT INTO runs (started_at, apply_mode, status, counts, pid) VALUES (?,?,?,?,?)",
+                                    (now_iso(), apply_mode, "in_progress", "{}", os.getpid()))
+        except BaseException:
+            self.conn.rollback()
+            raise
         self.conn.commit()
         return cur.lastrowid
+
+    def running_run(self) -> dict | None:
+        """The Run in progress now (its program still running), or None."""
+        found = [run for run in map(_run, self.conn.execute("SELECT * FROM runs WHERE status='in_progress'"))
+                 if run["status"] == "in_progress"]
+        return found[-1] if found else None
 
     def end_run(self, run_id: int, status: str, counts: dict, detail: str = "") -> None:
         """Records the Run ending now: finished or failed, with what it counted and, if anything, why."""

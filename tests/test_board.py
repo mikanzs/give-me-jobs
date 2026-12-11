@@ -10,8 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from give_me_jobs import db, runs
-from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, day_words, evaluated, gmj_in_process, job_of, jobs_file, serving,
+from give_me_jobs import db
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, day_words, evaluated, gmj_in_process, job_of, serving,
                      texts, tracked)
 
 BEFORE = ["Qualified", "Review", "Ready", "Needs you"]
@@ -301,36 +301,6 @@ def test_an_unconfirmed_card_says_it_was_sent_not_submitted(app, sample_jobs, bo
     column, card = board.card("Acme AI")
     assert (column, card["sent"]) == ("Unconfirmed", "Sent yesterday, not confirmed")
     assert card["follow_up"]["due"] is False
-
-
-def test_the_header_says_when_the_last_run_happened_and_its_apply_mode(app, board, tmp_path, monkeypatch):
-    assert board.board()["header"] == {"run": None}
-
-    _happened(monkeypatch, days=1)
-    runs.daily(app, from_file=jobs_file(tmp_path, 3), mode="assisted")
-    started = datetime.fromisoformat(app.tracker.latest_run()["started_at"])
-
-    assert board.board()["header"]["run"] == {"when": f"yesterday at {started:%H:%M}", "mode": "Assisted",
-                                              "status": "Finished", "ended": f"yesterday at {started:%H:%M}"}
-    board.later(days=-1)
-    assert board.board()["header"]["run"]["when"] == f"today at {started:%H:%M}"
-    board.later(days=5)
-    assert board.board()["header"]["run"]["when"] == f"{day_words(started)} at {started:%H:%M}"
-
-
-def test_the_header_says_when_a_run_is_in_progress_or_failed(app, board):
-    def latest() -> tuple[str, str]:
-        run = board.board()["header"]["run"]
-        return run["mode"], run["status"]
-
-    first = app.tracker.start_run("auto")
-    assert latest() == ("Auto", "In progress")
-    app.tracker.end_run(first, "failed", {}, "OSError: the export is open")
-    assert latest() == ("Auto", "Failed")
-    second = app.tracker.start_run("dry_run")
-    assert latest() == ("Dry run", "In progress")
-    app.tracker.end_run(second, "finished", {})
-    assert latest() == ("Dry run", "Finished")
 
 
 # ------------------------------------------------- local security

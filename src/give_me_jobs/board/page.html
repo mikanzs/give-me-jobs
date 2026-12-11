@@ -29,8 +29,6 @@
     padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card);
   }
   h1 { margin: 0; font-size: 20px; }
-  #run { color: var(--muted); }
-  #run.in-progress { color: var(--accent); font-weight: 600; }
   main { padding: 12px 16px 32px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
   .lane {
@@ -248,7 +246,6 @@
 <!-- /card-glance -->
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
-  #run.failed { color: var(--bad); }
   .card.moved { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
   .moved-note { color: var(--accent); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 </style>
@@ -412,6 +409,48 @@
   }
 </style>
 <!-- /board-design -->
+<!-- board-design 02: Run now -->
+<style nonce="{{nonce}}">
+  header { align-items: center; }
+  #run-box {
+    display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center;
+    gap: var(--space-1) var(--space-3); margin-left: auto; min-width: 0;
+  }
+  #run-status { min-width: 0; text-align: right; }
+  #run { color: var(--muted); font-variant-numeric: tabular-nums; text-wrap: pretty; }
+  #run.running { color: var(--accent); font-weight: 600; }
+  #run.running::before {  /* the Run is working */
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--space-2);
+    border-radius: 50%; background: currentColor; vertical-align: 1px;
+  }
+  #run.failed { color: var(--bad); }
+  #run.interrupted { color: var(--warn); }
+  #run-why {
+    margin: 2px 0 0 auto; font-size: var(--step--1); color: var(--muted); max-width: 60ch; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  }
+  #run-now { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #run-now:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+  #run-now:disabled, #run-now:disabled:hover {
+    color: var(--muted); background: var(--panel); border-color: var(--line); cursor: default;
+  }
+  #run-now svg { width: 12px; height: 12px; fill: currentColor; }
+  #run-now:disabled svg { display: none; }
+  #run-note {  /* wraps to the status and button's width; never widens them */
+    grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; text-align: right; font-size: var(--step--1);
+    color: var(--bad); text-wrap: pretty;
+  }
+  #run-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
+  #run-ask-said { margin: 0 0 var(--space-3); }
+  #run-ask-start { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #run-ask-start:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+  @media (max-width: 600px) {
+    #run-box { margin-left: 0; width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
+    #run-status, #run-note { text-align: left; }
+    #run-why { margin-left: 0; }
+  }
+</style>
+<!-- /board-design 02 -->
 </head>
 <body>
 <header>
@@ -421,7 +460,17 @@
     <button type="button" data-view="latest" aria-pressed="false">Latest search</button>  <!-- job-board 09 -->
     <button type="button" data-view="preferences" aria-pressed="false">Preferences</button>
   </nav>
-  <div id="run" aria-live="polite">Loading…</div>
+  <div id="run-box">  <!-- board-design 02: how the latest Run went, and Run now -->
+    <div id="run-status">
+      <div id="run" aria-live="polite">Loading…</div>
+      <p id="run-why" hidden></p>
+    </div>
+    <button id="run-now" type="button" disabled>
+      <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.5v9l7.5-4.5z"/></svg>
+      <span>Run now</span>
+    </button>
+    <p id="run-note" role="status" hidden></p>
+  </div>
 </header>
 <main>
   <p id="problem" hidden></p>
@@ -467,6 +516,14 @@
   <div class="choices">
     <button id="ask-send" type="button">Move</button>
     <button id="ask-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
+<dialog id="run-ask" aria-labelledby="run-ask-title" aria-describedby="run-ask-said">  <!-- board-design 02 -->
+  <p id="run-ask-title"></p>
+  <p id="run-ask-said"></p>
+  <div class="choices">
+    <button id="run-ask-start" type="button">Start the Run</button>
+    <button id="run-ask-cancel" type="button">Cancel</button>
   </div>
 </dialog>
 <template id="open-detail-icon">  <!-- card-glance 01: the card's corner button, "open in full" -->
@@ -700,19 +757,85 @@ function renderColumn(column) {
   return node;
 }
 
-function renderHeader(header) {
-  const run = document.getElementById("run");
-  if (!header.run) {
-    run.textContent = "No Run yet";
-    run.className = "";
-    return;
-  }
-  const {when, ended, mode, status} = header.run;  /* "Last Run finished today at 10:45", "... failed ..." */
-  const said = status === "In progress" ? `Run in progress · started ${when}`
-                                        : `Last Run ${status.toLowerCase()} ${ended || when}`;
-  run.textContent = `${said} · Apply mode: ${mode}`;
-  run.className = {"In progress": "in-progress", "Failed": "failed"}[status] || "";
+/* board-design 02: the header says how the latest Run is going or how it ended; "Run now" starts one. Between the
+   click and the Run showing in the header (its program takes a moment to start), the button already reads
+   "Running…". A refusal or a failed start is said next to the button until the header changes. */
+const RUN_STATES = {running: "running", failed: "failed", interrupted: "interrupted"};
+const RUN_START_WAIT = 60000;  // how long the page waits for a started Run to show before saying it didn't
+let lastHeader = null;
+let runStarting = null;  // {before, timer}: the header's Run when "Run now" was pressed, while it is the same
+let runNoteFor = null;  // the header's Run when the note was said: a change clears it
+
+function runSaid(header) {
+  return JSON.stringify(header && header.run);
 }
+
+function runNote(text) {
+  const note = document.getElementById("run-note");
+  note.textContent = text || "";
+  note.hidden = !text;
+  runNoteFor = text ? runSaid(lastHeader) : null;
+}
+
+function renderHeader(header) {
+  lastHeader = header;
+  const said = runSaid(header);
+  if (runStarting && said !== runStarting.before) {
+    clearTimeout(runStarting.timer);
+    runStarting = null;
+  }
+  if (runNoteFor !== null && said !== runNoteFor) runNote("");
+  const run = document.getElementById("run");
+  const why = document.getElementById("run-why");
+  const shown = header.run;
+  run.textContent = runStarting ? "Starting a Run…" : shown ? shown.said : "No Run yet";
+  run.className = runStarting ? "running" : shown ? (RUN_STATES[shown.state] || "") : "";
+  why.textContent = !runStarting && shown && shown.why ? shown.why : "";
+  why.title = why.textContent;
+  why.hidden = !why.textContent;
+  const working = Boolean(runStarting) || Boolean(shown && shown.state === "running");
+  const button = document.getElementById("run-now");
+  button.disabled = working;
+  button.querySelector("span").textContent = working ? "Running…" : "Run now";
+}
+
+async function startRun() {
+  const start = lastHeader && lastHeader.start;
+  if (!start) return;
+  runNote("");
+  const before = runSaid(lastHeader);
+  runStarting = {before, timer: null};  // the button reads "Running…" at once: no second press while it starts
+  renderHeader(lastHeader);
+  try {
+    await api("/api/run", {method: "POST", body: JSON.stringify({mode: start.mode})});
+    if (runStarting) {
+      runStarting.timer = setTimeout(() => {
+        if (!runStarting || runStarting.before !== before) return;
+        runStarting = null;
+        renderHeader(lastHeader);
+        runNote("The Run didn't start. Try again; what it printed is in the data folder, in logs/run-now.log.");
+      }, RUN_START_WAIT);
+    }
+  } catch (error) {
+    runStarting = null;
+    renderHeader(lastHeader);
+    await load();  // the header as it is now (a changed Apply mode, a Run started elsewhere), then why
+    runNote(error.message);
+  }
+}
+
+const runAsk = document.getElementById("run-ask");
+document.getElementById("run-now").addEventListener("click", () => {
+  const start = lastHeader && lastHeader.start;
+  if (!start) return;
+  if (!start.ask) { startRun(); return; }  // Dry run: nothing is submitted, so it starts at once
+  document.getElementById("run-ask-title").textContent = start.ask.title;
+  document.getElementById("run-ask-said").textContent = start.ask.said;
+  runAsk.showModal();
+  document.getElementById("run-ask-cancel").focus();
+});
+document.getElementById("run-ask-start").addEventListener("click", () => { runAsk.close(); startRun(); });
+document.getElementById("run-ask-cancel").addEventListener("click", () => runAsk.close());
 
 let showHidden = false;
 

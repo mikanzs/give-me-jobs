@@ -1,28 +1,48 @@
 """The daily Run: discover → evaluate (and rescore what is stale) → prepare → apply → monitor → export → report.
 
-Every Run is recorded in the tracker: its start, end, Apply mode, status (in progress, finished or failed) and
-counts. Each Job it finds first records it (see Tracker.upsert_job)."""
+Every Run is recorded in the tracker: its start, end, Apply mode, status (in progress, finished, failed or interrupted)
+and counts. Each Job it finds first records it (see Tracker.upsert_job). Only one Run is in progress at a time,
+whoever starts it (the schedule, a terminal or the board)."""
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
-from . import reports
+from . import db, reports, wording
 from .export import export
 from .scheduler import scheduled_apply_mode
 from .sources import discover, load_fixture
 
 
+class RunInProgress(Exception):
+    """A Run refused because another one is in progress (`run`); the message says when that one started."""
+
+    def __init__(self, run: dict, now: datetime):
+        super().__init__(refusal(run, now))
+        self.run = run
+
+
+def refusal(run: dict, now: datetime) -> str:
+    """Why a Run can't start while `run` is in progress, in plain words."""
+    started = wording.moment(datetime.fromisoformat(run["started_at"]), now)
+    return f"A Run is already in progress: it started {started}. Wait for it to end, then start another."
+
+
 def daily(app, from_file: Path | None = None, mode: str | None = None, scheduled: bool = False) -> dict:
     """One Run. Offline (`from_file`, a JSON list of jobs) it prepares materials but never applies or monitors;
-    `scheduled`, nobody is at the screen, so assisted works as dry run. A Run that crashes, or is interrupted, is
-    recorded as failed with why, and the error goes on.
+    `scheduled`, nobody is at the screen, so assisted works as dry run. A Run that crashes, or is stopped (Ctrl+C), is
+    recorded as failed with why, and the error goes on; one whose program is cut off (killed, the computer turned off)
+    reads as interrupted. While another Run is in progress it is refused (RunInProgress) and does nothing.
 
     Returns what the Run did: `run` (its id), each step's result, `results` (each Job it tried, with the outcome)
     and `report` (the daily report's path)."""
     mode = mode or app.s.get("apply.mode", "dry_run")
     mode, note = scheduled_apply_mode(mode) if scheduled else (mode, None)
-    this_run: dict = {"run": app.tracker.start_run(mode), "results": []}
+    try:
+        this_run: dict = {"run": app.tracker.start_run(mode), "results": []}
+    except db.RunInProgress as running:
+        raise RunInProgress(running.run, datetime.now()) from None
     try:
         _steps(app, from_file, mode, note, this_run)
     except BaseException as e:  # never left in progress

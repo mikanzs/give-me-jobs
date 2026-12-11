@@ -84,6 +84,8 @@ _Avoid_: ATS profile (collides with the candidate's profile), ATS rules
 
 **Run**:
 One pass of the agent's routine: search, evaluate, prepare, apply, monitor, report.
+Only one Run is in progress at a time. A Run is in progress, finished, failed (it stopped on an error), or
+interrupted (its program was cut off before it could end).
 The **latest search** is the set of Jobs first found in the most recent Run.
 _Avoid_: cycle, job (for a Run)
 

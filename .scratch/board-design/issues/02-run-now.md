@@ -27,7 +27,7 @@ See spec: Board design (Run now; Implementation Decisions; Testing Decisions).
 
 **Blocked by:** 01
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] `runs.daily` refuses a second Run, and an interrupted Run doesn't block (tests)
 - [x] `gmj run-daily` reports the refusal and exits non-zero
@@ -36,3 +36,10 @@ See spec: Board design (Run now; Implementation Decisions; Testing Decisions).
 - [x] Assisted and Auto ask first; Dry run starts at once
 - [x] The browser smoke test clicks Run now (stubbed launcher) and sees "Running…", then the finished header
 - [x] Design check done
+
+## Comments
+
+- Implemented in ticket commit ece7de8; merged into `spec/board-design` in merge commit da141bb. Suite 967 passed.
+  Design check reviewed by the orchestrator. Decisions: the page sends the Apply mode it showed (409 if Preferences
+  changed since); a board-started Run logs to `data/logs/run-now.log`; no Run within 60 s reads as not started;
+  interrupted = the Run's process is gone or its id was reused (creation time; macOS treats a live id as the Run).

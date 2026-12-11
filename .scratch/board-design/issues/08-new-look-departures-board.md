@@ -43,7 +43,7 @@ See spec: Board design (Solution; Implementation Decisions) and the direction co
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] New tokens and the world in light and dark; every text pair 4.5:1 or better
 - [ ] Top bar, next-decision band (one, several, none waiting), stage list filter with counts

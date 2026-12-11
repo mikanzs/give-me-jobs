@@ -19,7 +19,7 @@ Design check (see spec): the detail window, Latest search (with and without a Ru
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The detail window with the ticket header and the dated route
 - [ ] Latest search and Preferences in the new world, light and dark

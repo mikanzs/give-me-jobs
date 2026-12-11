@@ -17,7 +17,7 @@ See spec: Board design (Finish setup; Implementation Decisions).
 
 **Blocked by:** none
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] One line with steps left, the next step and its fix button; not-checked steps said apart
 - [x] Show steps / Hide steps work by mouse and keyboard (`aria-expanded`), and survive a live refresh
@@ -25,3 +25,9 @@ See spec: Board design (Finish setup; Implementation Decisions).
 - [x] `checklist.py` tests cover the counts (left, not checked, optional) and the next step
 - [x] The browser smoke test opens and closes the steps
 - [x] Design check done
+
+## Comments
+
+- Implemented in ticket commit 382b8d8; merged into `spec/board-design` in merge commit 27f4e61. Suite 948 passed.
+  Design check reviewed by the orchestrator (closed/open, light/dark, 1366/390). Decisions: the line stays while
+  only unchecked steps remain; a next step with no Preferences section is named without a button.

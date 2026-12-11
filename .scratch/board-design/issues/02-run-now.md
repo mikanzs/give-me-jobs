@@ -27,7 +27,7 @@ See spec: Board design (Run now; Implementation Decisions; Testing Decisions).
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `runs.daily` refuses a second Run, and an interrupted Run doesn't block (tests)
 - [ ] `gmj run-daily` reports the refusal and exits non-zero

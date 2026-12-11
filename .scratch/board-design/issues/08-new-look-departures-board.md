@@ -45,11 +45,11 @@ See spec: Board design (Solution; Implementation Decisions) and the direction co
 
 **Status:** claimed
 
-- [ ] New tokens and the world in light and dark; every text pair 4.5:1 or better
-- [ ] Top bar, next-decision band (one, several, none waiting), stage list filter with counts
-- [ ] Departures list grouped by stage, with the route chips and status; rows expand and open the detail
-- [ ] Drop on a stage and Move to move a Job, with the same questions as before
-- [ ] Phone: the stage chip row, stacked rows, no sideways scroll
-- [ ] Subtle motion with a reduced-motion fallback
-- [ ] Existing board tests pass, updated where the markup changed; the browser smoke test covers filter and move
-- [ ] Design check done; detector findings fixed or justified
+- [x] New tokens and the world in light and dark; every text pair 4.5:1 or better
+- [x] Top bar, next-decision band (one, several, none waiting), stage list filter with counts
+- [x] Departures list grouped by stage, with the route chips and status; rows expand and open the detail
+- [x] Drop on a stage and Move to move a Job, with the same questions as before
+- [x] Phone: the stage chip row, stacked rows, no sideways scroll
+- [x] Subtle motion with a reduced-motion fallback
+- [x] Existing board tests pass, updated where the markup changed; the browser smoke test covers filter and move
+- [x] Design check done; detector findings fixed or justified

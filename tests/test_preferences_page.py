@@ -39,7 +39,8 @@ def _browser(board, storage: bool = True):
 
 
 def _columns(page) -> list[str]:
-    return page.locator(".column h3").evaluate_all("nodes => nodes.map(n => n.firstChild.textContent)")
+    """The stages the board's stage list offers (board-design 08)."""
+    return page.locator("#stages .stage-name").all_inner_texts()
 
 
 def _all_tracked(app, sample_jobs) -> None:
@@ -54,7 +55,7 @@ def _board_view(page, hide: str | None = None, sort: str | None = None) -> None:
     if hide:
         view.get_by_label(f"Show {hide}").uncheck()
     if sort:
-        view.get_by_label("Sort cards by").select_option(label=sort)
+        view.get_by_label("Sort Jobs by").select_option(label=sort)
     page.get_by_role("button", name="Board").click()
 
 
@@ -80,8 +81,8 @@ def test_the_board_view_is_remembered_in_the_browser(app, sample_jobs, board):
         page.locator(".card").first.wait_for()
 
         assert "Review" not in _columns(page)
-        for column in page.locator(".column").all():
-            companies = column.locator(".company").all_inner_texts()
+        for group in page.locator("#groups .group").all():
+            companies = group.locator(".company").all_inner_texts()
             assert companies == sorted(companies, key=str.casefold)
         assert page.errors == []
 

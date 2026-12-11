@@ -79,10 +79,16 @@ def _contrast(color: str, background: str) -> float:
     return (light + 0.05) / (dark + 0.05)
 
 
-def _colors(theme: str) -> dict[str, str]:
-    """A theme's colors by name, a color given as another one's var() read as that one."""
-    found = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6}|var\(--[a-z-]+\))", theme))
-    return {name: found[value[6:-1]] if value.startswith("var(") else value for name, value in found.items()}
+def _colors(*themes: str) -> dict[str, str]:
+    """The colors by name of a theme laid over the ones before it (dark over light), each var() read as the color it
+    names in the result, as the browser resolves it."""
+    found = {}
+    for theme in themes:
+        found.update(re.findall(r"--([a-z-]+): (#[0-9a-f]{6}|var\(--[a-z-]+\))", theme))
+
+    def color(value: str) -> str:
+        return color(found[value[6:-1]]) if value.startswith("var(") else value
+    return {name: color(value) for name, value in found.items()}
 
 
 def test_every_chance_color_is_readable_on_the_card_in_light_and_dark(board):
@@ -90,8 +96,7 @@ def test_every_chance_color_is_readable_on_the_card_in_light_and_dark(board):
     light = page.split(":root {", 1)[1].split("}", 1)[0]
     dark = page.split("@media (prefers-color-scheme: dark)", 1)[1].split(":root {", 1)[1].split("}", 1)[0]
 
-    for theme in (light, dark):
-        colors = _colors(theme)
+    for colors in (_colors(light), _colors(light, dark)):
         for chance in ("high", "medium", "low"):
-            for background in ("card", "bg", "panel"):  # cards and the detail, the page, a Latest search row hovered
+            for background in ("card", "bg", "panel"):  # rows and the detail, the page, a Latest search row hovered
                 assert _contrast(colors[f"chance-{chance}"], colors[background]) >= 4.5, (chance, background)

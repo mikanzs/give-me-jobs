@@ -45,7 +45,7 @@ See spec: Board design (Application answers).
 
 **Blocked by:** 06
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Pronouns, CNPJ, EOR, travel, min/target compensation and currency are on the page and used by form filling
 - [x] Sensitive new answers are never guessed; empty, the form waits as a Pending question (tests)
@@ -81,3 +81,4 @@ See spec: Board design (Application answers).
     Short fields pair through a subgrid so boxes line up when a label wraps. Save bar: sticky while changed or just
     saved; "Show only empty" is kept for the page's life and hides by saved state.
   - Detector: 0 anti-patterns; the same 3 advisory dialog notes as 06 (justified there).
+- Built in fd84691, merged b8b80ef. Full suite 1019 passed.

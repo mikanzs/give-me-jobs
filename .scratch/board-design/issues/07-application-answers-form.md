@@ -45,7 +45,7 @@ See spec: Board design (Application answers).
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Pronouns, CNPJ, EOR, travel, min/target compensation and currency are on the page and used by form filling
 - [ ] Sensitive new answers are never guessed; empty, the form waits as a Pending question (tests)

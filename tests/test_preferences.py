@@ -37,6 +37,15 @@ def test_the_preferences_page_shows_the_shared_defaults_with_the_candidates_own_
     assert shown["applying"] == {"mode": "dry_run", "max_per_day": 3, "show_browser": False}
 
 
+def test_each_apply_mode_has_a_short_name_and_says_in_full_what_it_does(workspace, board):
+    applying = next(s for s in _preferences(board)["sections"] if s["key"] == "applying")  # board-design 06
+
+    assert next(f for f in applying["fields"] if f["key"] == "mode")["options"] == [
+        {"key": "dry_run", "label": "Dry run", "means": "Fills in the forms and captures them, never submits."},
+        {"key": "assisted", "label": "Assisted", "means": "Fills in the forms, and you confirm each submit."},
+        {"key": "auto", "label": "Auto", "means": "Submits when every guard passes."}]
+
+
 def _save(board, changes: dict, **flags):
     """A change saved from the Preferences page, as the page sends it."""
     return board.http.post("/api/preferences", json={"changes": changes, **flags},
@@ -87,9 +96,7 @@ REFUSED = {  # a change the Preferences page refuses -> the plain reason it give
     "a Fit score over 100": ({"search": {"apply_threshold": 101}},
                              "Qualified at a Fit score of at least: enter a whole number from 0 to 100."),
     "an Apply mode that doesn't exist": ({"applying": {"mode": "yolo"}},
-                                         "Apply mode: choose one of Dry run: fill in the forms and capture them, never "
-                                         "submit, Assisted: you confirm each submit or Auto: submit when every guard "
-                                         "passes."),
+                                         "Apply mode: choose one of Dry run, Assisted or Auto."),
     "500 applications a day": ({"applying": {"max_per_day": 500}},
                                "Most applications submitted per day: enter a whole number from 1 to 50."),
     "a browser choice that isn't yes or no": ({"applying": {"show_browser": "yes"}},

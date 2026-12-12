@@ -174,7 +174,8 @@ def test_a_card_moves_from_the_keyboard_without_dragging(app, sample_jobs, board
 
 def test_an_expanded_row_is_short_and_leaves_the_rest_of_its_reasons_to_the_detail(app, sample_jobs, board):
     """board-design 04: an expanded row puts "Move to" before the reasons, shows the two strongest strengths and the
-    first lacking item, then "N more in the detail", which opens the detail and leaves the row as it was. The posting
+    first lacking item, then "N more in the detail", which opens the detail at the same reasons, every one by name (06),
+    and leaves the row as it was. The posting
     date shows once. A row with no Fit score explanation shows no reasons at all."""
     from playwright.sync_api import expect, sync_playwright
     app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
@@ -206,6 +207,10 @@ def test_an_expanded_row_is_short_and_leaves_the_rest_of_its_reasons_to_the_deta
             more.get_by_role("button", name="2 more in the detail", exact=True).click()
             expect(detail).to_be_visible()
             expect(detail).to_contain_text("Fit score breakdown")
+            why = detail.get_by_role("region", name="Why 91", exact=True)  # 06: the N more, found there by name
+            expect(why.locator(".strength")).to_have_text(acme["strengths"])
+            expect(why.locator(".lacking")).to_have_text(acme["lacking"])
+            expect(why).to_be_in_viewport()
             detail.get_by_role("button", name="Close").click()
             expect(toggle).to_have_attribute("aria-expanded", "true")
 

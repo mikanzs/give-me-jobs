@@ -274,15 +274,17 @@ SHORT_ENDINGS = {"The posting was taken down": "Taken down", "Withdrawn by you":
 
 def route(where: str, sent: bool) -> list[dict]:
     """A Job's route of stops, each passed, current or future (board-design 08). A Closed Job's route ends where it
-    closed: after Sent when it was sent, else right after Found. Jobs behind the toggle have none."""
+    closed: after Sent when it was sent, else right after Found, at a stop that is closed rather than current (06:
+    current is what to act on next, and a Closed Job has nothing left to do). Jobs behind the toggle have none."""
     if where == HIDDEN:
         return []
     if where == "closed":
         (at, name), stops = ((4, "Closed"), STOPS) if sent else ((1, "Closed"), STOPS[:2])
     else:
         (at, name), stops = AT[where], STOPS
+    here = "closed" if where == "closed" else "current"
     return [{"stop": name if i == at and name else stop,
-             "state": "passed" if i < at else "current" if i == at else "future"} for i, stop in enumerate(stops)]
+             "state": "passed" if i < at else here if i == at else "future"} for i, stop in enumerate(stops)]
 
 
 def status(where: str, card: dict, short_need: str | None) -> dict | None:

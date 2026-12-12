@@ -339,7 +339,7 @@ def route(row, application, events: list) -> list[dict]:
     out = []
     for i, stop in enumerate(model.route(where, sent)):
         at = reached.get(i) if stop["state"] == "passed" else (
-            entered.isoformat() if entered and stop["state"] == "current" else None)
+            entered.isoformat() if entered and stop["state"] in ("current", "closed") else None)
         out.append({**stop, **(_dated(at) if at else {})})
     return out
 

@@ -7,7 +7,7 @@ import sqlite3
 from datetime import date, datetime
 from pathlib import Path
 
-from . import processes, records
+from . import processes, records, wording
 from .models import ATS_SOURCES, Job
 from .textutil import now_iso, today
 
@@ -102,10 +102,11 @@ def _working(run: dict) -> bool:
 
 
 class RunInProgress(Exception):
-    """A Run was refused: another one is in progress (`run`, as `Tracker.runs` reads it)."""
+    """A Run was refused: another one is in progress (`run`, as `Tracker.runs` reads it). The message says when that
+    one started, in plain words."""
 
-    def __init__(self, run: dict):
-        super().__init__(f"A Run is already in progress (started {run['started_at']})")
+    def __init__(self, run: dict, now: datetime | None = None):
+        super().__init__(wording.run_refused(run, now or datetime.now()))
         self.run = run
 
 
@@ -322,7 +323,8 @@ class Tracker:
         return found[-1] if found else None
 
     def end_run(self, run_id: int, status: str, counts: dict, detail: str = "") -> None:
-        """Records the Run ending now: finished or failed, with what it counted and, if anything, why."""
+        """Records the Run ending now: finished or failed, with what it counted and, if anything, why. (A Run never
+        ended stays in_progress; once its program is gone it reads as interrupted, see `_run`.)"""
         self.conn.execute("UPDATE runs SET ended_at=?, status=?, counts=?, detail=? WHERE id=?",
                           (now_iso(), status, json.dumps(counts, ensure_ascii=False), detail, run_id))
         self.conn.commit()

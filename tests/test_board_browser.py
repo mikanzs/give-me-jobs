@@ -274,6 +274,48 @@ def test_finish_setup_is_one_line_whose_steps_open_and_close_and_stay_as_left(ap
             page.keyboard.press(" ")
             expect(steps).to_be_visible()
             expect(hide).to_be_focused()
+
+            # On a phone the line stays one line and keeps Check again while steps are not checked yet; opening the
+            # steps never shows a second one.
+            page.set_viewport_size({"width": 390, "height": 844})
+            hide.click()
+            again = line.get_by_role("button", name="Check again", exact=True)
+            expect(again).to_be_visible()
+            shown = again.bounding_box()
+            assert shown["x"] + shown["width"] <= 390, shown  # on the screen, not pushed off it
+            assert abs(shown["y"] - line.get_by_role("button", name="Show steps").bounding_box()["y"]) < 4  # one line
+            show.click()
+            expect(setup.get_by_role("button", name="Check again", exact=True).filter(visible=True)).to_have_count(1)
+        finally:
+            browser.close()
+
+
+def test_the_next_decision_names_the_job_needs_you_lists_first_in_the_chosen_order(app, sample_jobs, board):
+    """Review fix: the yellow band and the Needs you list follow the same "Sort Jobs by" choice."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if not j.company.startswith("Acme")])
+    app.evaluate()
+    for row in app.tracker.jobs(stage=["qualified", "review"]):
+        app.tracker.update_job(row["uid"], stage="manual")  # all wait on the Candidate
+    waiting = [card["company"] for card in board.columns()["Needs you"]]
+    by_company = sorted(waiting, key=str.casefold)
+    assert len(waiting) >= 3 and by_company[0] != waiting[0], waiting  # the orders differ, so the test can tell
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            sign = page.locator("#next")
+            expect(sign.get_by_role("heading", name=f"Needs you: {waiting[0]}", exact=True)).to_be_visible()
+            page.locator("#views").get_by_role("button", name="Preferences").click()
+            page.locator("#board-view-sort").select_option("company")
+            page.locator("#views").get_by_role("button", name="Board").click()
+            needs_you = page.get_by_role("region", name="Needs you", exact=True)
+            expect(needs_you.locator(".card").first).to_contain_text(by_company[0])
+            expect(sign.get_by_role("heading", name=f"Needs you: {by_company[0]}", exact=True)).to_be_visible()
+            sign.get_by_role("button", name=f"Open {by_company[0]}").click()
+            expect(page.locator("#detail")).to_contain_text(by_company[0])
         finally:
             browser.close()
 

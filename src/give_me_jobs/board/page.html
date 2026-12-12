@@ -728,14 +728,17 @@
     .next-also { grid-area: also; margin: 0; font-size: var(--step--1); }
     .next-actions { grid-area: open; }
     .next-open, .next-open:hover { padding: 0 var(--space-3); }
-    /* Finish setup on one line: the count and Show steps; the rest opens with the steps */
+    /* Finish setup on one line: the count, Show steps and Check again; the rest opens with the steps */
     #setup { padding-block: var(--space-1); }
     .setup-line { flex-wrap: nowrap; gap: var(--space-2); }
     .setup-line .setup-wide, .setup-line .setup-next { display: none; }
-    .setup-left { white-space: nowrap; }
+    #setup h2 { font-size: var(--step-0); white-space: nowrap; }
+    .setup-left, .setup-line .setup-unchecked { white-space: nowrap; font-size: var(--step--1); }
     .setup-left::before { content: "· "; color: var(--muted); }
     .setup-narrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
     .setup-narrow p { margin: 0; }
+    .setup-controls { flex-wrap: nowrap; }
+    .setup-controls button { padding-inline: var(--space-2); font-size: var(--step--1); white-space: nowrap; }
     .board { grid-template-columns: minmax(0, 1fr); }
     .board::before { display: none; }
     #stages {
@@ -1830,11 +1833,20 @@ function refocus(was) {  /* a redraw keeps the focus where it was, when the card
   if (target) target.focus({preventScroll: true});
 }
 
+/* The next decision names the Job that Needs you lists first: in the board view's order, "Sort Jobs by" included,
+   sorted in the one place the list is (review fix). */
+function nextOf(data) {
+  const needs = data.columns.find(column => column.key === "needs_you");
+  if (!data.next || !needs || !needs.cards.length || !window.boardView) return data.next;
+  const first = window.boardView.order(needs.cards)[0];
+  return Object.assign({}, data.next, {key: first.key, company: first.company, title: first.title, needs: first.reason});
+}
+
 function render(data) {
   latest = data;
   const focused = focusedCard();
   renderHeader(data.header);
-  renderNext(data.next);  /* board-design 08 */
+  renderNext(nextOf(data));  /* board-design 08 */
   const columns = window.boardView ? window.boardView.apply(data.columns) : data.columns;  // job-board 10
   renderStages(columns);
   renderList(columns);
@@ -2302,14 +2314,18 @@ window.boardView = (() => {
     }
   }
 
-  function apply(columns) {
-    const current = read();
-    const order = SORTS[current.sort];
-    return columns.filter(column => !current.hidden.includes(column.key))
-      .map(column => order ? Object.assign({}, column, {cards: [...column.cards].sort(order)}) : column);
+  function order(cards) {  /* a column's cards in the order "Sort Jobs by" says; the board's own order by default */
+    const by = SORTS[read().sort];
+    return by ? [...cards].sort(by) : cards;
   }
 
-  return {read, write, apply, remembered: () => (read(), remembered)};
+  function apply(columns) {
+    const current = read();
+    return columns.filter(column => !current.hidden.includes(column.key))
+      .map(column => Object.assign({}, column, {cards: order(column.cards)}));
+  }
+
+  return {read, write, apply, order, remembered: () => (read(), remembered)};
 })();
 
 (() => {
@@ -3086,7 +3102,8 @@ window.boardView = (() => {
       return again;
     };
     const controls = el("div", "setup-controls");
-    controls.append(toggle, againButton("setup-wide"));
+    /* on a phone Check again stays on the line, compact, while steps are not checked yet (ticket 01) */
+    controls.append(toggle, againButton(setup.unchecked ? "setup-again" : "setup-wide"));
     line.append(controls);
     const status = el("p", "line setup-status");
     status.setAttribute("role", "status");
@@ -3100,12 +3117,13 @@ window.boardView = (() => {
     if (setup.unchecked) {
       intro.append(" Not checked yet: Check again starts the browser and asks your AI option one short question.");
     }
-    /* board-design 08: on a phone the line keeps only the count and Show steps; the rest waits in the steps */
+    /* board-design 08: on a phone the line keeps the count, Show steps and, while steps are not checked yet, Check
+       again; the rest waits in the steps */
     const narrow = el("div", "setup-narrow");
     if (setup.left && next) narrow.append(el("p", "setup-next", `Next: ${next.name}`));
     if (setup.left && next && next.fix && next.fix.section) narrow.append(fixButton(next));
     if (setup.unchecked) narrow.append(el("p", "setup-unchecked", `${setup.unchecked} not checked yet`));
-    narrow.append(againButton());
+    if (!setup.unchecked) narrow.append(againButton());
     steps.append(narrow, intro, items);
     toggle.addEventListener("click", () => {
       stepsOpen = !stepsOpen;

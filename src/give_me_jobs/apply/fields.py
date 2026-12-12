@@ -95,6 +95,9 @@ TRAVEL_NEEDED = re.compile(r"\btravel(l?ing)? (is )?(required|requirement|up to)
 CURRENCIES = {"BRL": r"brl|r\$|reais|real", "USD": r"usd|us\$|dollars?", "EUR": r"eur|euros?|€", "GBP": r"gbp|pounds?|£",
               "CAD": r"cad|canadian dollars?"}  # how a form names the currency it asks in
 NOT_A_YEAR = re.compile(r"\b(month|monthly|mensal|hour|hourly|day|daily|week|weekly)\b")
+A_YEAR = re.compile(r"\b(years?|yearly|annual|annually|per annum|anual|anuais|ao ano|por ano|al ano|a year|p\.a\.?)(?!\w)")
+LOWEST = re.compile(r"\b(minimum|min|lowest|minima|minimo)\b")
+HIGHEST = re.compile(r"\b(maximum|max|highest|maxima|maximo)\b")
 
 
 def _whole(value) -> int | None:
@@ -107,16 +110,19 @@ def _whole(value) -> int | None:
 
 def _amount(f: Field, L: str, ctx: Context) -> str | None:
     """A salary question that asks for a number or a range, answered from the minimum and target expected
-    compensation (whole amounts per year, in the answered currency); "" when they can't answer it (unknown, in another
-    currency, or not per year), so the form waits for the Candidate. None: the question asks in words."""
+    compensation (whole amounts per year, in the answered currency) only when the question names that currency and a
+    yearly period. "" when they can't answer it (unknown, no currency or another one named, no period or another one
+    named, or a maximum, which the target never answers), so the form waits for the Candidate. None: the question asks
+    in words."""
     ranged = re.search(r"\brange\b", L)
-    low = re.search(r"\b(minimum|min|lowest)\b", L)
-    if not (f.type == "number" or ranged or low or re.search(r"\b(maximum|max|target|ideal)\b", L)):
+    low = LOWEST.search(L)
+    if not (f.type == "number" or ranged or low or HIGHEST.search(L) or re.search(r"\b(target|ideal)\b", L)):
         return None
     currency = _a(ctx, "compensation.currency")
     code = currency.strip().upper() if isinstance(currency, str) else ""
-    named = [name for name, words in CURRENCIES.items() if re.search(rf"(?<!\w)({words})(?!\w)", L)]
-    if not code or (named and named != [code]) or NOT_A_YEAR.search(L):
+    names = {**CURRENCIES, **({code: re.escape(code.lower())} if code and code not in CURRENCIES else {})}
+    named = [name for name, words in names.items() if re.search(rf"(?<!\w)({words})(?!\w)", L)]
+    if not code or named != [code] or not A_YEAR.search(L) or NOT_A_YEAR.search(L) or HIGHEST.search(L):
         return ""
     lowest, target = _whole(_a(ctx, "compensation.expected_min")), _whole(_a(ctx, "compensation.expected_target"))
     if ranged:
@@ -138,9 +144,12 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, ctx.approved[L], "approved answer")
 
     # ---- sensitive categories -------------------------------------------------
-    if re.search(r"\bpronouns?\b", L) and _a(ctx, "identity.pronouns"):  # the Candidate's own words: not sensitive
-        return _out(f, _a(ctx, "identity.pronouns"), "pronouns")
-    if re.search(r"\b(gender|race|racial|ethnic|veteran|disabilit|hispanic|latin[oax]\b|pronouns?|sexual orientation|transgender|lgbt|date of birth|birth ?date|age range)\b", L):
+    if re.search(r"\bpronouns?\b", L):  # the Candidate's own words, given or not: never sensitive (board-design 07)
+        if _a(ctx, "identity.pronouns"):
+            return _out(f, _a(ctx, "identity.pronouns"), "pronouns")
+        declined = next((o for o in f.options if DECLINE.search(o)), None) if f.required else None
+        return Resolution(SELECT, declined, "pronouns: declined") if declined else _out(f, None, "pronouns")
+    if re.search(r"\b(gender|race|racial|ethnic|veteran|disabilit|hispanic|latin[oax]\b|sexual orientation|transgender|lgbt|date of birth|birth ?date|age range)\b", L):
         if f.required:
             opt = next((o for o in f.options if DECLINE.search(o)), None)
             if opt:
@@ -244,8 +253,9 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, _a(ctx, "identity.current_title"), "current title")
     if re.search(r"\byears\b", L) and re.search(r"\b(experience|how many)\b", L):
         if re.search(r"\b(product|pm|relevant|professional|total)\b", L):
-            answered = _whole(_a(ctx, "identity.years_pm_experience"))  # as the Candidate answers it, else the CV's
-            return _out(f, str(ctx.years_pm if answered is None else answered), "years of PM experience")
+            answered = _whole(_a(ctx, "identity.years_pm_experience"))  # the CV's dates, else as the Candidate answers
+            years = ctx.years_pm or answered
+            return _out(f, None if years is None else str(years), "years of PM experience")
         return _out(f, None, "years of experience with a specific skill")
     if re.search(r"\benglish\b", L):
         return _out(f, _a(ctx, "identity.english_level"), "English level")

@@ -6,27 +6,13 @@ whoever starts it (the schedule, a terminal or the board)."""
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
 
-from . import db, reports, wording
+from . import reports
+from .db import RunInProgress  # noqa: F401  (what a refused Run raises, saying when the running one started)
 from .export import export
 from .scheduler import scheduled_apply_mode
 from .sources import discover, load_fixture
-
-
-class RunInProgress(Exception):
-    """A Run refused because another one is in progress (`run`); the message says when that one started."""
-
-    def __init__(self, run: dict, now: datetime):
-        super().__init__(refusal(run, now))
-        self.run = run
-
-
-def refusal(run: dict, now: datetime) -> str:
-    """Why a Run can't start while `run` is in progress, in plain words."""
-    started = wording.moment(datetime.fromisoformat(run["started_at"]), now)
-    return f"A Run is already in progress: it started {started}. Wait for it to end, then start another."
 
 
 def daily(app, from_file: Path | None = None, mode: str | None = None, scheduled: bool = False) -> dict:
@@ -39,10 +25,7 @@ def daily(app, from_file: Path | None = None, mode: str | None = None, scheduled
     and `report` (the daily report's path)."""
     mode = mode or app.s.get("apply.mode", "dry_run")
     mode, note = scheduled_apply_mode(mode) if scheduled else (mode, None)
-    try:
-        this_run: dict = {"run": app.tracker.start_run(mode), "results": []}
-    except db.RunInProgress as running:
-        raise RunInProgress(running.run, datetime.now()) from None
+    this_run: dict = {"run": app.tracker.start_run(mode), "results": []}  # refused: RunInProgress
     try:
         _steps(app, from_file, mode, note, this_run)
     except BaseException as e:  # never left in progress

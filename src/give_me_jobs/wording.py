@@ -126,8 +126,15 @@ def source(code: str | None) -> str:
 
 
 def run_status(code: str | None) -> str:
-    """Whether a Run is in progress, finished or failed, in plain words."""
+    """How a Run stands, in plain words: in progress, finished, failed (it stopped on an error) or interrupted (its
+    program was cut off before it could end)."""
     return RUN_STATUSES.get(code or "", (code or "unknown").replace("_", " ").capitalize())
+
+
+def run_refused(run: dict, now: datetime) -> str:
+    """Why a Run can't start while `run` is in progress, in plain words."""
+    started = moment(datetime.fromisoformat(run["started_at"]), now)
+    return f"A Run is already in progress: it started {started}. Wait for it to end, then start another."
 
 
 def day(d: date) -> str:

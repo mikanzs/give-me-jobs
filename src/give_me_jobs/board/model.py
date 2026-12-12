@@ -137,7 +137,7 @@ EVENT_COLUMNS = {  # the columns a Job can be in right after an event of this ki
 }
 
 
-def _could_be_in(event) -> set[str] | None:
+def could_be_in(event) -> set[str] | None:
     """The columns a Job can be in right after this timeline event; None when the event moves nothing."""
     detail = event["detail"] or ""
     if event["kind"] == "evaluated":
@@ -154,7 +154,7 @@ def entered(events: list, where: str) -> datetime | None:
     events that each leave it able to be there. None when no event tells."""
     since = None
     for event in reversed(events):
-        could = _could_be_in(event)
+        could = could_be_in(event)
         if could is None:
             continue
         if where not in could:
@@ -253,11 +253,10 @@ def header(run: dict | None, now: datetime, apply_mode: str = "dry_run") -> dict
     if run["status"] == "in_progress":
         since = f"{started:%H:%M}" if started.date() == now.date() else _moment(started, now)
         return {"run": {"state": "running", "said": f"Running since {since} · {mode}"}, "start": start}
-    if run["status"] == "interrupted":
-        how = "interrupted"
-    else:
+    how = wording.run_status(run["status"]).lower()  # "finished", "failed", "interrupted"
+    if run["status"] != "interrupted":
         ended = datetime.fromisoformat(run["ended_at"]) if run["ended_at"] else started
-        how = f"{run['status']} {_ended(started, ended, now)}"
+        how = f"{how} {_ended(started, ended, now)}"
     shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}"}
     if run["status"] == "failed" and run["detail"]:
         shown["why"] = run["detail"]
@@ -272,16 +271,37 @@ AT = {  # a column -> the stop of the route a Job in it is at, and that stop's n
 SHORT_ENDINGS = {"The posting was taken down": "Taken down", "Withdrawn by you": "Withdrawn"}
 
 
+def placed(row, application) -> tuple[str, bool]:
+    """Where a Job is on the board: its column (or HIDDEN), and whether it was sent (what its route depends on)."""
+    return column(row, application), row["stage"] == "applied"
+
+
+def confirmed(where: str, application) -> bool:
+    """Whether a Job in this column carries the CONFIRMED stamp: it was sent and a confirmation was observed."""
+    return where in SENT and application is not None and application["submission_status"] == "Submitted"
+
+
+def stop_at(where: str, sent: bool) -> int:
+    """Which stop of the route a Job in this column is at. A Closed Job's is where it closed: after Sent when it was
+    sent, else right after Found. A Job behind the toggle, which has no route, is at Found."""
+    if where == HIDDEN:
+        return 0
+    if where == "closed":
+        return STOPS.index("Offer") if sent else STOPS.index("Qualified")
+    return AT[where][0]
+
+
 def route(where: str, sent: bool) -> list[dict]:
     """A Job's route of stops, each passed, current or future (board-design 08). A Closed Job's route ends where it
-    closed: after Sent when it was sent, else right after Found, at a stop that is closed rather than current (06:
-    current is what to act on next, and a Closed Job has nothing left to do). Jobs behind the toggle have none."""
+    closed (see `stop_at`), at a stop that is closed rather than current (06: current is what to act on next, and a
+    Closed Job has nothing left to do). Jobs behind the toggle have none."""
     if where == HIDDEN:
         return []
+    at = stop_at(where, sent)
     if where == "closed":
-        (at, name), stops = ((4, "Closed"), STOPS) if sent else ((1, "Closed"), STOPS[:2])
+        name, stops = "Closed", STOPS if sent else STOPS[:at + 1]
     else:
-        (at, name), stops = AT[where], STOPS
+        name, stops = AT[where][1], STOPS
     here = "closed" if where == "closed" else "current"
     return [{"stop": name if i == at and name else stop,
              "state": "passed" if i < at else here if i == at else "future"} for i, stop in enumerate(stops)]
@@ -320,7 +340,7 @@ def board(tracker, settings, now: datetime) -> dict:
     columns = {key: [] for key, _, _ in [*COLUMNS, (HIDDEN, None, None)]}
     for row in tracker.jobs():
         application = applications.get(row["uid"])
-        where = column(row, application)
+        where, sent = placed(row, application)
         card = _card(row, settings, now)
         short_need = None
         if where == "needs_you":
@@ -331,11 +351,11 @@ def board(tracker, settings, now: datetime) -> dict:
             card["reason"] = dropped(row, settings)
         if where != HIDDEN:
             _times(card, where, timelines.get(row["uid"], []), application, now)
-            card["route"] = route(where, row["stage"] == "applied")
+            card["route"] = route(where, sent)
             shown = status(where, card, short_need)
             if shown:
                 card["status"] = shown
-            if where in SENT and application and application["submission_status"] == "Submitted":
+            if confirmed(where, application):
                 card["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp
         columns[where].append(card)
     return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),

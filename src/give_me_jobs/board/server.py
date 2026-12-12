@@ -81,6 +81,15 @@ class BoardServer(ThreadingHTTPServer):
         self.settings = read_settings(self.settings.root)
         return self.settings
 
+    @contextmanager
+    def tracker(self):
+        """The workspace's tracker, open for one use only (a request, a check)."""
+        tracker = Tracker(self.settings.data_dir / "tracker.db")
+        try:
+            yield tracker
+        finally:
+            tracker.close()
+
     def server_close(self):
         super().server_close()
         self.changes.close()
@@ -184,14 +193,9 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
     # ------------------------------------------------------------ what every handler shares
-    @contextmanager
     def _tracker(self):
         """The workspace's tracker, open for this request only."""
-        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
-        try:
-            yield tracker
-        finally:
-            tracker.close()
+        return self.server.tracker()
 
     def _read_body(self) -> bytes | None:
         """The request's body as it came (empty when there is none), or None when it is larger than the board reads

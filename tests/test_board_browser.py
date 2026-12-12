@@ -89,7 +89,7 @@ def test_rows_expand_in_place_open_their_detail_filter_by_stage_and_drag_onto_an
             expect(card.get_by_label("Move to")).to_be_visible()
             expect(toggle).to_have_attribute("aria-expanded", "true")
             expect(detail).not_to_be_visible()
-            card.locator(".more").get_by_text("Submitted 2 weeks ago").click()  # anywhere on the row
+            card.locator(".more").get_by_text(re.compile("^Posted ")).click()  # anywhere on the row
             expect(card.get_by_label("Move to")).to_be_hidden()
             expect(toggle).to_have_attribute("aria-expanded", "false")
 
@@ -170,6 +170,54 @@ def test_a_card_moves_from_the_keyboard_without_dragging(app, sample_jobs, board
             browser.close()
 
     assert board.card("Acme AI")[0] == "In process"
+
+
+def test_an_expanded_row_is_short_and_leaves_the_rest_of_its_reasons_to_the_detail(app, sample_jobs, board):
+    """board-design 04: an expanded row puts "Move to" before the reasons, shows the two strongest strengths and the
+    first lacking item, then "N more in the detail", which opens the detail and leaves the row as it was. The posting
+    date shows once. A row with no Fit score explanation shows no reasons at all."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
+    app.evaluate()
+    _, acme = board.card("Acme AI")
+    assert (len(acme["strengths"]), len(acme["lacking"])) == (3, 2)  # the sample: three strengths, two lacking
+    uid = job_of(app, "PayLatam")["uid"]
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Interview",
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied", fit_score=None, fit_breakdown=None, fit_explanation=None)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            detail = page.locator("#detail")
+            card = page.get_by_role("region", name="Qualified", exact=True).locator(".card").filter(has_text="Acme AI")
+            toggle = card.get_by_role("button", name="Acme AI Senior Product Manager, AI Platform", exact=True)
+            toggle.click()
+            more = card.locator(".more")
+            expect(more.get_by_label("Move to")).to_be_visible()
+            expect(more).to_have_text(re.compile(r"^\s*Move to.*Why 91.*", re.S))  # Move to first, then the reasons
+            expect(more.locator(".strength")).to_have_text([acme["strengths"][0], acme["strengths"][1]])
+            expect(more.locator(".lacking")).to_have_text([acme["lacking"][0]])
+            expect(card.get_by_text(re.compile("Posted"))).to_have_count(1)
+            expect(card.get_by_text("In this column for less than an hour")).to_be_visible()
+
+            more.get_by_role("button", name="2 more in the detail", exact=True).click()
+            expect(detail).to_be_visible()
+            expect(detail).to_contain_text("Fit score breakdown")
+            detail.get_by_role("button", name="Close").click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+
+            sent = page.get_by_role("region", name="In process", exact=True).locator(".card")
+            sent.get_by_text("Product Manager, Payments Platform").click()
+            expect(sent.get_by_label("Move to")).to_be_visible()
+            expect(sent.get_by_text("Response: Interview")).to_be_visible()
+            expect(sent.get_by_role("heading", name=re.compile("^Why"))).to_have_count(0)
+            expect(sent.get_by_text(re.compile("more in the detail"))).to_have_count(0)
+            expect(sent.get_by_text(re.compile("Submitted today"))).to_have_count(1)
+        finally:
+            browser.close()
 
 
 def test_finish_setup_is_one_line_whose_steps_open_and_close_and_stay_as_left(app, sample_jobs, board):

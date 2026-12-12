@@ -16,10 +16,10 @@ See spec: Board design (Cards and detail; Implementation Decisions).
 
 **Status:** claimed
 
-- [ ] "Move to" comes before the reasons
-- [ ] Two strengths and one lacking item at most, with "N more in the detail" opening the detail
-- [ ] The browser smoke test's expand and Move to steps still pass
-- [ ] Design check done
+- [x] "Move to" comes before the reasons
+- [x] Two strengths and one lacking item at most, with "N more in the detail" opening the detail
+- [x] The browser smoke test's expand and Move to steps still pass
+- [x] Design check done
 
 ## Comments
 

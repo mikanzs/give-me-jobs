@@ -368,6 +368,8 @@ def board(tracker, settings, now: datetime) -> dict:
         card["moves"], unmovable = moves.where_to(row, where)  # board-moves 02
         if unmovable:
             card["unmovable"] = unmovable
+        if moves.can_apply_yourself(row, where):
+            card["apply_yourself"] = True  # board-moves 07: the "I'll apply myself" button
         columns[where].append(card)
     return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),
             "columns": [{"key": key, "name": name, "side": side, "cards": columns[key]} for key, name, side in COLUMNS],

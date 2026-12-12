@@ -20,12 +20,14 @@ filters the rows. Drag a row onto a stage, or use Move to on an opened row, to r
 the stages the row can't go to are dimmed, and Move to lists only the stages it can go to. You can:
 - hold a Qualified Job in Review, so the agent doesn't apply yet;
 - rescue a Low fit Job into Review;
-- take any Job you haven't applied to as yours to apply on the employer's site (Needs you);
+- take any Job you haven't applied to as yours to apply on the employer's site (Needs you); a Job already waiting
+  in Needs you (Blocked, or its Cover letter a draft) has an **I'll apply myself** button for that;
 - close it as not interested;
 - record a Response, an Offer, or how it ended, including an Offer accepted or declined.
 
 A stage you chose stays when the scores are worked out again. The result shows in a notice in the corner, whose
-**Undo** puts the Job back where it was. A Job you closed can also be moved back later.
+**Undo** puts the Job back where it was: for a Job you moved, Undo is the only way back. A Job you closed (or that
+expired) can also be moved back from Closed later.
 Each Run closes a Job you haven't applied to once its posting is older than your limit, as Expired (Preferences:
 "Close Jobs not applied to after", 30 days by default); the header says how many, and you can move one back.
 It runs on your computer only (http://127.0.0.1:5627/, or the next free port), loads nothing from the internet, and

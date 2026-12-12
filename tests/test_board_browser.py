@@ -583,3 +583,37 @@ def test_not_interested_asks_first_then_closes_the_job_and_undo_brings_it_back(a
             browser.close()
 
     assert board.card("Acme AI")[0] == "Closed"
+
+
+def test_i_will_apply_myself_makes_a_blocked_job_yours_and_undo_puts_it_back(app, sample_jobs, board):
+    """board-moves 07: a Job already waiting in Needs you (here Blocked) has an "I'll apply myself" button on the open
+    row and in the detail; the notice says it is yours now and its Undo puts the Job back. A drag back can't."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    app.tracker.update_job(uid, stage="blocked", notes="site requires an account login")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            row = page.locator(".card").filter(has_text="Acme AI")
+            row.locator(".card-toggle").first.click()
+            row.get_by_role("button", name="I'll apply myself").click()
+
+            notice = page.locator("#notices .notice")
+            expect(notice).to_contain_text("Acme AI is yours to apply to on the employer's site")
+            expect(row.get_by_role("button", name="I'll apply myself")).to_have_count(0)
+            notice.get_by_role("button", name="Undo").click()
+            expect(notice).to_contain_text("Put Acme AI back in Needs you")
+
+            page.locator(".card").filter(has_text="Acme AI").get_by_role("button", name="Open the full detail").click()
+            page.locator("#detail").get_by_role("button", name="I'll apply myself").click()
+            expect(page.locator("#detail")).to_be_hidden()
+            expect(page.locator("#notices .notice").last).to_contain_text("is yours to apply to")
+        finally:
+            browser.close()
+
+    assert app.tracker.job(uid)["stage"] == "manual"

@@ -40,14 +40,16 @@ class NeedsDetail(Refused):
 
 
 def request(settings, body: dict) -> tuple[int, dict]:
-    """The board's answer to a card the page dragged, {"card", "to", and the detail the move needs, if any}: the
-    HTTP status and what the page reads (the column the card is in now, or why the move was refused)."""
+    """The board's answer to a card the page moved: {"card", "to", and the detail the move needs, if any}; or
+    {"card", "undo": true}, the notice's Undo; or {"card", "apply_yourself": true}, the "I'll apply myself" button.
+    The HTTP status and what the page reads (the column the card is in now, or why the move was refused)."""
     tracker = Tracker(settings.data_dir / "tracker.db")
     try:
         actions = Actions(settings, tracker)
+        before = model.card(tracker, body.get("card"))
         column = move(tracker, actions, body.get("card"), body.get("to"), body)
-        way = back(model.card(tracker, body.get("card")))  # a move that can be undone says how: putting it back
-        return 200, {"column": column, **({"back": way} if way else {})}
+        way = None if _puts_back(before, body) else back(model.card(tracker, body.get("card")))
+        return 200, {"column": column, **({"back": way} if way else {})}  # an undoable move says how: Undo
     except NeedsDetail as needs:
         asked = {"choices": [{"key": k, "label": v} for k, v in needs.choices.items()]} if needs.choices else {}
         return 409, {"error": str(needs), "needs": needs.field, **asked}
@@ -55,6 +57,17 @@ def request(settings, body: dict) -> tuple[int, dict]:
         return 409, {"error": str(refused)}
     finally:
         tracker.close()
+
+
+def _puts_back(row, body: dict) -> bool:
+    """Whether this request put the Job back where it was (Undo, or a reopen from Closed): that has no Undo itself."""
+    return body.get("undo") is True or (row is not None and row["stage"] == "closed" and body.get("to") == back(row))
+
+
+def can_apply_yourself(row, where: str) -> bool:
+    """Whether a row can take "I'll apply myself" (board-moves 07): a Job already waiting in Needs you (Blocked, or its
+    Cover letter a draft) that isn't Manual, so it can't be dragged there."""
+    return where == "needs_you" and row["stage"] != "manual"
 
 
 def _choice(field: str, given, choices: dict[str, str], reason: str) -> str:
@@ -72,7 +85,7 @@ def back(row) -> str | None:
 
 def _allowed(row, where: str, to) -> None:
     """Refuses a move the Candidate can't make, saying why. They can:
-    - put a Job they moved or closed back where it was;
+    - move a Job they closed back where it was (one they moved goes back only through Undo, see `move`);
     - put a Qualified or Low fit Job in Review, and any Job before submitting in Manual (Needs you);
     - move a Job before submitting (Low fit included) into Closed, as not interested;
     - move an Unconfirmed or a Manual one into Submitted;
@@ -81,10 +94,10 @@ def _allowed(row, where: str, to) -> None:
         raise Refused("The board has no such column. Reload the board and try again.")
     if to == where:
         raise Refused(f"It is already in {TARGETS[to]}.")
-    if to == back(row):
-        return  # back where it was before the Candidate moved or closed it
+    if row["stage"] == "closed" and to == back(row):
+        return  # reopened where it was before the Candidate closed it (or a Run closed it as Expired)
     if to == model.HIDDEN:
-        raise Refused("Only a Job you moved out of Low fit can go back there.")
+        raise Refused("Only Undo puts a Job back in Low fit, right after you moved it out.")
     if where == model.HIDDEN:
         if row["stage"] != "low_fit":
             raise Refused("Filtered-out and not yet scored Jobs are never applied to: their rows can't be moved.")
@@ -135,8 +148,19 @@ def move(tracker, actions: Actions, key, to, details: dict) -> str:
         raise Refused(model.GONE)
     uid = row["uid"]
     where = model.column(row, tracker.application(uid))
+    if details.get("undo") is True:  # the notice's Undo: back where it was, whatever the stages allow
+        if back(row) is None:
+            raise Refused("There's nothing to undo: this Job is where the agent put it.")
+        actions.put_back(uid)
+        return TARGETS[model.column(tracker.job(uid), tracker.application(uid))]
+    if details.get("apply_yourself") is True:  # board-moves 07
+        if not can_apply_yourself(row, where):
+            raise Refused("Only a Job waiting in Needs you can be yours to apply to with this button: move it to "
+                          "Needs you instead.")
+        actions.place(uid, "manual")
+        return TARGETS[model.column(tracker.job(uid), tracker.application(uid))]
     _allowed(row, where, to)
-    if to == back(row):
+    if row["stage"] == "closed" and to == back(row):
         actions.put_back(uid)
     elif to in YOURS and where in CAN_PLACE[to]:
         actions.place(uid, YOURS[to])

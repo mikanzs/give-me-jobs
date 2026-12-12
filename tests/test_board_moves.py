@@ -27,6 +27,18 @@ def _move(board, company: str, to: str, **details):
     return board.change("/api/move", {"card": card["key"], "to": to, **details})
 
 
+def _undo(board, company: str):
+    """The notice's Undo for the company's card: puts the Job back where it was."""
+    _, card = board.card(company)
+    return board.change("/api/move", {"card": card["key"], "undo": True})
+
+
+def _apply_yourself(board, company: str):
+    """The row's "I'll apply myself" button (board-moves 07)."""
+    _, card = board.card(company)
+    return board.change("/api/move", {"card": card["key"], "apply_yourself": True})
+
+
 def _show(uid: str) -> str:
     result = gmj_in_process("show", uid[:8])
     assert result.exit_code == 0, result.output
@@ -316,7 +328,7 @@ IMPOSSIBLE = {  # a card in a column, the move -> why it is refused
     "a low-fit one into Offer": ({"stage": "low_fit"}, None, "offer",
                                  "A Low fit Job can go to Review, to Needs you to apply yourself, or to Closed."),
     "a Qualified one back behind the toggle": ({"stage": "qualified"}, None, "hidden",
-                                               "Only a Job you moved out of Low fit can go back there."),
+                                               "Only Undo puts a Job back in Low fit, right after you moved it out."),
 }
 
 
@@ -440,11 +452,12 @@ def test_holding_a_qualified_job_in_review_keeps_the_agent_off_it_until_you_put_
 
     assert (held.status_code, held.json()) == (200, {"column": "Review", "back": "qualified"})
     assert board.card("Acme AI")[0] == "Review"
-    assert board.card("Acme AI")[1]["moves"] == ["qualified", "needs_you", "closed"]
+    assert board.card("Acme AI")[1]["moves"] == ["needs_you", "closed"]  # back only through Undo (07)
     assert app.apply_queue("auto") == []  # the agent applies only to Qualified Jobs
     assert _timeline(board)[-1] == "You moved it to Review"
+    assert _move(board, "Acme AI", "qualified").status_code == 409
 
-    released = _move(board, "Acme AI", "qualified")
+    released = _undo(board, "Acme AI")
 
     assert (released.status_code, released.json()) == (200, {"column": "Qualified"})
     assert board.card("Acme AI")[0] == "Qualified"
@@ -468,9 +481,10 @@ def test_a_low_fit_job_you_rescue_goes_to_review_and_can_go_back(app, sample_job
     rescued = _move(board, "Acme AI", "review")
 
     assert (rescued.status_code, rescued.json()) == (200, {"column": "Review", "back": "hidden"})
-    assert board.card("Acme AI")[1]["moves"] == ["needs_you", "closed", "hidden"]
+    assert board.card("Acme AI")[1]["moves"] == ["needs_you", "closed"]
     assert _timeline(board)[-1] == "You moved it to Review"
-    assert _move(board, "Acme AI", "hidden").json() == {"column": "Low fit"}
+    assert _move(board, "Acme AI", "hidden").status_code == 409  # back only through Undo (07)
+    assert _undo(board, "Acme AI").json() == {"column": "Low fit"}
     assert board.card("Acme AI")[0] == "hidden"
 
 
@@ -488,7 +502,8 @@ def test_any_job_before_submitting_can_be_yours_to_apply_to_on_their_site(app, s
     assert app.tracker.job(uid)["stage"] == "manual"
     assert app.apply_queue("auto") == []
     assert _timeline(board)[-1] == "You moved it to Manual: you apply on the employer's site yourself"
-    assert _move(board, "Acme AI", stage).status_code == 200
+    assert _move(board, "Acme AI", stage).status_code == 409  # back only through Undo (07)
+    assert _undo(board, "Acme AI").status_code == 200
     assert app.tracker.job(uid)["stage"] == start
 
 
@@ -500,9 +515,9 @@ def test_a_job_you_closed_as_not_interested_goes_back_where_it_was(app, sample_j
 
     reopened = _move(board, "Acme AI", "review")
 
-    assert (reopened.status_code, reopened.json()) == (200, {"column": "Review", "back": "qualified"})
+    assert (reopened.status_code, reopened.json()) == (200, {"column": "Review"})  # a put back has no Undo
     assert _timeline(board)[-1] == "You put it back in Review"
-    assert _move(board, "Acme AI", "qualified").status_code == 200  # still yours to release from Review
+    assert "qualified" not in board.card("Acme AI")[1]["moves"]
 
 
 def test_a_job_whose_posting_was_taken_down_stays_closed(app, sample_jobs, board):
@@ -541,3 +556,47 @@ def test_only_an_offer_closes_as_accepted_or_declined(app, sample_jobs, board):
 
     assert [c["key"] for c in asked.json()["choices"]] == ["rejected", "withdrawn"]
     assert _move(board, "Acme AI", "closed", ended="accepted").status_code == 409
+
+
+def test_undo_with_nothing_to_undo_is_refused(app, sample_jobs, board):
+    tracked(app, sample_jobs)
+
+    undone = _undo(board, "Acme AI")
+
+    assert (undone.status_code, undone.json()) == (409, {"error": "There's nothing to undo: this Job is where the "
+                                                                  "agent put it."})
+
+
+# board-moves 07: "I'll apply myself" for a Job already in Needs you that isn't Manual
+@pytest.mark.parametrize("stage,letter,was", [("blocked", "", "Blocked"), ("prepared", "draft", "Ready")])
+def test_a_job_waiting_in_needs_you_can_become_yours_to_apply_to_and_undo_puts_it_back(
+        app, sample_jobs, board, stage, letter, was):
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, stage=stage, notes="site requires an account login" if stage == "blocked" else "",
+                           cover_letter="")
+    if letter:
+        app.tracker.update_job(uid, cover_letter="draft")
+    column, card = board.card("Acme AI")
+    assert (column, card.get("apply_yourself")) == ("Needs you", True)
+
+    mine = _apply_yourself(board, "Acme AI")
+
+    assert (mine.status_code, mine.json()) == (200, {"column": "Needs you", "back": "needs_you"})
+    assert app.tracker.job(uid)["stage"] == "manual"
+    assert "apply_yourself" not in board.card("Acme AI")[1]
+    assert "submitted" in board.card("Acme AI")[1]["moves"]
+    assert _timeline(board)[-1] == "You moved it to Manual: you apply on the employer's site yourself"
+
+    assert _undo(board, "Acme AI").json() == {"column": "Needs you"}
+    assert app.tracker.job(uid)["stage"] == stage
+    assert _timeline(board)[-1] == f"You put it back in {was}"
+
+
+def test_only_a_job_waiting_in_needs_you_gets_i_will_apply_myself(app, sample_jobs, board):
+    tracked(app, sample_jobs)
+    assert "apply_yourself" not in board.card("Acme AI")[1]  # Qualified: Move to offers Needs you instead
+
+    refused = _apply_yourself(board, "Acme AI")
+
+    assert refused.status_code == 409
+    assert board.card("Acme AI")[0] == "Qualified"

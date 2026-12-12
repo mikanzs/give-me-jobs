@@ -44,8 +44,8 @@ Separately, **the test suite takes about 16 minutes**, which slows every ticket 
   |---|---|---|
   | Low fit | Review | "Let me look at it anyway." The Candidate overrules the score. |
   | Qualified | Review | "Hold it, I want to look first." The agent won't prepare it or apply to it. |
-  | Review (held from Qualified) | Qualified | "Release the hold." The agent handles it again. |
-  | Any stage before submitting (Low fit included) | Manual (in Needs you) | "I'll apply on their site myself." |
+  | Review (held from Qualified) | Qualified | "Release the hold." The agent handles it again. Through Undo only (ticket 07). |
+  | Any stage before submitting (Low fit included) | Manual (in Needs you) | "I'll apply on their site myself." A Job already in Needs you uses the "I'll apply myself" button (ticket 07). |
   | Closed as Not interested or Expired | Back | Undo: the Job returns to the stage it left. |
   | Offer | Closed | Two new endings: "Offer accepted" and "Offer declined". |
 
@@ -179,7 +179,9 @@ Separately, **the test suite takes about 16 minutes**, which slows every ticket 
     covers the header or the Run status. At most three stack; the oldest goes first.
   - **Errors:** role=alert, stay until closed with × or Esc.
   - **Successes:** role=status, fade after about 6 seconds, paused while hovered or focused. A success of a
-    before-submitting move carries Undo, which makes the reverse move through the same move endpoint.
+    before-submitting move carries Undo, which puts the Job back through the same move endpoint. For a Job the
+    Candidate moved (held, rescued, taken as Manual), Undo is the only way back (the Candidate's decision,
+    2026-12-12, ticket 07); a closed Job can still be moved back from Closed.
   - **Moves after submitting** (Responses, Offers, endings) have no Undo: the Candidate moves the row again, which
     keeps the Application's history honest.
   - **Style:** follows DESIGN.md (Ink Edge, Flat Rows, no shadow-heavy card; yellow is reserved for the next action,

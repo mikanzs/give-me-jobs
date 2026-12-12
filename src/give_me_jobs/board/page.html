@@ -428,9 +428,9 @@
   #run-ask-title, #not-interested-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
   #run-ask-said, #not-interested-ask-said { margin: 0 0 var(--space-3); }
   #not-interested-ask-close { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
-  .not-interested { justify-self: start; min-height: var(--target); color: var(--muted); }
-  .not-interested:hover { color: var(--ink); border-color: var(--muted); }
-  .detail-actions { display: flex; margin: var(--space-3) 0 0; }
+  .not-interested, .apply-yourself { justify-self: start; min-height: var(--target); color: var(--muted); }
+  .not-interested:hover, .apply-yourself:hover { color: var(--ink); border-color: var(--muted); }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
   #run-ask-start { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
   #run-ask-start:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
   @media (max-width: 600px) {
@@ -1621,6 +1621,21 @@ function notInterestedButton(card, where) {
   return button;
 }
 
+/* board-moves 07: "I'll apply myself" makes a Job already waiting in Needs you (Blocked, or its Cover letter a draft)
+   the Candidate's to apply to on the employer's site. Undoable from its notice, so nothing is asked first. */
+function applyYourselfButton(card) {
+  if (!card.apply_yourself) return null;
+  const button = el("button", "apply-yourself", "I'll apply myself");
+  button.type = "button";
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    const detail = document.getElementById("detail");
+    if (detail.open) detail.close();
+    move({card: card.key, apply_yourself: true}, `Apply to ${card.company} yourself`);
+  });
+  return button;
+}
+
 function askNotInterested(card) {
   askedAbout = card;
   document.getElementById("not-interested-ask-title").textContent = `Close ${card.company} – ${card.title}?`;
@@ -1654,6 +1669,8 @@ function moreOf(card, where, age, reasonShown) {
   if (card.sent && card.sent !== age) act.append(el("div", "line", card.sent));
   if (card.posted && card.sent && card.sent === age) act.append(posted(card.posted));  /* card-glance 03 */
   if (card.in_column) act.append(el("div", "line", card.in_column));
+  const yours = applyYourselfButton(card);  /* board-moves 07 */
+  if (yours) act.append(yours);
   const notInterested = notInterestedButton(card, where);  /* board-moves 05 */
   if (notInterested) act.append(notInterested);
   if (act.childElementCount) more.append(act);
@@ -1977,7 +1994,7 @@ function allRows() {  /* every row the board drew: in the stages, and behind the
   return latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
 }
 
-const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail", ".not-interested"];  // what in a card can hold the focus
+const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail", ".not-interested", ".apply-yourself"];  // what in a card can hold the focus
 
 function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
   const active = document.activeElement;
@@ -2229,10 +2246,10 @@ function renderDetail(detail) {
   summary.push(links);
   const row = allRows().find(c => c.key === detailKey);
   const where = row && (latest.columns.find(c => c.cards.includes(row)) || {key: "hidden"}).key;
-  const notInterested = row && notInterestedButton(row, where);  /* board-moves 05 */
-  if (notInterested) {
+  const buttons = row ? [applyYourselfButton(row), notInterestedButton(row, where)].filter(Boolean) : [];
+  if (buttons.length) {  /* board-moves 05 and 07 */
     const actions = el("div", "detail-actions");
-    actions.append(notInterested);
+    actions.append(...buttons);
     summary.push(actions);
   }
   document.getElementById("detail-summary").replaceChildren(...summary);
@@ -2336,7 +2353,7 @@ document.querySelector("main").addEventListener("click", event => {  /* card-gla
   if (!card || !card.dataset.key) return;
   if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
   else if (event.target.closest(".more-in-detail")) openDetail(card.dataset.key, "detail-why");  /* 04, 06 */
-  else if (!event.target.closest(".move-to, a, .not-interested")) toggleCard(card);  // the toggle button's Enter and Space click too
+  else if (!event.target.closest(".move-to, a, .not-interested, .apply-yourself")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
 
@@ -2466,9 +2483,11 @@ async function move(change, title, {undoing = false} = {}) {
     if (ask.open) ask.close();
     await load();
     const name = row ? row.company : "the Job";
-    const undo = moved.back && !undoing
-      ? () => move({card: change.card, to: moved.back}, `Put ${name} back`, {undoing: true}) : null;
-    notify(undoing ? `Put ${name} back in ${moved.column}` : `Moved ${name} to ${moved.column}`, {undo});
+    const undo = moved.back && !undoing  /* board-moves 07: Undo is the only way back for a Job you moved */
+      ? () => move({card: change.card, undo: true}, `Put ${name} back`, {undoing: true}) : null;
+    const said = undoing ? `Put ${name} back in ${moved.column}`
+      : change.apply_yourself ? `${name} is yours to apply to on the employer's site` : `Moved ${name} to ${moved.column}`;
+    notify(said, {undo});
   } catch (error) {
     const said = error.data || {};
     if (said.needs) return askFor(change, title, said);

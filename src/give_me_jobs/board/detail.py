@@ -156,7 +156,7 @@ def _drafted(detail: str) -> str:
     return f'The AI drafted an answer to "{question}", checked against your Fact bank'
 
 
-PLACES = {"qualified": "Qualified", "review": "Review", "prepared": "Ready", "blocked": "Needs you",
+PLACES = {"qualified": "Qualified", "review": "Review", "prepared": "Ready", "blocked": "Blocked",
           "manual": "Manual: you apply on the employer's site yourself", "low_fit": "Low fit"}
 """A stage the Candidate moved a Job to, or put it back in, as its timeline says it."""
 

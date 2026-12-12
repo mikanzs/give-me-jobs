@@ -14,6 +14,7 @@ paths:
 search:
   freshness_days: 7            # preferred window
   max_age_days: 14             # older jobs are dropped unless the posting has no date
+  expire_after_days: 30        # a tracked Job not applied to is closed as Expired once its posting is older than this
   sources:                     # turn sources on/off
     company_boards: true       # Greenhouse / Lever / Ashby / Workable / SmartRecruiters from config/companies.yaml
     remotive: true             # https://remotive.com (API: please keep to a few calls per day; attribution required)

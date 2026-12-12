@@ -7,7 +7,7 @@ import hashlib
 from datetime import date, datetime
 
 from .. import cover_letter, records, wording
-from ..actions import NOT_INTERESTED
+from ..actions import EXPIRED, NOT_INTERESTED
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
@@ -96,6 +96,8 @@ def ended(row, application) -> str:
         return wording.status(status)
     if (row["notes"] or "").strip() == NOT_INTERESTED:
         return "Not interested"
+    if (row["notes"] or "").strip() == EXPIRED:
+        return "Expired"
     return "The posting was taken down"
 
 
@@ -259,7 +261,9 @@ def header(run: dict | None, now: datetime, apply_mode: str = "dry_run") -> dict
     if run["status"] != "interrupted":
         ended = datetime.fromisoformat(run["ended_at"]) if run["ended_at"] else started
         how = f"{how} {_ended(started, ended, now)}"
-    shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}"}
+    expired = (run.get("counts") or {}).get("expired", 0)  # board-moves 06
+    gone = f" · {_plural(expired, 'Job')} expired" if expired else ""
+    shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}{gone}"}
     if run["status"] == "failed" and run["detail"]:
         shown["why"] = run["detail"]
     return {"run": shown, "start": start}

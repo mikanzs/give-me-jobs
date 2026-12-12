@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
 from .. import cover_letter, records, wording
-from ..actions import BY_YOU, NOT_INTERESTED
+from ..actions import BY_YOU, EXPIRED, NOT_INTERESTED
 from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
 from ..explanation import GAP_WORDS, METHOD_WORDS, fit_of
@@ -143,6 +143,8 @@ def _status(detail: str) -> str:
 def _closed(detail: str) -> str:
     if detail.strip() == NOT_INTERESTED:
         return "Closed: you're not interested"
+    if detail.startswith(EXPIRED):  # "expired, posted 31 days ago"
+        return f"Closed: {detail.strip()}"
     return f"Closed: the posting was taken down ({detail})" if detail else "Closed: the posting was taken down"
 
 

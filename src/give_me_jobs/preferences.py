@@ -21,7 +21,7 @@ import yaml
 
 from . import answers, llm, scheduler, scoring, wording
 from .apply import fields as form_fields
-from .config import MAX_AGE_DAYS, MAX_PER_DAY, Schedule, Settings, Thresholds, read_settings, write_yaml
+from .config import EXPIRE_AFTER_DAYS, MAX_AGE_DAYS, MAX_PER_DAY, Schedule, Settings, Thresholds, read_settings, write_yaml
 from .textutil import fold
 
 LOCAL = Path("config") / "settings.local.yaml"  # the Candidate's own Preferences, inside the workspace
@@ -407,6 +407,10 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
         Field("max_age_days", "search.max_age_days", "Freshness: oldest posting to consider (days)", "number",
               MAX_AGE_DAYS,
               "Older postings are filtered out, unless the posting has no date.", 1, 365),
+        Field("expire_after_days", "search.expire_after_days", "Close Jobs not applied to after (days)", "number",
+              EXPIRE_AFTER_DAYS,
+              "Each Run closes a Job you haven't applied to once its posting is older than this, as Expired. "
+              "You can move it back from Closed.", 7, 365),
         Field("apply_threshold", "scoring.apply_threshold", "Qualified at a Fit score of at least", "number",
               Thresholds().apply, "Only Qualified Jobs are applied to.", 0, 100),
         Field("review_threshold", "scoring.review_threshold", "Review queue at a Fit score of at least", "number",

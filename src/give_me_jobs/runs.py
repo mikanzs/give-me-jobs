@@ -40,6 +40,7 @@ def _steps(app, from_file: Path | None, mode: str, note: str | None, this_run: d
     this_run["fetched"] = len(jobs)
     this_run["ingest"] = app.ingest(jobs, this_run["run"])
     this_run["evaluate"] = app.evaluate()
+    this_run["expire"] = app.expire()  # board-moves 06: before applying, so an expired Job is never applied to
     if this_run["evaluate"].get("status") != "onboarding_needed":  # refused: nothing to prepare or apply yet
         this_run["rescore"] = app.rescore()  # the Jobs scored from a Fact bank, answers or Preferences since changed
         this_run["apply_mode_note"] = note
@@ -76,6 +77,7 @@ def _counts(this_run: dict) -> dict:
             "evaluated": ev.get("evaluated", 0), "qualified": len(ev.get("qualified", [])),
             "review": len(ev.get("review", [])), "low_fit": ev.get("low_fit", 0), "filtered": ev.get("filtered", 0),
             "rescored": len(rescore.get("rescored", [])), "rechecked": len(rescore.get("rechecked", [])),
+            "expired": len(this_run.get("expire") or []),
             "outcomes": dict(Counter(r["status"] for _, r in this_run["results"]))}
 
 

@@ -148,9 +148,12 @@ A Job that has ended:
 - rejected, or withdrawn by the candidate;
 - an Offer the candidate accepted or declined;
 - dismissed by the candidate as **not interested** (never applied to);
+- **expired**: not applied to, and its posting grew older than the candidate's limit (Preferences, 30 days by
+  default), so a Run closed it;
 - or the posting was taken down.
 
-A Job the candidate dismissed can be put back where it was. One whose posting was taken down stays Closed.
+A Job the candidate dismissed, or one that expired, can be put back where it was. One whose posting was taken down
+stays Closed.
 
 ## Operating modes
 

@@ -96,6 +96,9 @@ def daily(app, run: dict | None = None) -> Path:
     if app.llm.unavailable_reason:
         L.append(f"- AI unavailable for the rest of this Run ({app.llm.unavailable_reason}): "
                  "rules-based scoring used from then on")
+    if run.get("expire"):
+        L.append(f"- Expired (not applied to, posted more than {app.s.expire_after_days} days ago): "
+                 f"**{len(run['expire'])}**")
     thresholds = app.s.thresholds
     L.append(f"- Qualified (eligible + score ≥ {thresholds.apply}): **{len(qualified)}**")
     L.append(f"- In review queue ({thresholds.review}-{thresholds.apply - 1} or eligibility to verify): "

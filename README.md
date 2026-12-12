@@ -26,6 +26,8 @@ the stages the row can't go to are dimmed, and Move to lists only the stages it 
 
 A stage you chose stays when the scores are worked out again. The result shows in a notice in the corner, whose
 **Undo** puts the Job back where it was. A Job you closed can also be moved back later.
+Each Run closes a Job you haven't applied to once its posting is older than your limit, as Expired (Preferences:
+"Close Jobs not applied to after", 30 days by default); the header says how many, and you can move one back.
 It runs on your computer only (http://127.0.0.1:5627/, or the next free port), loads nothing from the internet, and
 opens the board already running instead of starting another.
 Its **Run now** button starts the same Run as `gmj run-daily`, in your Apply mode (Assisted and Auto ask first); the

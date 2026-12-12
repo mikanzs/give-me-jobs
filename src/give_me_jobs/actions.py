@@ -23,6 +23,9 @@ an application id, an email)."""
 NOT_INTERESTED = "not interested"
 """Why a Job the Candidate dismissed is Closed."""
 
+EXPIRED = "expired"
+"""Why a Job not applied to was closed by a Run: its posting grew older than the Candidate's limit."""
+
 YOU_APPLY = "you apply on the employer's site yourself"
 """The notes of a Job the Candidate chose to apply to themselves (Manual)."""
 
@@ -141,8 +144,9 @@ class Actions:
         back (`put_back`) returns it to where it was."""
         self.close(uid, NOT_INTERESTED)
 
-    def close(self, uid: str, reason: str) -> None:
-        """Closes a Job not applied to, for this reason, keeping where it was so it can be put back."""
+    def close(self, uid: str, reason: str, said: str | None = None) -> None:
+        """Closes a Job not applied to, for this reason (its notes), keeping where it was so it can be put back. The
+        timeline records `said`, or the reason."""
         j = self._job(uid)
         sent = self.tracker.application(j["uid"])
         if j["stage"] == "applied" or (sent and sent["submission_status"] in ("Submitted", "Pending")):
@@ -151,7 +155,7 @@ class Actions:
             raise Refused("This Job is already Closed.")
         was = {"stage": j["stage"], "notes": j["notes"], "placed": placement(j)}
         self.tracker.update_job(j["uid"], stage="closed", notes=reason, reopen=was, placed=None)
-        self.tracker.event(j["uid"], "closed", reason)
+        self.tracker.event(j["uid"], "closed", said or reason)
 
     def place(self, uid: str, stage: str) -> None:
         """The Candidate puts a Job not applied to in Review (to look at it first) or Manual (to apply on the

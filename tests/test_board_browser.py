@@ -320,6 +320,37 @@ def test_the_next_decision_names_the_job_needs_you_lists_first_in_the_chosen_ord
             browser.close()
 
 
+def test_on_a_phone_the_stage_chips_show_needs_you_without_scrolling(app, sample_jobs, board):
+    """Finish review: 390 wide, the stage chip row leaves out the group names (screen readers still hear each group by
+    its name) and Needs you leads its group, as it leads the list, so it shows without scrolling the row; the stage
+    list beside the rows keeps the stages in their order."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest(sample_jobs)
+    app.evaluate()
+    app.tracker.update_job(app.tracker.jobs(stage=["qualified", "review"])[0]["uid"], stage="manual")
+    assert board.columns()["Needs you"] and board.columns()["Qualified"]
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.goto(board.server.url)
+            chip = _stage(page, "Needs you", 1)
+            expect(chip).to_be_visible()
+            shown = chip.bounding_box()
+            assert shown["x"] >= 0 and shown["x"] + shown["width"] <= 390, shown  # in view, the row not scrolled
+            before = page.locator("#stages").get_by_role("group", name="Before submitting", exact=True)
+            expect(before).to_be_attached()
+            assert before.get_by_role("heading").bounding_box()["width"] <= 1  # said, not shown
+            expect(before.get_by_role("button")).to_have_text([re.compile(f"^{name} ") for name in
+                                                              ("Needs you", "Qualified", "Review", "Ready")])
+            page.set_viewport_size({"width": 1280, "height": 800})
+            expect(before.get_by_role("button")).to_have_text([re.compile(f"^{name} ") for name in
+                                                              ("Qualified", "Review", "Ready", "Needs you")])
+        finally:
+            browser.close()
+
+
 def test_run_now_asks_first_in_assisted_mode_then_shows_the_run_running_and_finished(app, workspace, board):
     """board-design 02: with the launcher stubbed (it records the Run starting, as `gmj run-daily` would; no real
     Run starts), Run now asks first in Assisted mode, reads "Running…" while the Run works, and the header says

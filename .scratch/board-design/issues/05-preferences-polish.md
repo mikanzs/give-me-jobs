@@ -16,9 +16,13 @@ See spec: Board design (Preferences).
 
 **Blocked by:** 04
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] One control style for every field, light and dark
 - [x] Companies to watch usable at 390 wide
 - [x] Section index usable at 390 wide
 - [x] Design check done
+
+## Comments
+
+- Built in ed7a842, merged 1dff006. Full suite 999 passed.

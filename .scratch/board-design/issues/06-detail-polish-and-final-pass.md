@@ -28,3 +28,6 @@ See spec: Board design (Cards and detail; Testing Decisions).
     the top strengths and lacking items in the detail, or word the link as the breakdown it opens, with no number.
   - A Closed Job's current stop shows in yellow, which reads as "act now". Use a neutral solid stop for Closed (on rows,
     Latest search and the detail), keeping yellow for what to do next.
+  - (from the 05 review) On phones the closed Apply mode select cuts its text ("Dry run: fill in the forms and capture
+    them, n…"), hiding what the mode does (never submit). Show the chosen mode's meaning in full under the select (or
+    use shorter option labels with the explanation as help text), at 390 wide, light and dark.

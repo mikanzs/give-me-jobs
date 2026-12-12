@@ -422,7 +422,8 @@ class BoardClient:
 
     def __init__(self, server):
         self.server = server
-        self.http = httpx.Client(base_url=server.url, trust_env=False, timeout=10)
+        self.http = httpx.Client(base_url=server.url, trust_env=False, timeout=10,
+                                 verify=False)  # plain http on loopback: no certificate store to load
 
     def get(self, path: str, **kw) -> httpx.Response:
         return self.http.get(path, **kw)
@@ -485,6 +486,9 @@ def texts(node, skip: tuple[str, ...] = ("key",)) -> list[str]:
     return [str(node)]
 
 
+SHUTDOWN_POLL = 0.02  # how often the served board checks for shutdown: the default 0.5 s made every teardown wait
+
+
 @contextmanager
 def serving(workspace: Path, ports: tuple[int, ...] = (0,)):
     """The workspace's board, served in-process on the loopback address (any free port by default) until the block
@@ -492,7 +496,7 @@ def serving(workspace: Path, ports: tuple[int, ...] = (0,)):
     from give_me_jobs.board import server
     from give_me_jobs.config import load_settings
     served = server.start(load_settings(workspace), ports=list(ports))
-    threading.Thread(target=served.serve_forever, daemon=True).start()
+    threading.Thread(target=served.serve_forever, kwargs={"poll_interval": SHUTDOWN_POLL}, daemon=True).start()
     client = BoardClient(served)
     try:
         yield client

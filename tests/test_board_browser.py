@@ -12,7 +12,8 @@ import pytest
 from helpers import chromium_ok, day_words, job_of
 
 
-pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")]
 
 COLUMNS = ["Qualified", "Review", "Ready", "Needs you", "Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
 

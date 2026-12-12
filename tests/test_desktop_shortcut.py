@@ -131,6 +131,7 @@ def test_the_shortcut_starts_the_board_from_this_folder_with_no_console_window(a
     assert link["arguments"] == "-m give_me_jobs.cli ui"  # the same entry point as `gmj ui`
 
 
+@pytest.mark.slow
 def test_launching_the_shortcut_opens_the_board_and_launching_it_again_reuses_it(workspace, desktop, tmp_path):
     from give_me_jobs.board import server, shortcut
     from give_me_jobs.config import load_settings
@@ -196,6 +197,7 @@ def test_creating_the_shortcut_again_replaces_it_rather_than_adding_a_second(wor
 BROKEN = "search: [this list never closes\n"  # shared defaults the board can't read
 
 
+@pytest.mark.slow
 def test_a_board_that_cant_start_says_why_in_plain_words_and_logs_the_details(workspace):
     from helpers import gmj
     (workspace / "config" / "settings.yaml").write_text(BROKEN, encoding="utf-8")

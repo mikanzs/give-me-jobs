@@ -12,7 +12,8 @@ from helpers import chromium_ok
 FORM = (Path(__file__).parent / "fixtures" / "form.html").resolve().as_uri()
 
 
-pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")]
 
 
 def _ctx(app, tmp_path, **answers):

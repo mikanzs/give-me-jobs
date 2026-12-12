@@ -9,7 +9,8 @@ from playwright.sync_api import expect
 from helpers import chromium_ok
 
 
-pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")]
 
 NO_STORAGE = """
 for (const name of ["localStorage", "sessionStorage"]) {

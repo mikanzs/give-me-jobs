@@ -45,12 +45,31 @@ See spec: Board moves (Problem Statement, the test-suite paragraph; Testing Deci
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Board fixture teardown no longer waits 0.5 s
-- [ ] Workspace fixture's PATH work done once per session
-- [ ] `pytest-xdist` in the dev extra; the suite passes 3× in a row under `-n auto`
-- [ ] `browser` and `slow` markers registered and applied; the quick command runs in about a minute
-- [ ] `--durations=15` in the pytest config
-- [ ] README and CLAUDE.md give both commands
-- [ ] Before and after times recorded in Comments
+- [x] Board fixture teardown no longer waits 0.5 s
+- [x] Workspace fixture's PATH work done once per session
+- [x] `pytest-xdist` in the dev extra; the suite passes 3× in a row under `-n auto`
+- [x] `browser` and `slow` markers registered and applied; the quick command runs in about a minute
+- [x] `--durations=15` in the pytest config
+- [x] README and CLAUDE.md give both commands
+- [x] Before and after times recorded in Comments
+
+## Comments
+
+- **Times on this laptop (16 cores):**
+  - full serial: 954 s before, 376 s after;
+  - full parallel (`-n auto`): 60 s, 71 s and 80 s on three passes in a row, all 1024 passing.
+- **Not built as planned: the quick command.** With 16 workers it isn't faster than the full run (66 s against
+  60 s), because each worker's start-up dominates. The README therefore gives the parallel full run as the everyday
+  command. `-m "not browser and not slow"` stays for runs without parallel workers or without Chromium.
+- **Beyond the helper fixes,** three app-side caches made the biggest difference. Each speeds up real Runs too and
+  returns exactly what it did before:
+  - the CV file is parsed once per content (only successful parses are kept);
+  - `fold` and `term_regex` keep their recent results;
+  - YAML settings are read with libyaml's safe reader when it is installed.
+- **No test needed an xdist group.** Tests use free ports and their own tmp folders.
+- **The fixed costs found:**
+  - the board fixture's 0.5 s shutdown poll;
+  - the httpx client loading the certificate store for plain-http loopback;
+  - the PATH scan for `claude` on every test (now once per session).

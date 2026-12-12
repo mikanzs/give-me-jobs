@@ -10,6 +10,8 @@ import pytest
 
 from helpers import gmj
 
+pytestmark = pytest.mark.slow  # runs `gmj` as a program
+
 LEGACY_CODE_PAGE = "cp1252"  # Windows' ANSI code page in Brazil and the US; it has no "→"
 LEGACY_CONSOLE = {"PYTHONIOENCODING": LEGACY_CODE_PAGE, "PYTHONUTF8": "0"}
 

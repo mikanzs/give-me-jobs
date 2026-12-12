@@ -40,9 +40,12 @@ def load_env(path: Path) -> None:
 EXAMPLE_PROFILE_DIR = "profile.example"  # the fictional example candidate: documentation and tests only
 
 
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml's safe reader when installed: much faster
+
+
 def _load_yaml(path: Path) -> Any:
     with open(path, encoding="utf-8") as fh:
-        return yaml.safe_load(fh) or {}
+        return yaml.load(fh, Loader=_SAFE_LOADER) or {}
 
 
 def _load_optional_yaml(path: Path) -> Any:

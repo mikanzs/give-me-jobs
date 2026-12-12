@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-xdist>=3.5"]
 
 [project.scripts]
 gmj = "give_me_jobs.cli:main"
@@ -35,3 +35,10 @@ give_me_jobs = ["board/*.html"]  # the board's page, served by `gmj ui`
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Quick, while working: uv run pytest -n auto -m "not browser and not slow"
+# Full, before a merge:  uv run pytest -n auto
+addopts = "--strict-markers --durations=15"
+markers = [
+  "browser: drives a real Chromium through Playwright (skipped when Chromium isn't installed)",
+  "slow: runs `gmj` as a separate program, or takes seconds by design",
+]

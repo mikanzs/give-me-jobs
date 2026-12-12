@@ -30,6 +30,13 @@ log = logging.getLogger("gmj")
 LETTER_WAITS = "materials ready, not sent: the Cover letter is a draft waiting for your approval"
 
 
+def _brought_back(events) -> bool:
+    """Whether the Candidate put a Job back after a Run closed it as Expired (board-moves 06)."""
+    expired_at = max((i for i, e in enumerate(events)
+                      if e["kind"] == "closed" and (e["detail"] or "").startswith(EXPIRED)), default=None)
+    return expired_at is not None and any(e["kind"] == "put_back" for e in events[expired_at + 1:])
+
+
 class App:
     """Holds the loaded settings, tracker, LLM and profile for one run."""
 
@@ -125,9 +132,9 @@ class App:
                     notes.append(records.VERIFY_HIRING.write(eligibility=wording.eligibility(el.status)))
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
-            if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got
-                stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
-            elif placement(j) and stage != "filtered_out":  # board-moves 04: the Candidate chose its stage
+            got_further = stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED  # it stays as far as it got
+            chosen = placement(j) is not None and stage != "filtered_out"  # board-moves 04: the Candidate chose it
+            if got_further or chosen:
                 stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
             ats = self.assessment.match(self.llm, j) if past_prefilter and el.status != "INELIGIBLE" else None
             if ats:
@@ -417,7 +424,10 @@ class App:
         (`search.expire_after_days`); a Job with no posting date is aged from when it was found. It can be put back
         from Closed. Returns the uids it closed."""
         limit, closed = self.s.expire_after_days, []
+        timelines = self.tracker.timelines()
         for j in self.tracker.jobs(stage=list(self.NOT_APPLIED)):
+            if _brought_back(timelines.get(j["uid"], [])):
+                continue  # the Candidate put it back after it expired: it stays until they close it
             posted = days_old(j["published_at"])
             age = posted if posted is not None else days_old(j["discovered_at"])
             if age is None or age <= limit:

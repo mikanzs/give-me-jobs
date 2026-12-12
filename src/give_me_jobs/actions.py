@@ -11,8 +11,9 @@ from . import answers
 from .db import CHOSEN_STAGES
 from .textutil import add_business_days, today
 
+OFFER_ENDINGS = ("Offer Accepted", "Offer Declined")  # how an Offer ends: recorded only once there is an Offer
 STATUSES = ("Applied", "In Review", "Assessment", "Interview", "Info Requested", "Offer", "Rejected", "Withdrawn",
-            "Offer Accepted", "Offer Declined")
+            *OFFER_ENDINGS)
 """The statuses the Candidate can record on an Application. Unconfirmed isn't one: only an observed submission
 attempt is Unconfirmed, and confirming it takes evidence (`confirm_submission`)."""
 
@@ -29,12 +30,8 @@ EXPIRED = "expired"
 YOU_APPLY = "you apply on the employer's site yourself"
 """The notes of a Job the Candidate chose to apply to themselves (Manual)."""
 
-CHOSEN = CHOSEN_STAGES
-"""The stages the Candidate can put a Job in themselves. A Job they put there stays when its scores are worked out
-again; the agent never prepares it or applies to it."""
-
-
-def _json(text: str | None) -> dict | None:
+def _where_it_was(text: str | None) -> dict | None:
+    """A stored record of where a Job was ({stage, ...}), or None when there is none or it can't be read."""
     try:
         value = json.loads(text or "null")
     except ValueError:
@@ -44,13 +41,13 @@ def _json(text: str | None) -> dict | None:
 
 def placement(row) -> dict | None:
     """Where a Job the Candidate moved came from ({stage, notes}), while it is in the stage they chose; else None."""
-    return _json(row["placed"]) if row["stage"] in CHOSEN else None
+    return _where_it_was(row["placed"]) if row["stage"] in CHOSEN_STAGES else None
 
 
 def reopening(row) -> dict | None:
     """What reopening a Closed Job restores ({stage, notes, placed}): kept when the Candidate closed it, or when it
     expired; None for any other closing (a posting taken down stays Closed)."""
-    return _json(row["reopen"]) if row["stage"] == "closed" else None
+    return _where_it_was(row["reopen"]) if row["stage"] == "closed" else None
 
 
 def way_back(row) -> str | None:
@@ -80,9 +77,12 @@ class Actions:
         note, recorded on the Job's Application and in its timeline. Returns the status as the tracker spells it."""
         status = self._status(status)
         j = self._job(uid)
-        if self.tracker.application(j["uid"]) is None:
+        sent = self.tracker.application(j["uid"])
+        if sent is None:
             raise Refused("This Job has no Application yet: if you applied, confirm the submission first, saying "
                           "what confirms it.")
+        if status in OFFER_ENDINGS and sent["current_status"] != "Offer":
+            raise Refused("Only an Offer can be accepted or declined: record the Offer first.")
         self.tracker.set_status(j["uid"], status, note)
         return status
 
@@ -161,7 +161,7 @@ class Actions:
         """The Candidate puts a Job not applied to in Review (to look at it first) or Manual (to apply on the
         employer's site themselves). It stays there when its scores are worked out again, and putting it back
         returns it to where the agent had it."""
-        if stage not in CHOSEN:
+        if stage not in CHOSEN_STAGES:
             raise Refused("A Job can be put in Review or Manual.")
         j = self._job(uid)
         if j["stage"] in ("applied", "closed", "filtered_out", "new"):

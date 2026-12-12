@@ -47,7 +47,7 @@ def test_a_run_closes_jobs_not_applied_to_whose_posting_is_older_than_the_limit(
     assert (column, card["reason"]) == ("Closed", "Expired")
     assert board.board()["header"]["run"]["said"].endswith("· 3 Jobs expired")
     report = Path(done["report"]).read_text(encoding="utf-8")
-    assert "- Expired (not applied to, posted more than 30 days ago): **3**" in report
+    assert "- Expired (not applied to, older than 30 days): **3**" in report
 
 
 def test_the_limit_is_a_preference(workspace, app, sample_jobs, board, tmp_path):
@@ -108,3 +108,15 @@ def test_manual_jobs_get_the_posting_check_too(workspace, sample_jobs, monkeypat
 
     assert trappy in checked
     assert app.tracker.job(trappy)["stage"] == "closed"
+
+
+def test_a_job_you_put_back_after_it_expired_stays_open_at_the_next_run(app, sample_jobs, board, tmp_path):
+    _found(app, sample_jobs)
+    acme = _aged(app, "Acme AI", 31)
+    _run(app, tmp_path)
+    app.actions.put_back(acme)
+
+    done = _run(app, tmp_path)
+
+    assert acme not in done["expire"]
+    assert app.tracker.job(acme)["stage"] != "closed"  # still yours to apply to (this Run even prepared it)

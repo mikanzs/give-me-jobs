@@ -425,9 +425,9 @@
     grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; text-align: right; font-size: var(--step--1);
     color: var(--bad); text-wrap: pretty;
   }
-  #run-ask-title, #drop-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
-  #run-ask-said, #drop-ask-said { margin: 0 0 var(--space-3); }
-  #drop-ask-close { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #run-ask-title, #not-interested-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
+  #run-ask-said, #not-interested-ask-said { margin: 0 0 var(--space-3); }
+  #not-interested-ask-close { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
   .not-interested { justify-self: start; min-height: var(--target); color: var(--muted); }
   .not-interested:hover { color: var(--ink); border-color: var(--muted); }
   .detail-actions { display: flex; margin: var(--space-3) 0 0; }
@@ -568,12 +568,13 @@
   .stage:focus-visible { outline-offset: -3px; }
   /* board-moves 02: while a row is dragged, the stages it can go to are hinted, the others dimmed (they take no drop) */
   body.dragging .stage.can-take { box-shadow: inset 0 0 0 1px var(--future-line); }
-  body.dragging .stage.cannot-take { opacity: .4; cursor: no-drop; }
+  body.dragging .stage.cannot-take { color: var(--rail-muted); cursor: no-drop; }
+  body.dragging .stage.cannot-take .stage-count { color: var(--rail-muted); background: none; }
   .stage.drop-target, .stage.drop-target:hover { box-shadow: inset 0 0 0 2px var(--ink); background: var(--chip); }
 
   #departures { container-type: inline-size; min-width: 0; padding: var(--space-4) var(--gutter) 0; }
   /* board-moves 03: the result of a move, in a notice above the page in the corner (along the bottom on a phone), in
-     view wherever the list is scrolled. A layer above the page, so it may cast the dialog's lighter shadow. */
+     view wherever the list is scrolled. A layer above the page: DESIGN.md's Notice shadow. */
   #notices {
     position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 40; display: grid; gap: var(--space-2);
     width: min(420px, calc(100vw - 2 * var(--space-4))); pointer-events: none;
@@ -587,15 +588,16 @@
   .notice.refused { background: var(--warn-bg); border-color: var(--warn); color: var(--ink); }
   .notice .notice-text { flex: 1; min-width: 0; }
   .notice button { min-height: var(--target); flex: none; }
-  .notice .notice-close { width: var(--target); padding: 0; border-color: transparent; font-size: 20px; line-height: 1; }
+  .notice .notice-close { width: var(--target); padding: 0; border-color: transparent; }
+  .notice .notice-close svg { width: 16px; height: 16px; fill: currentColor; }
   .notice .notice-undo { font-weight: 700; padding: 0 var(--space-3); }
-  .card.refused-here { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
+  .card.refused-here { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }  /* DESIGN.md: Refused row ring */
   @media (max-width: 720px) {
     #notices { right: var(--space-2); left: var(--space-2); bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
       width: auto; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .notice { animation: notice-in 160ms ease-out; }
+    .notice { animation: notice-in 160ms var(--ease-out); }
     @keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
   }
   /* the role takes what the fixed columns leave, so it and its meta line read on one line each */
@@ -1324,6 +1326,9 @@
   </div>
 </main>
 <div id="notices" aria-live="polite"></div>  <!-- board-moves 03: the result of a move, in the corner -->
+<template id="close-icon">  <!-- board-moves 03: a notice's close button, the detail's cross -->
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+</template>
 <template id="open-arrow">  <!-- board-design 08: the sign's "Open" -->
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11h12.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg>
 </template>
@@ -1357,12 +1362,12 @@
     <button id="ask-cancel" type="button">Cancel</button>
   </div>
 </dialog>
-<dialog id="drop-ask" aria-labelledby="drop-ask-title" aria-describedby="drop-ask-said">  <!-- board-moves 05 -->
-  <p id="drop-ask-title"></p>
-  <p id="drop-ask-said">It won't be applied to. You can undo this from Closed.</p>
+<dialog id="not-interested-ask" aria-labelledby="not-interested-ask-title" aria-describedby="not-interested-ask-said">  <!-- board-moves 05 -->
+  <p id="not-interested-ask-title"></p>
+  <p id="not-interested-ask-said">It won't be applied to. You can undo this from Closed.</p>
   <div class="choices">
-    <button id="drop-ask-close" type="button">Close it</button>
-    <button id="drop-ask-keep" type="button">Keep it</button>
+    <button id="not-interested-ask-close" type="button">Close it</button>
+    <button id="not-interested-ask-keep" type="button">Keep it</button>
   </div>
 </dialog>
 <dialog id="run-ask" aria-labelledby="run-ask-title" aria-describedby="run-ask-said">  <!-- board-design 02 -->
@@ -1605,8 +1610,8 @@ function renderCard(card, where) {
 /* board-moves 05: "Not interested" closes a Job not applied to, after asking; the same move a drop on Closed makes,
    with not interested already chosen, and its notice offers Undo. Shown only where the row can close that way. */
 const BEFORE_SUBMITTING = ["qualified", "review", "ready", "needs_you", "hidden"];
-const dropAsk = document.getElementById("drop-ask");
-let dropping = null;  // the row the confirmation asks about
+const notInterestedAsk = document.getElementById("not-interested-ask");
+let askedAbout = null;  // the row the confirmation asks about
 
 function notInterestedButton(card, where) {
   if (!BEFORE_SUBMITTING.includes(where) || !(card.moves || []).includes("closed")) return null;
@@ -1617,21 +1622,21 @@ function notInterestedButton(card, where) {
 }
 
 function askNotInterested(card) {
-  dropping = card;
-  document.getElementById("drop-ask-title").textContent = `Close ${card.company} – ${card.title}?`;
-  dropAsk.showModal();
-  document.getElementById("drop-ask-keep").focus();
+  askedAbout = card;
+  document.getElementById("not-interested-ask-title").textContent = `Close ${card.company} – ${card.title}?`;
+  notInterestedAsk.showModal();
+  document.getElementById("not-interested-ask-keep").focus();
 }
 
-document.getElementById("drop-ask-keep").addEventListener("click", () => dropAsk.close());
-document.getElementById("drop-ask-close").addEventListener("click", () => {
-  const card = dropping;
-  dropAsk.close();
+document.getElementById("not-interested-ask-keep").addEventListener("click", () => notInterestedAsk.close());
+document.getElementById("not-interested-ask-close").addEventListener("click", () => {
+  const card = askedAbout;
+  notInterestedAsk.close();
   const detail = document.getElementById("detail");
   if (detail.open) detail.close();
   if (card) move({card: card.key, to: "closed", ended: "not_interested"}, `Close ${card.company}`);
 });
-dropAsk.addEventListener("close", () => { dropping = null; });
+notInterestedAsk.addEventListener("close", () => { askedAbout = null; });
 
 /* board-design 04: what an expanded row adds, kept short. First "Move to" with the row's own facts (its Response,
    follow-up, the posting date when the row shows when it was sent, the time in its stage), then why its Fit score is
@@ -1649,8 +1654,8 @@ function moreOf(card, where, age, reasonShown) {
   if (card.sent && card.sent !== age) act.append(el("div", "line", card.sent));
   if (card.posted && card.sent && card.sent === age) act.append(posted(card.posted));  /* card-glance 03 */
   if (card.in_column) act.append(el("div", "line", card.in_column));
-  const drop = notInterestedButton(card, where);  /* board-moves 05 */
-  if (drop) act.append(drop);
+  const notInterested = notInterestedButton(card, where);  /* board-moves 05 */
+  if (notInterested) act.append(notInterested);
   if (act.childElementCount) more.append(act);
   const why = reasonsOf(card);
   if (why) more.append(why);
@@ -1692,8 +1697,8 @@ function moveTargets() {
 }
 
 function targetLabel(target, where) {  // Needs you, from before submitting, means applying yourself
-  const before = ["qualified", "review", "ready", "hidden"].includes(where);
-  return target.key === "needs_you" && before ? "Needs you: I'll apply on their site" : target.name;
+  const before = BEFORE_SUBMITTING.includes(where) && where !== "needs_you";
+  return target.key === "needs_you" && before ? "Needs you: I'll apply on the employer's site" : target.name;
 }
 
 function moveControl(card, where) {
@@ -1968,6 +1973,10 @@ function renderHidden(hidden) {
 
 let latest = null;
 
+function allRows() {  /* every row the board drew: in the stages, and behind the toggle */
+  return latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
+}
+
 const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail", ".not-interested"];  // what in a card can hold the focus
 
 function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
@@ -2218,13 +2227,12 @@ function renderDetail(detail) {
   const links = renderLinks(detail.links);
   if (detail.confirmed) links.append(el("span", "stamp", "Confirmed"));  /* only where a confirmation was observed */
   summary.push(links);
-  const rows = latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
-  const row = rows.find(c => c.key === detailKey);
+  const row = allRows().find(c => c.key === detailKey);
   const where = row && (latest.columns.find(c => c.cards.includes(row)) || {key: "hidden"}).key;
-  const drop = row && notInterestedButton(row, where);  /* board-moves 05 */
-  if (drop) {
+  const notInterested = row && notInterestedButton(row, where);  /* board-moves 05 */
+  if (notInterested) {
     const actions = el("div", "detail-actions");
-    actions.append(drop);
+    actions.append(notInterested);
     summary.push(actions);
   }
   document.getElementById("detail-summary").replaceChildren(...summary);
@@ -2369,7 +2377,7 @@ function dragDone() {
 document.addEventListener("dragstart", event => {
   const card = event.target.closest && event.target.closest('#groups .card[draggable="true"], #hidden-cards .card[draggable="true"]');
   if (!card) return;
-  const row = latest && [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards].find(c => c.key === card.dataset.key);
+  const row = allRows().find(c => c.key === card.dataset.key);
   dragged = {key: card.dataset.key, from: card.dataset.column, moves: (row && row.moves) || []};
   document.body.classList.add("dragging");
   markStages(dragged.moves);
@@ -2389,7 +2397,7 @@ document.addEventListener("drop", event => {
   const stage = dropStage(event);
   if (!stage) return;
   event.preventDefault();
-  const card = [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards].find(c => c.key === dragged.key);
+  const card = allRows().find(c => c.key === dragged.key);
   const to = latest.columns.find(c => c.key === stage.dataset.stage);
   dragDone();
   if (!card || !to) return load();  // the board changed under the drag: show it as it is now
@@ -2411,13 +2419,14 @@ function notify(text, {refused = false, undo = null} = {}) {
   notice.setAttribute("role", refused ? "alert" : "status");
   notice.append(el("span", "notice-text", text));
   if (undo) {
-    const again = el("button", "notice-undo", "Undo");
-    again.type = "button";
-    again.addEventListener("click", () => { notice.remove(); undo(); });
-    notice.append(again);
+    const undoButton = el("button", "notice-undo", "Undo");
+    undoButton.type = "button";
+    undoButton.addEventListener("click", () => { notice.remove(); undo(); });
+    notice.append(undoButton);
   }
-  const close = el("button", "notice-close", "×");
+  const close = el("button", "notice-close");
   close.type = "button";
+  close.append(document.getElementById("close-icon").content.firstElementChild.cloneNode(true));
   close.setAttribute("aria-label", "Close");
   close.addEventListener("click", () => notice.remove());
   notice.append(close);
@@ -2450,8 +2459,7 @@ function outlineRow(key) {  // the row a refusal is about, outlined for a moment
 }
 
 async function move(change, title, {undoing = false} = {}) {
-  const rows = latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
-  const row = rows.find(c => c.key === change.card);
+  const row = allRows().find(c => c.key === change.card);
   try {
     const moved = await api("/api/move", {method: "POST", body: JSON.stringify(change)});
     asking = null;

@@ -160,6 +160,11 @@ PLACES = {"qualified": "Qualified", "review": "Review", "prepared": "Ready", "bl
           "manual": "Manual: you apply on the employer's site yourself", "low_fit": "Low fit"}
 """A stage the Candidate moved a Job to, or put it back in, as its timeline says it."""
 
+
+def _place(stage: str) -> str:
+    """Where the Candidate moved a Job, in plain words: never the stored stage code."""
+    return PLACES.get(stage.strip()) or wording.stage(stage.strip())
+
 EVENTS = {  # each kind of timeline event, in plain words, from its stored detail
     "discovered": lambda detail: f"Found on {_found_on(detail)}",
     "duplicate_seen": lambda detail: f"Seen again on {_found_on(detail)}",
@@ -172,8 +177,8 @@ EVENTS = {  # each kind of timeline event, in plain words, from its stored detai
     "answered": lambda detail: f'You answered a Pending question: "{detail}"',
     "unblocked": lambda detail: "Every Pending question answered: back to Qualified",
     "closed": _closed,
-    "moved_by_you": lambda detail: f"You moved it to {PLACES.get(detail.strip(), detail)}",  # board-moves 04
-    "put_back": lambda detail: f"You put it back in {PLACES.get(detail.strip(), detail)}",
+    "moved_by_you": lambda detail: f"You moved it to {_place(detail)}",  # board-moves 04
+    "put_back": lambda detail: f"You put it back in {_place(detail)}",
     # Cover letter approval (job-board 08)
     "letter_held": lambda detail: "Not sent: the Cover letter is a draft waiting for your approval",
     "letter_approved": lambda detail: "You approved the Cover letter",

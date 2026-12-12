@@ -514,7 +514,7 @@ def test_undo_on_the_notice_puts_a_job_back_where_it_was(app, sample_jobs, board
             row = page.locator(".card").filter(has_text="Acme AI")
             row.locator(".card-toggle").first.click()
             options = row.get_by_label("Move to").locator("option")
-            expect(options).to_have_text(["Choose a stage", "Review", "Needs you: I'll apply on their site", "Closed"])
+            expect(options).to_have_text(["Choose a stage", "Review", "Needs you: I'll apply on the employer's site", "Closed"])
             row.get_by_label("Move to").select_option(label="Review")
 
             notice = page.locator("#notices .notice")
@@ -576,7 +576,7 @@ def test_not_interested_asks_first_then_closes_the_job_and_undo_brings_it_back(a
             page.locator(".card").filter(has_text="Acme AI").get_by_role("button", name="Open the full detail").click()
             detail = page.locator("#detail")
             detail.get_by_role("button", name="Not interested").click()
-            page.locator("#drop-ask").get_by_role("button", name="Close it").click()
+            page.locator("#not-interested-ask").get_by_role("button", name="Close it").click()
             expect(detail).to_be_hidden()
             expect(page.locator("#notices .notice").last).to_contain_text("Moved Acme AI to Closed")
         finally:

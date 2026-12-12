@@ -215,3 +215,17 @@ def test_a_job_already_applied_to_is_withdrawn_not_dismissed(app, sample_jobs):
     assert "Withdrawn" in str(refused.value)
     assert app.tracker.job(uid)["stage"] == "applied"
     assert ("closed", "not interested") not in _timeline(app, uid)
+
+
+def test_an_offer_ends_as_accepted_or_declined_only_once_it_is_an_offer(app, sample_jobs):
+    """board-moves 04: `gmj status` keeps the board's rule: accepted and declined end an Offer, nothing else."""
+    uid = _at_stage(app, sample_jobs, "Acme AI", "manual")
+    app.actions.confirm_submission(uid, "application id GH-48213")
+
+    with pytest.raises(Refused) as refused:
+        app.actions.record_status(uid, "Offer Accepted")
+    app.actions.record_status(uid, "Offer")
+    app.actions.record_status(uid, "Offer Declined")
+
+    assert str(refused.value) == "Only an Offer can be accepted or declined: record the Offer first."
+    assert _application(app, uid)["current_status"] == "Offer Declined"

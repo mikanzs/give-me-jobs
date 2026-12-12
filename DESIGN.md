@@ -409,10 +409,13 @@ border.
 - **Save bar** (`box-shadow: 0 -6px 16px rgb(0 0 0 / .08)`, `.5` in dark): only while it is stuck to the bottom of
   the screen.
 - **Moved row ring** (`box-shadow: 0 0 0 1px` ink): a row that just moved stage during a live refresh.
+- **Refused row ring** (`box-shadow: 0 0 0 1px` warn, warn border): for 2.5 s, the row whose move was refused.
+- **Notice** (`box-shadow: 0 12px 28px rgb(0 0 0 / .18)`): a notice in the corner, the result of a move. Lighter than
+  the dialog's, since nothing behind it is dimmed.
 
 ### Named Rules
 **The Flat Rows Rule.** Rows, sections, the band and the rail never cast shadows. Only layers above the page (dialogs,
-the detail window, the stuck Save bar) do.
+the detail window, the stuck Save bar, a notice) do. A row's only rings are the Moved and Refused row rings.
 
 ## Shapes
 
@@ -456,7 +459,8 @@ Nothing else is rotated.
   its name at 600 and its count at 21px/800. The selected stage is filled yellow with a 1.5px `sign-edge` inset. A
   stage with Jobs waiting for the Candidate shows its count on a yellow tab.
 - **Drag and drop:** while a row is dragged, stages that accept it show a faint inset edge, and the stage under the
-  pointer shows a 2px ink inset.
+  pointer shows a 2px ink inset. Stages that can't take it turn to `rail-muted` text (never lowered opacity, so they
+  stay readable) with a no-drop pointer.
 - **Phone:** the same stages as pill chips in one row that scrolls sideways, on the rail colour, under the band. The
   selected chip is yellow with a `sign-edge` border.
 
@@ -542,6 +546,14 @@ Nothing else is rotated.
 - Up to 460px wide, row colour, 12px corners, 16px padding, the dialog shadow and a 35% black backdrop.
 - A 600-weight title, the question, then a row of outline buttons. The confirm action (e.g. "Start the Run") is
   yellow.
+
+### Notices
+- The result of a move, in the bottom-right corner above the page (a full-width strip along the bottom on phones), in
+  view at any scroll. Row colour, hairline border, 8px corners, the Notice shadow; at most three stack, newest last.
+- A success (`role=status`) fades after 6 s, held while hovered or focused, and may carry an outline **Undo**. A
+  refusal (`role=alert`) uses the warn tones and stays until closed. Each has the detail's cross as an inline SVG
+  close button; Esc closes the newest.
+- It slides in over 160ms on the page's ease-out; no motion with reduced motion.
 
 ### Motion
 - **Easing:** `cubic-bezier(.16, 1, .3, 1)` (ease-out) everywhere.

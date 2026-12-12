@@ -19,9 +19,15 @@ Design check (see spec): the detail window, Latest search (with and without a Ru
 
 **Blocked by:** 08
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] The detail window with the ticket header and the dated route
 - [x] Latest search and Preferences in the new world, light and dark
 - [x] Existing tests pass, updated where the markup changed
 - [x] Design check done
+
+## Comments
+
+- Built in 15058a9, merged 232132e. Full suite 994 passed. Decisions: the detail header uses the top bar colours
+  (white in light, black in dark), not yellow, which stays for what to do next; the detail never had Move to, so none
+  was added; Jobs not on the board show no route. Open for the user: a Closed Job's current stop shows in yellow.

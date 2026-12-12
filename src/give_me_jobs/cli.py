@@ -85,7 +85,7 @@ def init():
 def doctor():
     """Check what can be automated on this machine, and what is left to finish setting up (the Job board shows the
     same Finish setup checklist)."""
-    from .doctor import checkup, label, summary
+    from .doctor import checkup, label, summary, unused
     s = load_settings()
     found = checkup(s)
     item = {check.key: check for check in found}
@@ -99,6 +99,10 @@ def doctor():
     for place in item["answers"].facts["unanswered"]:  # each in plain words, as the board's checklist lists it
         required = " (most forms ask it)" if place in item["answers"].facts["required"] else ""
         typer.echo(f"     - {label(place)}{required}")
+    ignored = unused(s) if s.path("answers").exists() else []
+    if ignored:  # in the file, but read by nothing: named once, never as missing (board-design 07)
+        named = ", ".join(label(place) for place in ignored)
+        typer.echo(f"     In your answers file, but not used by the agent (nothing reads them): {named}")
     typer.echo(f"  Finish setup: {summary(found)}")
 
 

@@ -174,7 +174,6 @@
   }
   /* job-board 11: the Application answers on the Preferences page */
   .answer-group { margin: 16px 0 4px; font-size: 14px; color: var(--muted); }
-  .pref-item.sensitive-answer { border-left: 3px solid var(--warn); padding-left: 8px; }
   .answer-row .sensitive { align-self: center; margin: 0; }  /* the Sensitive badge of job-board 07 */
   .answer-rows { display: grid; gap: 6px; margin: 4px 0 8px; }
   .answer-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
@@ -811,10 +810,6 @@
   .companies th { text-align: left; font-size: var(--step--1); font-weight: 700; color: var(--muted); }
   .status.good { color: var(--good); font-weight: 600; }
   .sensitive { color: var(--warn); background: var(--warn-bg); font-weight: 700; }
-  .pref-item.sensitive-answer {
-    border-left: 0; padding: var(--space-2) var(--space-3); margin: var(--space-2) 0;
-    border: 1.5px dashed var(--warn); border-radius: var(--radius);
-  }
 
   /* ------------------------------------------------ the detail window: a ticket */
   #detail {
@@ -1116,6 +1111,82 @@
   }
 </style>
 <!-- /board-design 05 -->
+<!-- board-design 07: the Application answers form -->
+<style nonce="{{nonce}}">
+  /* board-design 07: the Application answers as a form: each group under its heading with how many are answered,
+     short answers two to a row on wide screens, the sensitive note once per group with a tag on each field, and a
+     Save bar that stays in view while there are unsaved changes. */
+  .answers-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+  .answers-tools label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); }
+  .answers-tools input { flex: none; margin: 0; }
+  .answer-part { border-top: 1px solid var(--line); margin-top: var(--space-5); padding-top: var(--space-4); }
+  .answer-part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .answer-part-head .answer-group { margin: 0; }
+  .answer-count { color: var(--muted); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+  .answer-part.all-answered .answer-count { color: var(--good); font-weight: 600; }
+  .sensitive-note {
+    max-width: 640px; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); color: var(--ink);
+    background: var(--warn-bg); border-radius: var(--radius); font-size: var(--step--1);
+  }
+  .sensitive-note strong { color: var(--warn); }
+  .answer-fields {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-4); align-items: start;
+    max-width: 640px;
+  }
+  .answer-fields > .pref-item { grid-column: 1 / -1; min-width: 0; }
+  .answer-fields > .pref-item.short { grid-column: auto; }
+  /* side by side, the two fields' boxes line up even when one label wraps: each short field's label, box and notes
+     share the row's tracks */
+  .answer-fields > .pref-item.short {
+    display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start;
+  }
+  .answer-fields > .pref-item.short > .pref-field {
+    display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0;
+  }
+  .answer-fields > .pref-item.short > .pref-field > .field-label { align-self: end; }
+  .answer-fields .pref-field { margin: var(--space-3) 0 0; }
+  .answer-fields .pref-item > .help, .answer-fields .pref-item > .field-problem { margin: var(--space-1) 0 0; }
+  .answers .pref-field input[type="text"], .answers .pref-field input[type="number"], .answers .pref-field select {
+    max-width: none; min-height: var(--target);
+  }
+  .answers .pref-field input[type="number"] { max-width: none; }
+  .field-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .sensitive-tag {
+    padding: 0 6px; border-radius: 4px; color: var(--warn); background: var(--warn-bg);
+    font-size: var(--step--1); font-weight: 700; line-height: 1.6;
+  }
+  .help.needed { color: var(--warn); font-weight: 600; }
+  /* a field reached by the keyboard is never left under the sticky index (phones) or the Save bar */
+  .answers :is(input, select, textarea) { scroll-margin: 96px 0 112px; }
+  .answers fieldset.yes-no { margin: var(--space-3) 0 0; }
+  .answers fieldset.yes-no legend { display: flex; margin-bottom: 0; }
+  .yes-no .choices-row { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+  .yes-no .choices-row label { margin: 0; gap: var(--space-2); }
+  .answers fieldset.answer-list { margin: var(--space-2) 0 0; }
+  .answers.only-empty .pref-item.answered { display: none; }
+  .answers.only-empty .answer-part.all-answered :is(.answer-fields, .sensitive-note) { display: none; }
+  .save-bar {
+    align-items: center; gap: var(--space-2) var(--space-4); margin: var(--space-5) calc(-1 * var(--space-5)) 0;
+    padding: var(--space-3) var(--space-5) 0; border-top: 1px solid var(--line);
+  }
+  .save-bar .save-count { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .save-bar .status { flex: 1 1 100%; margin: 0; }
+  .save-bar .status:empty { display: none; }
+  .save-bar.dirty, .save-bar.saved {
+    position: sticky; bottom: 0; z-index: 2; padding-bottom: var(--space-3); background: var(--row);
+    box-shadow: 0 -6px 16px rgb(0 0 0 / .08);
+  }
+  .save-bar.dirty .save-count { color: var(--warn); }
+  #preferences-page .save-bar button { margin-left: auto; }
+  @media (prefers-color-scheme: dark) {
+    .save-bar.dirty, .save-bar.saved { box-shadow: 0 -6px 16px rgb(0 0 0 / .5); }
+  }
+  @media (max-width: 720px) {
+    .answer-fields { grid-template-columns: minmax(0, 1fr); }
+    .save-bar { margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); }
+  }
+</style>
+<!-- /board-design 07 -->
 </head>
 <body>
 <header>
@@ -2516,8 +2587,211 @@ window.boardView = (() => {
       }, () => ({question: "", answer: ""}), "Add an answer to a question");
     },
   });
-  const SENSITIVE_NOTE = "Sensitive: only you decide this. The agent never answers it for you; left empty, a form " +
-    "that asks it waits for you.";
+
+  /* board-design 07: the right control for each kind of Application answer, its label carrying a Sensitive tag */
+  function answerName(field, tag) {
+    const name = el(tag || "span", "field-label", field.label);
+    if (field.sensitive) name.append(el("span", "sensitive-tag", "Sensitive"));
+    return name;
+  }
+
+  function answerLabel(field, control) {
+    const label = el("label", "pref-field");
+    label.append(answerName(field), control);
+    return label;
+  }
+
+  const counted = value => typeof value === "number" && Number.isInteger(value);
+
+  function wholeAnswer(field) {  /* a number field; an answer written by hand in other words stays text, as it is */
+    const asNumber = field.value === null || counted(field.value);
+    const node = input(asNumber ? "number" : "text", field.value);
+    if (asNumber) {
+      node.min = 0;
+      node.step = 1;
+    }
+    node.inputMode = "numeric";
+    return {node: answerLabel(field, node), read: () => {
+      const value = typed(node);
+      return value !== null && /^\d+$/.test(value) ? Number(value) : value;
+    }};
+  }
+
+  const ANSWER_EDITORS = {
+    answer(field) {
+      const node = input("text", field.value);
+      return {node: answerLabel(field, node), read: () => typed(node)};
+    },
+    web_address(field) {
+      const node = input("text", field.value);
+      node.inputMode = "url";
+      node.autocomplete = "url";
+      node.spellcheck = false;
+      return {node: answerLabel(field, node), read: () => typed(node), address: node};
+    },
+    currency(field) {
+      const node = input("text", field.value);
+      node.autocapitalize = "characters";
+      node.spellcheck = false;
+      return {node: answerLabel(field, node), read: () => typed(node)};
+    },
+    level(field) {
+      const options = [{key: "", label: "Not answered yet"}, ...field.options];
+      const known = field.value === null || field.options.some(o => o.key === field.value);
+      if (!known) options.push({key: "written", label: `As you wrote it: ${field.value}`});
+      const select = chooser(options, known ? (field.value || "") : "written");
+      return {node: answerLabel(field, select), read: () => select.value === "written" ? field.value
+        : select.value || null};
+    },
+    years: wholeAnswer,
+    amount: wholeAnswer,
+    yes_no(field) {
+      const set = el("fieldset", "yes-no");
+      set.append(answerName(field, "legend"));
+      const row = el("div", "choices-row");
+      const choices = [["yes", "Yes"], ["no", "No"], ["", "Not answered yet"]];
+      const written = typeof field.value === "string";  /* in other words, by hand: kept as it is unless changed */
+      if (written) choices.push(["written", `As you wrote it: ${field.value}`]);
+      const now = field.value === true ? "yes" : field.value === false ? "no" : written ? "written" : "";
+      const radios = choices.map(([key, text]) => {
+        const label = el("label");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = `answer-${field.key}`;
+        radio.value = key;
+        radio.checked = key === now;
+        label.append(radio, el("span", null, text));
+        row.append(label);
+        return radio;
+      });
+      set.append(row);
+      const read = () => {
+        const chosen = (radios.find(radio => radio.checked) || {value: ""}).value;
+        return ({"": null, yes: true, no: false, written: field.value})[chosen];
+      };
+      return {node: set, read};
+    },
+  };
+
+  const LISTED = new Set(["licences", "approved"]);  /* one field that holds a list: counted by its entries */
+
+  function answered(field) {
+    if (Array.isArray(field.value)) return field.value.length > 0;
+    return field.value !== null && field.value !== undefined && field.value !== "";
+  }
+
+  function countOf(fields) {
+    if (fields.length === 1 && LISTED.has(fields[0].kind)) {
+      const n = fields[0].value.length;
+      return n ? `${n} listed` : "None listed yet";
+    }
+    return `${fields.filter(answered).length} of ${fields.length} answered`;
+  }
+
+  const SENSITIVE_GROUP_NOTE = "Only you decide these. The agent never answers them for you; left empty, a form that " +
+    "asks one waits for you.";
+  const ADDRESS_LIKE = /^https?:\/\/[^\s/?#.]+\.[^\s/?#]+\S*$/i;
+  let answersOnlyEmpty = false;  /* "Show only empty", kept for the page's life like expanded cards */
+
+  function renderAnswers(section) {
+    const box = el("section", "pref-section answers");
+    box.id = `preferences-${section.key}`;
+    box.classList.toggle("only-empty", answersOnlyEmpty);
+    box.append(el("h3", null, section.name));
+    if (section.note) box.append(el("p", "line", section.note));
+    const tools = el("div", "answers-tools");
+    const only = checkbox(tools, "Show only empty", answersOnlyEmpty);
+    only.addEventListener("change", () => {
+      answersOnlyEmpty = only.checked;
+      box.classList.toggle("only-empty", answersOnlyEmpty);
+    });
+    box.append(tools);
+
+    const groups = new Map();
+    for (const field of section.fields) {
+      if (!groups.has(field.group)) groups.set(field.group, []);
+      groups.get(field.group).push(field);
+    }
+    const editors = [];
+    let n = 0;
+    for (const [name, fields] of groups) {
+      const part = el("section", "answer-part");
+      const title = el("h4", "answer-group", name);
+      title.id = `answers-group-${n += 1}`;
+      part.setAttribute("aria-labelledby", title.id);
+      const head = el("div", "answer-part-head");
+      head.append(title, el("span", "answer-count", countOf(fields)));
+      part.append(head);
+      part.classList.toggle("all-answered", fields.every(answered));
+      if (fields.every(f => f.sensitive)) {
+        const note = el("p", "sensitive-note");
+        note.append(el("strong", null, "Sensitive. "), SENSITIVE_GROUP_NOTE);
+        part.append(note);
+      }
+      const grid = el("div", "answer-fields");
+      for (const field of fields) {
+        const make = ANSWER_EDITORS[field.kind] || EDITORS[field.kind];
+        if (!make) continue;
+        const editor = make(field);
+        const legend = field.label === field.group && editor.node.querySelector("legend");
+        if (legend) legend.classList.add("sr-only");  /* 06: the group's heading already says it; read once */
+        if (LISTED.has(field.kind)) editor.node.classList.add("answer-list");
+        const item = el("div", "pref-item");
+        item.dataset.key = field.key;
+        item.classList.toggle("short", Boolean(field.short));
+        item.classList.toggle("answered", answered(field));
+        item.append(editor.node);
+        if (field.required && !answered(field)) {  /* said only while it is empty */
+          item.classList.add("needed");
+          item.append(el("p", "help needed", "Needed by most forms"));
+        }
+        if (field.help) item.append(el("p", "help", field.help));
+        const problem = el("p", "field-problem");
+        problem.hidden = true;
+        problem.id = `problem-${field.key.replace(/\W/g, "-")}`;
+        item.append(problem);
+        if (editor.address) {  /* a web address is checked as it is typed, and said plainly when it isn't one */
+          editor.address.setAttribute("aria-describedby", problem.id);
+          editor.address.addEventListener("change", () => {
+            const value = editor.address.value.trim();
+            const wrong = value !== "" && !ADDRESS_LIKE.test(value);
+            problem.textContent = wrong
+              ? `${field.label}: enter the whole address as your browser shows it (it starts with https), or leave it empty.` : "";
+            problem.hidden = !wrong;
+            editor.address.setAttribute("aria-invalid", String(wrong));
+          });
+        }
+        editors.push({field, editor, problem});
+        grid.append(item);
+      }
+      part.append(grid);
+      box.append(part);
+    }
+
+    /* the Save bar: how many answers changed, kept in view while any did; the save's result is said there */
+    const actions = el("div", "actions save-bar");
+    const pending = el("p", "save-count", "No unsaved changes");
+    const button = el("button", null, "Save answers");
+    button.type = "button";
+    const status = el("p", "status");
+    status.setAttribute("role", "status");
+    actions.append(pending, button, status);
+    box.append(actions);
+    const recount = () => {
+      const changed = editors.filter(({field, editor}) => changeOf(field, editor) !== undefined).length;
+      pending.textContent = changed === 0 ? "No unsaved changes"
+        : `${changed} unsaved ${changed === 1 ? "change" : "changes"}`;
+      actions.classList.toggle("dirty", changed > 0);
+      if (changed) actions.classList.remove("saved");
+    };
+    box.addEventListener("input", recount);
+    box.addEventListener("change", recount);
+    box.addEventListener("click", event => {  /* adding or removing a row changes a list */
+      if (event.target.closest(".answer-list button")) queueMicrotask(recount);
+    });
+    button.addEventListener("click", () => save(section, editors, status, actions, false));
+    return box;
+  }
 
   /* What changed in a field since it was shown: groups send only the members that changed. */
   function changeOf(field, editor) {
@@ -2563,6 +2837,8 @@ window.boardView = (() => {
       was.replaceWith(fresh);
       const notes = data.notes || [];
       const said = fresh.querySelector(".status");
+      const bar = fresh.querySelector(".save-bar");
+      if (bar) bar.classList.add("saved");  /* board-design 07: the result stays where the Save bar was */
       say(said, notes.length && notes[0].startsWith("Saved")
         ? notes.join(" ") : ["Saved.", ...notes].join(" "), "good");
       /* board-design 05: the result stays in view beside this section's Save, and the keyboard carries on from it */
@@ -2589,6 +2865,7 @@ window.boardView = (() => {
   }
 
   function renderSection(section) {
+    if (section.key === "answers") return renderAnswers(section);  /* board-design 07: a form of its own */
     const box = el("section", "pref-section");
     box.id = `preferences-${section.key}`;
     box.append(el("h3", null, section.name));
@@ -2601,10 +2878,8 @@ window.boardView = (() => {
       const editor = EDITORS[field.kind](field);
       const legend = field.label === field.group && editor.node.querySelector("legend");
       if (legend) legend.classList.add("sr-only");  /* 06: the group's heading already says it; read once on screen */
-      const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
+      const item = el("div", "pref-item");
       item.append(editor.node);
-      if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
-      if (field.required) item.append(el("p", "help", "Most forms ask this: setup isn't finished while it's empty."));
       if (field.help) item.append(el("p", "help", field.help));
       if (field.link) {  /* more-sources 05: a guide the board serves, opened in its own tab */
         const guide = el("a", null, field.link.label);
@@ -2738,6 +3013,13 @@ window.boardView = (() => {
       watch.disconnect();
       const target = document.getElementById(`preferences-${key}`) || document.getElementById(key);
       if (!target) return;
+      /* board-design 07: Application answers open at the first empty answer most forms ask */
+      const needed = target.querySelector(".pref-item.needed :is(input, select, textarea)");
+      if (needed) {
+        needed.scrollIntoView({block: "center"});
+        needed.focus({preventScroll: true});
+        return;
+      }
       target.scrollIntoView({block: "start"});
       const heading = target.querySelector("h3");
       if (heading) {

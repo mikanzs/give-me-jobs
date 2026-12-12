@@ -89,6 +89,46 @@ def _out(f: Field, value: str | None, reason: str, sensitive: bool = False) -> R
     return Resolution(FILL, value, reason, sensitive)
 
 
+TRAVEL = re.compile(r"\btravel(l?ing)?\b")
+WILLING = re.compile(r"\b(willing|able|open|comfortable|available|happy|ok|okay)\b")
+TRAVEL_NEEDED = re.compile(r"\btravel(l?ing)? (is )?(required|requirement|up to)\b")
+CURRENCIES = {"BRL": r"brl|r\$|reais|real", "USD": r"usd|us\$|dollars?", "EUR": r"eur|euros?|€", "GBP": r"gbp|pounds?|£",
+              "CAD": r"cad|canadian dollars?"}  # how a form names the currency it asks in
+NOT_A_YEAR = re.compile(r"\b(month|monthly|mensal|hour|hourly|day|daily|week|weekly)\b")
+
+
+def _whole(value) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    return int(value.strip()) if isinstance(value, str) and value.strip().isdigit() else None
+
+
+def _amount(f: Field, L: str, ctx: Context) -> str | None:
+    """A salary question that asks for a number or a range, answered from the minimum and target expected
+    compensation (whole amounts per year, in the answered currency); "" when they can't answer it (unknown, in another
+    currency, or not per year), so the form waits for the Candidate. None: the question asks in words."""
+    ranged = re.search(r"\brange\b", L)
+    low = re.search(r"\b(minimum|min|lowest)\b", L)
+    if not (f.type == "number" or ranged or low or re.search(r"\b(maximum|max|target|ideal)\b", L)):
+        return None
+    currency = _a(ctx, "compensation.currency")
+    code = currency.strip().upper() if isinstance(currency, str) else ""
+    named = [name for name, words in CURRENCIES.items() if re.search(rf"(?<!\w)({words})(?!\w)", L)]
+    if not code or (named and named != [code]) or NOT_A_YEAR.search(L):
+        return ""
+    lowest, target = _whole(_a(ctx, "compensation.expected_min")), _whole(_a(ctx, "compensation.expected_target"))
+    if ranged:
+        if f.type == "number" or lowest is None or target is None:
+            return ""
+        return f"{code} {lowest:,} to {target:,} per year"
+    amount = lowest if low else target
+    if amount is None:
+        return ""
+    return str(amount) if f.type == "number" else f"{code} {amount:,} per year"
+
+
 def resolve(f: Field, ctx: Context) -> Resolution:
     L = fold(f.label)
     c = ctx.contact
@@ -98,7 +138,9 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, ctx.approved[L], "approved answer")
 
     # ---- sensitive categories -------------------------------------------------
-    if re.search(r"\b(gender|race|racial|ethnic|veteran|disabilit|hispanic|latin[oax]\b|pronoun|sexual orientation|transgender|lgbt|date of birth|birth ?date|age range)\b", L):
+    if re.search(r"\bpronouns?\b", L) and _a(ctx, "identity.pronouns"):  # the Candidate's own words: not sensitive
+        return _out(f, _a(ctx, "identity.pronouns"), "pronouns")
+    if re.search(r"\b(gender|race|racial|ethnic|veteran|disabilit|hispanic|latin[oax]\b|pronouns?|sexual orientation|transgender|lgbt|date of birth|birth ?date|age range)\b", L):
         if f.required:
             opt = next((o for o in f.options if DECLINE.search(o)), None)
             if opt:
@@ -119,10 +161,22 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, _a(ctx, "work_eligibility.nationality"), "nationality", True)
     if re.search(r"\brelocat", L):
         return _out(f, _yn(_a(ctx, "work_eligibility.willing_to_relocate")), "relocation", True)
-    if re.search(r"\b(contractor|independent contractor|\bpj\b|cnpj|employer of record|eor)\b", L):
+    if re.search(r"\bcnpj\b", L) and re.search(r"\b(have|hold|own)\b", L):
+        return _out(f, _yn(_a(ctx, "work_eligibility.has_cnpj")), "CNPJ", True)
+    if re.search(r"\b(employer of record|eor)\b", L):
+        return _out(f, _yn(_a(ctx, "work_eligibility.open_to_eor")), "employer of record", True)
+    if TRAVEL.search(L) and (WILLING.search(L) or TRAVEL_NEEDED.search(L)):
+        return _out(f, _yn(_a(ctx, "work_eligibility.willing_to_travel")), "travel", True)
+    if re.search(r"\b(contractor|independent contractor|\bpj\b|cnpj)\b", L):
         return _out(f, _yn(_a(ctx, "work_eligibility.open_to_contractor_pj")), "contract type", True)
+    if re.search(r"\b(which|what|preferred|salary|compensation|pay) currency\b|\bcurrency (of|for) (your )?"
+                 r"(salary|compensation|pay)\b", L) or L.strip(" *:?") == "currency":
+        return _out(f, _a(ctx, "compensation.currency"), "salary currency", True)
     if re.search(r"\b(salary|compensation|pay expectation|desired pay|expected pay|rate expectation|pretens[aã]o|remunera)\b", L):
-        v = _a(ctx, "compensation.brl_expected_text") if re.search(r"\b(brl|r\$|reais)\b", L) else _a(ctx, "compensation.expected_text")
+        amount = _amount(f, L, ctx)
+        if amount is not None:  # asked for a number or a range: the minimum and target, never anything else
+            return _out(f, amount, "salary expectation (minimum and target)", True)
+        v =_a(ctx, "compensation.brl_expected_text") if re.search(r"\b(brl|r\$|reais)\b", L) else _a(ctx, "compensation.expected_text")
         return _out(f, v, "salary expectation", True)
     if re.search(r"\b(privacy|consent|data processing|gdpr|lgpd|terms|i agree|acknowledge|certify|attest)\b", L):
         if re.search(r"\b(marketing|newsletter|promotional|job alerts?|talent community|future (roles|opportunities|openings))\b", L):
@@ -190,7 +244,8 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, _a(ctx, "identity.current_title"), "current title")
     if re.search(r"\byears\b", L) and re.search(r"\b(experience|how many)\b", L):
         if re.search(r"\b(product|pm|relevant|professional|total)\b", L):
-            return _out(f, str(ctx.years_pm), "years of PM experience (from CV dates)")
+            answered = _whole(_a(ctx, "identity.years_pm_experience"))  # as the Candidate answers it, else the CV's
+            return _out(f, str(ctx.years_pm if answered is None else answered), "years of PM experience")
         return _out(f, None, "years of experience with a specific skill")
     if re.search(r"\benglish\b", L):
         return _out(f, _a(ctx, "identity.english_level"), "English level")

@@ -81,7 +81,7 @@ def _answers(check: doctor.Check):
     listed = {"empty": empty, "required_empty": required}
     if required:
         count = "1 Application answer" if len(required) == 1 else f"{len(required)} Application answers"
-        verb = "asks is" if len(required) == 1 else "ask are"
+        verb = "ask is" if len(required) == 1 else "ask are"
         return (f"{count} most forms {verb} empty ({', '.join(required)}), so applying waits for you.", fix,
                 listed)
     if not empty:

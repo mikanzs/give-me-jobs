@@ -95,3 +95,77 @@ def test_email_matching_and_leads():
     assert match_application(apps, "no-reply@greenhouse-mail.io", "Thanks for applying to Acme AI", "")["job_uid"] == "a"
     assert match_application(apps, "talent@paylatam.com", "Hello", "")["job_uid"] == "b"
     assert linkedin_leads("see https://www.linkedin.com/comm/jobs/view/4012345678/?x=1") == ["https://www.linkedin.com/jobs/view/4012345678/"]
+
+
+# ---------------------------------------------------------------- board-design 07: the six answers nothing read
+def test_pronouns_are_filled_in_once_given_and_otherwise_never_guessed():
+    asked = F("Pronouns", required=False)
+    assert resolve(asked, ctx()).action == SKIP  # unknown: an optional question is left alone
+    required = F("Your pronouns", tag="select", options=["she/her", "he/him", "they/them", "Prefer not to say"])
+    assert (resolve(required, ctx()).action, resolve(required, ctx()).value) == (SELECT, "Prefer not to say")
+
+    given = ctx({"identity.pronouns": "she/her"})
+    r = resolve(asked, given)
+    assert (r.action, r.value, r.sensitive) == (FILL, "she/her", False)  # not sensitive: the Candidate's own words
+    assert resolve(required, given).value == "she/her"
+
+
+YES_NO = {  # a form question -> the answer it reads
+    "Do you have a CNPJ?": "work_eligibility.has_cnpj",
+    "Do you have an active CNPJ (registered company in Brazil)?": "work_eligibility.has_cnpj",
+    "Are you open to being hired through an employer of record (EOR)?": "work_eligibility.open_to_eor",
+    "Would you work with us through an EOR such as Deel?": "work_eligibility.open_to_eor",
+    "Are you willing to travel?": "work_eligibility.willing_to_travel",
+    "This role requires travel up to 20% of the time. Are you able to travel?": "work_eligibility.willing_to_travel",
+}
+
+
+def test_cnpj_eor_and_travel_wait_for_the_candidate_until_answered_and_then_use_their_answer():
+    for question, key in YES_NO.items():
+        unknown = resolve(F(question), ctx())
+        assert (unknown.action, unknown.sensitive) == (BLOCK, True), question  # never guessed
+        for answer, said in ((True, "Yes"), (False, "No")):
+            others = {k: (not answer) for k in set(YES_NO.values()) - {key}}  # the other answers say the opposite
+            r = resolve(F(question, tag="select", options=["Yes", "No"]), ctx({key: answer, **others}))
+            assert (r.action, r.value, r.sensitive) == (SELECT, said, True), (question, answer)
+
+
+def test_being_open_to_contract_work_still_reads_the_contractor_answer():
+    r = resolve(F("Are you open to working as an independent contractor (PJ)?"),
+                ctx({"work_eligibility.open_to_contractor_pj": True, "work_eligibility.has_cnpj": False}))
+    assert r.value == "Yes"
+
+
+def pay(**answers):
+    return ctx({f"compensation.{k}": v for k, v in answers.items()})
+
+
+def test_a_salary_number_or_range_uses_the_minimum_and_target_in_their_currency():
+    given = pay(currency="USD", expected_min=60000, expected_target=75000, expected_text="USD 6,000 a month")
+
+    assert resolve(F("Minimum expected annual salary (USD)", type="number"), given).value == "60000"
+    assert resolve(F("Desired annual salary", type="number"), given).value == "75000"
+    assert resolve(F("Target salary (USD)", type="number"), given).value == "75000"
+    r = resolve(F("Salary range expectation (per year)"), given)
+    assert (r.action, r.value, r.sensitive) == (FILL, "USD 60,000 to 75,000 per year", True)
+    assert resolve(F("What is your minimum salary expectation?"), given).value == "USD 60,000 per year"
+    assert resolve(F("What are your salary expectations?"), given).value == "USD 6,000 a month"  # asked in words
+    assert resolve(F("Salary currency", tag="select", options=["BRL", "EUR", "USD"]), given).value == "USD"
+
+
+def test_a_salary_number_is_never_guessed():
+    for answers in ({}, {"currency": "USD"}, {"expected_min": 60000, "expected_target": 75000},
+                    {"currency": "USD", "expected_min": 60000}):
+        r = resolve(F("Salary range expectation (per year)"), pay(**answers))
+        assert (r.action, r.sensitive) == (BLOCK, True), answers
+    given = pay(currency="USD", expected_min=60000, expected_target=75000)
+    for question in ("Expected annual salary in BRL", "Desired monthly salary", "Hourly rate expectation"):
+        r = resolve(F(question, type="number"), given)  # another currency, or not per year: not these amounts
+        assert (r.action, r.sensitive) == (BLOCK, True), question
+    assert resolve(F("Salary currency"), pay()).action == BLOCK
+
+
+def test_years_of_product_experience_come_from_the_answer_and_else_from_the_cv_dates():
+    asked = F("How many years of product management experience do you have?")
+    assert resolve(asked, ctx()).value == "6"  # unanswered: the CV's dates
+    assert resolve(asked, ctx({"identity.years_pm_experience": 9})).value == "9"

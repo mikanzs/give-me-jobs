@@ -2,13 +2,15 @@
 that first found it. Seam 1: the agent core against a throwaway workspace with the fictional example candidate."""
 import shutil
 import sqlite3
+import sys
+from datetime import datetime, timedelta
 
 import pytest
 
-from give_me_jobs import runs, sources
+from give_me_jobs import processes, runs, sources
 from give_me_jobs.db import Tracker
 
-from helpers import FakeBoards, jobs_file, reloaded, watch_only
+from helpers import FakeBoards, another_run, gmj_in_process, jobs_file, reloaded, watch_only
 
 ACME, GRINGO, TRAPPY = 0, 3, 9  # sample jobs: qualified, filtered out (US only), review (AI-directed instructions)
 ACME_COPY = 1  # Acme AI's posting again, from a job site
@@ -151,3 +153,49 @@ def test_a_tracker_from_before_runs_keeps_its_jobs_and_records_runs_from_now_on(
     found_in = {r["company"]: r["found_in_run"] for r in app.tracker.jobs()}
     assert found_in == {"Earlier Co": None, "Gringo Corp": this_run["run"]}  # found before Runs were recorded
     assert [r["status"] for r in app.tracker.runs()] == ["finished"]
+
+
+def test_a_run_is_refused_while_another_is_in_progress_saying_when_that_one_started(app, workspace, tmp_path):
+    with another_run(workspace):
+        running = app.tracker.latest_run()
+
+        with pytest.raises(runs.RunInProgress) as refused:
+            runs.daily(app, from_file=jobs_file(tmp_path, ACME))
+
+        started = datetime.fromisoformat(running["started_at"])
+        assert str(refused.value) == (f"A Run is already in progress: it started today at {started:%H:%M}. "
+                                      "Wait for it to end, then start another.")
+        assert [(r["id"], r["status"]) for r in app.tracker.runs()] == [(running["id"], "in_progress")]
+        assert app.tracker.jobs() == []  # the refused Run did nothing
+
+
+def test_a_run_whose_program_was_killed_is_interrupted_and_never_blocks_the_next(app, workspace, tmp_path):
+    with another_run(workspace) as program:
+        cut_off = app.tracker.latest_run()["id"]
+        program.kill()
+        program.wait()
+
+    assert (app.tracker.latest_run()["id"], app.tracker.latest_run()["status"]) == (cut_off, "interrupted")
+    this_run = runs.daily(app, from_file=jobs_file(tmp_path, ACME))
+
+    assert [(r["id"], r["status"]) for r in app.tracker.runs()] == [(this_run["run"], "finished"),
+                                                                     (cut_off, "interrupted")]
+
+
+def test_gmj_run_daily_says_a_run_is_in_progress_and_exits_non_zero(app, workspace, tmp_path):
+    with another_run(workspace):
+        started = datetime.fromisoformat(app.tracker.latest_run()["started_at"])
+
+        result = gmj_in_process("run-daily", "--from-file", str(jobs_file(tmp_path, ACME)))
+
+    assert result.exit_code == 1
+    assert f"A Run is already in progress: it started today at {started:%H:%M}." in result.output
+    assert app.tracker.jobs() == []
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="the creation time is read on Windows and Linux only")
+def test_a_program_that_got_the_process_id_of_a_runs_gone_program_is_not_that_run():
+    started = datetime.now()
+
+    assert processes.alive(processes.os.getpid(), since=started)  # this program, started before
+    assert not processes.alive(processes.os.getpid(), since=started - timedelta(days=1))  # created after: another

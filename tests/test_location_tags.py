@@ -189,9 +189,30 @@ def test_the_detail_shows_each_tag_with_the_postings_words_next_to_the_eligibili
     assert eligibility_shown["verdict"] == "Hires where you live"
     assert eligibility_shown["evidence"][0] == "Location on the posting: Remote - LATAM"
     assert "We are a remote-first, distributed team and we hire across Latin America" in eligibility_shown["evidence"][1]
-    assert eligibility_shown["tags"] == [
-        {"tag": "International", "evidence": "Location on the posting: Remote - LATAM"},
-        {"tag": "Remote: LATAM", "evidence": "Location on the posting: Remote - LATAM"}]
+    assert eligibility_shown["tags"] == [  # board-design 06: the words are quoted once, under Eligibility, and the
+        {"tag": "International", "quoted": 0},  # tags resting on them point to that quote
+        {"tag": "Remote: LATAM", "quoted": 0}]
+
+
+def location_tags_of(app, company: str) -> list:
+    """The tags the rules give a tracked Job, each with the posting's words behind it."""
+    row = next(r for r in app.tracker.jobs() if r["company"] == company)
+    return tags(row["location"], row["workplace"], row["description"], row["eligibility"])
+
+
+def test_the_detail_shows_each_quote_from_the_posting_once_and_every_tag_still_reaches_its_words(
+        app, sample_jobs, board):
+    from helpers import tracked
+    tracked(app, sample_jobs)  # board-design 06
+
+    for column in board.board()["columns"]:
+        for card in column["cards"]:
+            shown = board.get(f"/api/cards/{card['key']}").json()["eligibility"]
+            quoted = shown["evidence"] + list(dict.fromkeys(t["evidence"] for t in shown["tags"] if "evidence" in t))
+            words = {t["tag"]: t["evidence"] if "evidence" in t else shown["evidence"][t["quoted"]] for t in shown["tags"]}
+
+            assert len(quoted) == len(set(quoted)), card["company"]
+            assert words == {t.name: t.evidence for t in location_tags_of(app, card["company"])}, card["company"]
 
 
 def test_eligibility_evidence_stored_before_reads_in_plain_words_too(app, sample_jobs, board):

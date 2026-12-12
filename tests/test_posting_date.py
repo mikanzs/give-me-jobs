@@ -111,8 +111,15 @@ def test_a_job_with_no_posting_date_is_never_filtered_out_as_too_old(app, tmp_pa
     assert job_of(app, "Acme AI")["stage"] != "filtered_out"
 
 
-def test_the_page_shows_the_posting_date_on_the_compact_card_under_the_scores(board):
+def test_the_page_shows_when_the_job_was_posted_once_on_a_row(board):
+    """board-design 08 and 04: the compact row says how long ago it was posted under its role; the expanded row says
+    the date (card-glance 03's words) only when the row shows when it was sent instead, so the date shows once. The
+    browser test checks it on a real row."""
     page = board.get("/").text
 
-    card = page[page.index("function renderCard"):page.index("const more", page.index("function renderCard"))]
-    assert card.index("card.ats") < card.index("card.posted"), "the posting date sits under the scores"
+    start = page.index("function renderCard")
+    compact = page[start:page.index("function moreOf", start)]
+    expanded = page[page.index("function moreOf"):page.index("function reasonsOf")]
+    age = page[page.index("function ageOf"):page.index("function renderCard")]
+    assert "ageOf(card, where)" in compact and "card.posted.age" in age, "the compact row says when it was posted"
+    assert "card.sent === age) act.append(posted(card.posted))" in expanded, "the date, once the row shows the sending"

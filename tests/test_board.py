@@ -10,8 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from give_me_jobs import db, runs
-from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, day_words, evaluated, gmj_in_process, job_of, jobs_file, serving,
+from give_me_jobs import db
+from helpers import (ACME_RATINGS, ACME_REQUIREMENTS, day_words, evaluated, gmj_in_process, job_of, serving,
                      texts, tracked)
 
 BEFORE = ["Qualified", "Review", "Ready", "Needs you"]
@@ -143,6 +143,83 @@ def test_closed_says_why_each_job_ended(app, sample_jobs, board, why):
     assert (column, card["reason"]) == ("Closed", reason)
 
 
+# ------------------------------------------------- board-design 08: the departures list
+ROUTES = {  # where a Job is -> its route of stops ("+" passed, "*" the stop it is at, "-" still ahead, "=" the stop a
+    # Closed Job ended at: no longer a stop to act on), its status chip (text, tone) and whether its submission was
+    # confirmed (the CONFIRMED stamp)
+    "qualified": ("+Found *Qualified -Ready -Sent -Offer", ("Queued", "plain"), False),
+    "in the review queue": ("+Found *Review -Ready -Sent -Offer", ("To review", "plain"), False),
+    "prepared, no Cover letter": ("+Found +Qualified *Ready -Sent -Offer", ("Ready to send", "plain"), False),
+    "prepared, with a draft Cover letter": ("+Found +Qualified *You -Sent -Offer", ("Approve letter", "go"), False),
+    "manual": ("+Found +Qualified *You -Sent -Offer", ("Your account", "go"), False),
+    "sent, unconfirmed": ("+Found +Qualified +Ready *Sent -Offer", ("Not confirmed", "warn"), False),
+    "submitted, no Response yet": ("+Found +Qualified +Ready *Sent -Offer", None, True),
+    "interview": ("+Found +Qualified +Ready +Sent *Reply", ("Interview", "plain"), True),
+    "offer": ("+Found +Qualified +Ready +Sent *Offer", ("Offer", "plain"), True),
+    "rejected": ("+Found +Qualified +Ready +Sent =Closed", ("Rejected", "plain"), True),
+    "posting taken down": ("+Found =Closed", ("Taken down", "plain"), False),
+    "not interested": ("+Found =Closed", ("Not interested", "plain"), False),
+}
+MARKS = {"passed": "+", "current": "*", "future": "-", "closed": "="}
+
+
+@pytest.mark.parametrize("state", ROUTES)
+def test_each_job_shows_its_route_of_stops_its_status_and_a_stamp_only_for_an_observed_confirmation(
+        app, sample_jobs, board, state):
+    job, sent, _ = STATES[state]
+    route, status, confirmed = ROUTES[state]
+    uid = tracked(app, sample_jobs)
+    if job:
+        app.tracker.update_job(uid, **job)
+    if sent:
+        _sent(app, uid, *sent)
+
+    card = board.card("Acme AI")[1]
+
+    assert " ".join(MARKS[stop["state"]] + stop["stop"] for stop in card["route"]) == route
+    assert (card.get("status") and (card["status"]["text"], card["status"]["tone"])) == status
+    assert card.get("confirmed", False) is confirmed
+
+
+@pytest.mark.parametrize("need, short", [("questions", "2 questions"), ("one question", "1 question"),
+                                         ("a CV to review", "Review CV"), ("a required Cover letter", "Letter needed"),
+                                         ("own account", "Your account"), ("a draft letter", "Approve letter")])
+def test_a_job_that_needs_you_says_what_in_a_word_or_two_on_its_status(app, sample_jobs, board, need, short):
+    job, questions, _ = NEEDS[need]
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, **job)
+    _questions(app, uid, *questions)
+
+    assert board.card("Acme AI")[1]["status"] == {"text": short, "tone": "go"}
+
+
+def test_a_submitted_job_whose_follow_up_is_due_says_so_on_its_status(app, sample_jobs, board):
+    _sent(app, tracked(app, sample_jobs), "Submitted", "Applied", days_ago=16)
+
+    assert board.card("Acme AI")[1]["status"] == {"text": "Follow up", "tone": "due"}
+
+
+def test_the_next_decision_is_the_first_job_that_needs_you_and_how_many_more_wait(app, sample_jobs, board):
+    app.ingest(sample_jobs)
+    app.evaluate()
+    app.tracker.update_job(job_of(app, "Acme AI")["uid"], stage="manual",
+                           notes="site requires an account login — apply manually")
+    app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="prepared", cover_letter="letter.docx")
+    app.tracker.update_job(job_of(app, "BuildFast")["uid"], stage="blocked", notes="1 question(s) need your answer")
+    _questions(app, job_of(app, "BuildFast")["uid"], "Expected salary?")
+    served = board.board()
+    first = next(c for c in served["columns"] if c["key"] == "needs_you")["cards"][0]
+
+    assert served["next"] == {"key": first["key"], "company": first["company"], "title": first["title"],
+                              "needs": first["reason"], "more": 2}
+
+
+def test_the_next_decision_is_empty_when_nothing_needs_you(app, sample_jobs, board):
+    tracked(app, sample_jobs)
+
+    assert board.board()["next"] is None
+
+
 def test_low_fit_and_filtered_out_jobs_sit_behind_the_toggle_with_why_each_was_dropped(app, sample_jobs, board):
     app.ingest(sample_jobs)
     app.evaluate()
@@ -210,7 +287,8 @@ def test_a_card_leaves_the_ats_match_off_until_it_has_been_calculated(app, sampl
 
 
 CODES = re.compile(r"\b[a-z]+_[a-z_]+\b"  # snake_case: stage, mode, component and status codes, bullet ids
-                   r"|\b(?:ELIGIBLE|LIKELY|UNCLEAR|INELIGIBLE|READY|LIGHT_OPTIMIZATION|CUSTOM_CV|MANUAL_REVIEW)\b"
+                   # verdict and decision codes as the code spells them ("Ready" is a stop on a Job's route)
+                   r"|\b(?-i:ELIGIBLE|LIKELY|UNCLEAR|INELIGIBLE|READY|LIGHT_OPTIMIZATION|CUSTOM_CV|MANUAL_REVIEW)\b"
                    r"|\bAPP-\d|\bprepared\b|\bheuristic\b|In Review|Info Requested|\bPending\b(?! question)",
                    re.IGNORECASE)
 
@@ -301,36 +379,6 @@ def test_an_unconfirmed_card_says_it_was_sent_not_submitted(app, sample_jobs, bo
     column, card = board.card("Acme AI")
     assert (column, card["sent"]) == ("Unconfirmed", "Sent yesterday, not confirmed")
     assert card["follow_up"]["due"] is False
-
-
-def test_the_header_says_when_the_last_run_happened_and_its_apply_mode(app, board, tmp_path, monkeypatch):
-    assert board.board()["header"] == {"run": None}
-
-    _happened(monkeypatch, days=1)
-    runs.daily(app, from_file=jobs_file(tmp_path, 3), mode="assisted")
-    started = datetime.fromisoformat(app.tracker.latest_run()["started_at"])
-
-    assert board.board()["header"]["run"] == {"when": f"yesterday at {started:%H:%M}", "mode": "Assisted",
-                                              "status": "Finished", "ended": f"yesterday at {started:%H:%M}"}
-    board.later(days=-1)
-    assert board.board()["header"]["run"]["when"] == f"today at {started:%H:%M}"
-    board.later(days=5)
-    assert board.board()["header"]["run"]["when"] == f"{day_words(started)} at {started:%H:%M}"
-
-
-def test_the_header_says_when_a_run_is_in_progress_or_failed(app, board):
-    def latest() -> tuple[str, str]:
-        run = board.board()["header"]["run"]
-        return run["mode"], run["status"]
-
-    first = app.tracker.start_run("auto")
-    assert latest() == ("Auto", "In progress")
-    app.tracker.end_run(first, "failed", {}, "OSError: the export is open")
-    assert latest() == ("Auto", "Failed")
-    second = app.tracker.start_run("dry_run")
-    assert latest() == ("Dry run", "In progress")
-    app.tracker.end_run(second, "finished", {})
-    assert latest() == ("Dry run", "Finished")
 
 
 # ------------------------------------------------- local security

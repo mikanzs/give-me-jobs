@@ -68,20 +68,25 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def needs(row, questions: int) -> str:
-    """What a Job in Needs you needs from the Candidate."""
+def _needs(row, questions: int) -> tuple[str, str]:
+    """What a Job in Needs you needs from the Candidate: in a sentence, and in a word or two (its status)."""
     notes = row["notes"] or ""
     if row["stage"] == "manual":
-        return "Apply on the employer's site with your own account"
+        return "Apply on the employer's site with your own account", "Your account"
     if row["stage"] == "prepared" or (row["stage"] in ("qualified", "review") and draft_letter(row)):
-        return "Approve the Cover letter"
+        return "Approve the Cover letter", "Approve letter"
     if questions:
-        return f"Answer {_plural(questions, 'Pending question')}"
+        return f"Answer {_plural(questions, 'Pending question')}", _plural(questions, "question")
     if notes.startswith(records.CV_REVIEW):
-        return "Review the CV for this Job"
+        return "Review the CV for this Job", "Review CV"
     if notes.startswith(records.COVER_LETTER_REQUIRED):
-        return "The form requires a Cover letter, and none could be written"
-    return "Approve the Cover letter" if draft_letter(row) else "Needs your review"
+        return "The form requires a Cover letter, and none could be written", "Letter needed"
+    return ("Approve the Cover letter", "Approve letter") if draft_letter(row) else ("Needs your review", "Your review")
+
+
+def needs(row, questions: int) -> str:
+    """What a Job in Needs you needs from the Candidate."""
+    return _needs(row, questions)[0]
 
 
 def ended(row, application) -> str:
@@ -132,7 +137,7 @@ EVENT_COLUMNS = {  # the columns a Job can be in right after an event of this ki
 }
 
 
-def _could_be_in(event) -> set[str] | None:
+def could_be_in(event) -> set[str] | None:
     """The columns a Job can be in right after this timeline event; None when the event moves nothing."""
     detail = event["detail"] or ""
     if event["kind"] == "evaluated":
@@ -149,7 +154,7 @@ def entered(events: list, where: str) -> datetime | None:
     events that each leave it able to be there. None when no event tells."""
     since = None
     for event in reversed(events):
-        could = _could_be_in(event)
+        could = could_be_in(event)
         if could is None:
             continue
         if where not in could:
@@ -175,12 +180,7 @@ def _days_ago(days: int) -> str:
     return f"{_plural(days, 'day')} ago" if days < 14 else f"{_plural(days // 7, 'week')} ago"
 
 
-MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-
-
-def day(d: date) -> str:
-    """A day as the board says it everywhere ("12 Nov 2026")."""
-    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+MONTHS, day = wording.MONTHS, wording.day  # a day as the board says it everywhere ("12 Nov 2026")
 
 
 def _iso_day(text: str | None) -> date | None:
@@ -223,45 +223,145 @@ def _times(card: dict, where: str, events: list, application, now: datetime) -> 
         card["response"] = wording.status(application["current_status"])
 
 
-def _moment(at: datetime, now: datetime) -> str:
-    days = (now.date() - at.date()).days
-    said = "today" if days == 0 else "yesterday" if days == 1 else day(at.date())
-    return f"{said} at {at:%H:%M}"
+_moment = wording.moment  # "today at 09:12"
 
 
-def header(run: dict | None, now: datetime) -> dict:
-    """The header: when the latest Run started, its Apply mode, whether it is in progress, finished or failed, and
-    once over, when it ended (None before the first Run)."""
+ASKS = {  # what "Run now" asks before a Run in this Apply mode starts (a Dry run starts at once)
+    "assisted": "In Assisted mode the Run opens the browser and asks you before each submit.",
+    "auto": "In Auto mode the Run submits every application that passes all the guards, without asking you.",
+}
+
+
+def _ask(apply_mode: str) -> dict | None:
+    said = ASKS.get(apply_mode)
+    return {"title": f"Start a Run in {wording.apply_mode(apply_mode)} mode?", "said": said} if said else None
+
+
+def _ended(started: datetime, ended: datetime, now: datetime) -> str:
+    """When a Run ended: the time alone on the day it started, else the moment ("today at 00:20")."""
+    return f"at {ended:%H:%M}" if ended.date() == started.date() else _moment(ended, now)
+
+
+def header(run: dict | None, now: datetime, apply_mode: str = "dry_run") -> dict:
+    """The header: how the latest Run is going or how it ended, in this computer's local time (None before the
+    first), and what "Run now" would start: a Run in the Candidate's Apply mode, with what to ask first."""
+    start = {"mode": apply_mode, "ask": _ask(apply_mode)}
     if run is None:
-        return {"run": None}
-    shown = {"when": _moment(datetime.fromisoformat(run["started_at"]), now),
-             "mode": wording.apply_mode(run["apply_mode"]), "status": wording.run_status(run["status"])}
-    if run["ended_at"]:
-        shown["ended"] = _moment(datetime.fromisoformat(run["ended_at"]), now)
-    return {"run": shown}
+        return {"run": None, "start": start}
+    mode = wording.apply_mode(run["apply_mode"])
+    started = datetime.fromisoformat(run["started_at"])
+    if run["status"] == "in_progress":
+        since = f"{started:%H:%M}" if started.date() == now.date() else _moment(started, now)
+        return {"run": {"state": "running", "said": f"Running since {since} · {mode}"}, "start": start}
+    how = wording.run_status(run["status"]).lower()  # "finished", "failed", "interrupted"
+    if run["status"] != "interrupted":
+        ended = datetime.fromisoformat(run["ended_at"]) if run["ended_at"] else started
+        how = f"{how} {_ended(started, ended, now)}"
+    shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}"}
+    if run["status"] == "failed" and run["detail"]:
+        shown["why"] = run["detail"]
+    return {"run": shown, "start": start}
+
+
+STOPS = ["Found", "Qualified", "Ready", "Sent", "Offer"]  # board-design 08: a Job's route, from found to an outcome
+AT = {  # a column -> the stop of the route a Job in it is at, and that stop's name where it isn't the usual one
+    "qualified": (1, None), "review": (1, "Review"), "ready": (2, None), "needs_you": (2, "You"),
+    "unconfirmed": (3, None), "submitted": (3, None), "in_process": (4, "Reply"), "offer": (4, None),
+}
+SHORT_ENDINGS = {"The posting was taken down": "Taken down", "Withdrawn by you": "Withdrawn"}
+
+
+def placed(row, application) -> tuple[str, bool]:
+    """Where a Job is on the board: its column (or HIDDEN), and whether it was sent (what its route depends on)."""
+    return column(row, application), row["stage"] == "applied"
+
+
+def confirmed(where: str, application) -> bool:
+    """Whether a Job in this column carries the CONFIRMED stamp: it was sent and a confirmation was observed."""
+    return where in SENT and application is not None and application["submission_status"] == "Submitted"
+
+
+def stop_at(where: str, sent: bool) -> int:
+    """Which stop of the route a Job in this column is at. A Closed Job's is where it closed: after Sent when it was
+    sent, else right after Found. A Job behind the toggle, which has no route, is at Found."""
+    if where == HIDDEN:
+        return 0
+    if where == "closed":
+        return STOPS.index("Offer") if sent else STOPS.index("Qualified")
+    return AT[where][0]
+
+
+def route(where: str, sent: bool) -> list[dict]:
+    """A Job's route of stops, each passed, current or future (board-design 08). A Closed Job's route ends where it
+    closed (see `stop_at`), at a stop that is closed rather than current (06: current is what to act on next, and a
+    Closed Job has nothing left to do). Jobs behind the toggle have none."""
+    if where == HIDDEN:
+        return []
+    at = stop_at(where, sent)
+    if where == "closed":
+        name, stops = "Closed", STOPS if sent else STOPS[:at + 1]
+    else:
+        name, stops = AT[where][1], STOPS
+    here = "closed" if where == "closed" else "current"
+    return [{"stop": name if i == at and name else stop,
+             "state": "passed" if i < at else here if i == at else "future"} for i, stop in enumerate(stops)]
+
+
+def status(where: str, card: dict, short_need: str | None) -> dict | None:
+    """A Job's status chip, a word or two (board-design 08): what it needs from the Candidate ("go"), a follow-up
+    that is due ("due"), a submission not confirmed ("warn"), else where it stands ("plain"). None where the route
+    and the CONFIRMED stamp say it all."""
+    if where == "needs_you":
+        return {"text": short_need, "tone": "go"}
+    if where == "unconfirmed":
+        return {"text": "Not confirmed", "tone": "warn"}
+    if card.get("follow_up", {}).get("due"):
+        return {"text": "Follow up", "tone": "due"}
+    text = {"qualified": "Queued", "review": "To review", "ready": "Ready to send", "offer": "Offer",
+            "in_process": card.get("response"),
+            "closed": SHORT_ENDINGS.get(card.get("reason"), card.get("reason"))}.get(where)
+    return {"text": text, "tone": "plain"} if text else None
+
+
+def next_decision(needs_you: list[dict]) -> dict | None:
+    """The next decision the board puts first (board-design 08): the first Job that needs the Candidate, what it
+    needs, and how many more wait; None when nothing waits."""
+    if not needs_you:
+        return None
+    first = needs_you[0]
+    return {"key": first["key"], "company": first["company"], "title": first["title"], "needs": first["reason"],
+            "more": len(needs_you) - 1}
 
 
 def board(tracker, settings, now: datetime) -> dict:
-    """The whole board: its columns with their cards, the Jobs behind the toggle, and the header."""
+    """The whole board: its columns with their cards, the Jobs behind the toggle, the header, and the next decision."""
     applications = {a["job_uid"]: a for a in tracker.applications()}
     questions, timelines = tracker.open_question_counts(), tracker.timelines()
     columns = {key: [] for key, _, _ in [*COLUMNS, (HIDDEN, None, None)]}
     for row in tracker.jobs():
         application = applications.get(row["uid"])
-        where = column(row, application)
+        where, sent = placed(row, application)
         card = _card(row, settings, now)
+        short_need = None
         if where == "needs_you":
-            card["reason"] = needs(row, questions.get(row["uid"], 0))
+            card["reason"], short_need = _needs(row, questions.get(row["uid"], 0))
         elif where == "closed":
             card["reason"] = ended(row, application)
         elif where == HIDDEN:
             card["reason"] = dropped(row, settings)
         if where != HIDDEN:
             _times(card, where, timelines.get(row["uid"], []), application, now)
+            card["route"] = route(where, sent)
+            shown = status(where, card, short_need)
+            if shown:
+                card["status"] = shown
+            if confirmed(where, application):
+                card["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp
         columns[where].append(card)
-    return {"header": header(tracker.latest_run(), now),
+    return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),
             "columns": [{"key": key, "name": name, "side": side, "cards": columns[key]} for key, name, side in COLUMNS],
-            "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]}}
+            "hidden": {"name": "Low fit and filtered out", "cards": columns[HIDDEN]},
+            "next": next_decision(columns["needs_you"])}
 
 
 def fit_summary(fit: dict) -> dict:

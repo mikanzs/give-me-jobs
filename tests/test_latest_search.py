@@ -43,7 +43,10 @@ def test_the_latest_search_lists_the_jobs_first_found_in_the_latest_run_ranked_b
         "fit": {"score": 91, "word": "Excellent", "chance": "high"},
         "ats": {"percent": 79, "label": "Rough estimate (no AI)"},
         "eligibility": "Hires where you live", "age": posted_words(2, "2 days ago"),
-        "location_tags": ["International", "Remote: LATAM"]}
+        "location_tags": ["International", "Remote: LATAM"],
+        "route": [{"stop": "Found", "state": "passed"}, {"stop": "Review", "state": "current"},  # board-design 09
+                  {"stop": "Ready", "state": "future"}, {"stop": "Sent", "state": "future"},
+                  {"stop": "Offer", "state": "future"}]}
     assert search["jobs"][2]["eligibility"] == "Likely hires where you live"
     assert search["jobs"][2]["source"] == "We Work Remotely"
 
@@ -159,5 +162,17 @@ def test_the_page_has_a_latest_search_tab_whose_rows_open_the_card_detail(board)
     page = board.get("/").text
 
     for words in ('data-view="latest"', "Latest search", "/api/search", "Filtered out", "Fit score", "ATS match",
-                  "Eligibility", "Source", "Posted", "Why", "Run", "openDetail(row.dataset.key)"):
+                  "Eligibility", "Found on", "Posted", "Why", "Run", "openDetail(row.dataset.key)"):
         assert words in page, words
+
+
+def test_each_row_shows_its_route_as_its_card_does_and_a_filtered_out_one_says_why_instead(app, tmp_path, board):
+    _run(app, tmp_path, ACME, SAASY)  # board-design 09: rows in the departures-row form
+    app.actions.dismiss(next(r["uid"] for r in app.tracker.jobs() if r["company"] == "Acme AI"))
+
+    search = _search(board)
+
+    assert search["jobs"][0]["route"] == [{"stop": "Found", "state": "passed"},
+                                          {"stop": "Closed", "state": "closed"}]
+    assert board.card("Acme AI")[1]["route"] == search["jobs"][0]["route"]
+    assert "route" not in search["filtered"][0] and search["filtered"][0]["reason"]

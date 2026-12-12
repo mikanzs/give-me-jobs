@@ -92,18 +92,18 @@ def test_a_poll_during_a_run_shows_it_in_progress_and_the_jobs_found_so_far_then
     runs.daily(app, from_file=jobs_file(tmp_path, ACME, GRINGO), mode="assisted")
 
     assert during["version"] != before
-    assert during["header"]["run"]["status"] == "In progress" and "ended" not in during["header"]["run"]
+    assert during["header"]["run"]["state"] == "running"
     assert sorted(during["hidden"]) == ["Acme AI", "Gringo Corp"]  # found, not scored yet
     after = _version(board)
     assert after != during["version"]
     run = app.tracker.latest_run()
     started, ended = (datetime.fromisoformat(run[at]) for at in ("started_at", "ended_at"))
-    assert board.board()["header"]["run"] == {"when": f"today at {started:%H:%M}", "mode": "Assisted",
-                                              "status": "Finished", "ended": f"today at {ended:%H:%M}"}
+    assert board.board()["header"]["run"] == {
+        "state": "finished", "said": f"Last Run today at {started:%H:%M}, finished at {ended:%H:%M} · Assisted"}
     assert board.card("Acme AI")[0] != "hidden"
 
 
 def test_the_open_page_polls_the_boards_version_and_says_when_a_run_is_in_progress(board):
     page = board.get("/").text
 
-    assert "/api/board/version" in page and "Run in progress" in page
+    assert "/api/board/version" in page and "Running…" in page

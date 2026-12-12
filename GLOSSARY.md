@@ -84,6 +84,8 @@ _Avoid_: ATS profile (collides with the candidate's profile), ATS rules
 
 **Run**:
 One pass of the agent's routine: search, evaluate, prepare, apply, monitor, report.
+Only one Run is in progress at a time. A Run is in progress, finished, failed (it stopped on an error), or
+interrupted (its program was cut off before it could end).
 The **latest search** is the set of Jobs first found in the most recent Run.
 _Avoid_: cycle, job (for a Run)
 
@@ -151,15 +153,15 @@ confirms each submit) or **auto** (submits when every guard passes).
 ## The board
 
 **Job board**:
-The page, served on the candidate's own computer only, that shows every Job in a column before or after submitting.
+The page, served on the candidate's own computer only, that lists every Job as a row under its stage, before or after submitting, with a stage list that filters.
 _Avoid_: dashboard, UI
 
 **Needs you**:
-The board's column of Jobs waiting on the candidate: Blocked, Manual, or with a draft Cover letter to approve, each
+The board's stage of Jobs waiting on the candidate, listed first and named in the yellow band: Blocked, Manual, or with a draft Cover letter to approve, each
 saying what it needs.
 
 **In process**:
-The board's column of Applications with a Response that is neither an Offer nor a rejection: in review, assessment,
+The board's stage of Applications with a Response that is neither an Offer nor a rejection: in review, assessment,
 interview, or information requested.
 
 **Finish setup checklist**:

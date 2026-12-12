@@ -7,43 +7,44 @@
 <link rel="icon" href="data:,">
 <title>Job board</title>
 <style nonce="{{nonce}}">
+  /* board-design 08: the departures list's world. Signage yellow only for what to do next and the current stop, with
+     black type on it; a top bar, white with a hairline in light (the name in black beside a yellow mark) and black in
+     dark (the name in yellow); light (off-white ground, white rows and stage list) and dark (near-black
+     ground, graphite rows, black stage list), as the computer is set. Every text pair is 4.5:1 or better. The names
+     after "legacy" are what the other views (ticket 09) still read. */
   :root {
-    --bg: #f4f5f7; --panel: #e9ebef; --card: #ffffff; --text: #1d2330; --muted: #5b6475; --line: #d5d9e0;
-    --accent: #2f5bd3; --good: #1f7a4d; --warn: #9a5b00; --warn-bg: #fff3dc; --bad: #a3322b;
-    --chance-high: #1a7346; --chance-medium: #8c6100; --chance-low: #a4473f;  /* card-glance 02: at least 4.5:1 */
+    --ground: #efefec; --row: #ffffff; --ink: #111111; --muted: #5c5c57; --line: #d6d6cf; --chip: #f1f1ec;
+    --bar: #ffffff; --bar-ink: #111111; --bar-muted: #5c5c57; --bar-line: #dcdcd6; --brand: #111111;
+    --sign: #ffcc00; --sign-ink: #111111;
+    --sign-edge: #111111;  /* a selected tab's, stage's or section's cue: yellow alone is 1.4:1 on white, ink is not */
+    --rail: #ffffff; --rail-ink: #111111; --rail-muted: #5c5c57; --rail-line: #dcdcd6;
+    --past: #111111; --past-ink: #ffffff; --future-line: #8a8a83;
+    --good: #0b7a4e; --warn: #8a5a00; --warn-bg: #f6ecdc; --bad: #b3261e; --stamp: #c8372b;
+    --bar-bad: #b3261e; --bar-warn: #8a5a00;  /* Run states said on the top bar */
+    /* legacy */
+    --bg: var(--ground); --card: var(--row); --panel: var(--chip); --text: var(--ink); --accent: var(--ink);
+    --chance-high: var(--good); --chance-medium: var(--warn); --chance-low: var(--bad);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #15181e; --panel: #1d2129; --card: #262b35; --text: #e7eaf0; --muted: #a2aab8; --line: #353b47;
-      --accent: #8fb0ff; --good: #6fd19c; --warn: #f0b860; --warn-bg: #3a2f1c; --bad: #f08b84;
-      --chance-high: var(--good); --chance-medium: #e8c35a; --chance-low: #dca09b;
+      --ground: #0f0f0e; --row: #1b1b19; --ink: #f2f2ee; --muted: #a3a39b; --line: #34342f; --chip: #26261f;
+      --bar: #000000; --bar-ink: #ffffff; --bar-muted: #a3a39b; --bar-line: #000000; --brand: #ffcc00;
+      --sign-edge: #ffcc00;  /* yellow on black is 13:1 */
+      --bar-bad: #ff8a80; --bar-warn: #f0b43c;
+      --rail: #000000; --rail-ink: #ffffff; --rail-muted: #a3a39b; --rail-line: #000000;
+      --past: #f2f2ee; --past-ink: #111111; --future-line: #6e6e66;
+      --good: #4fd39a; --warn: #f0b43c; --warn-bg: #2e2614; --bad: #ff8a80; --stamp: #ff6b5e;
     }
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  }
-  header {
-    display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between;
-    padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card);
+    font: 15px/1.4 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif;
   }
   h1 { margin: 0; font-size: 20px; }
-  #run { color: var(--muted); }
-  #run.in-progress { color: var(--accent); font-weight: 600; }
-  main { padding: 12px 16px 32px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
-  .lane {
-    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px;
-    overflow-x: auto; padding-bottom: 6px;
-  }
-  .column { background: var(--panel); border-radius: 8px; padding: 8px; min-height: 80px; }
-  .column h3 { margin: 2px 4px 8px; font-size: 15px; display: flex; justify-content: space-between; }
   .count { color: var(--muted); font-weight: normal; }
   .empty { color: var(--muted); font-style: italic; margin: 4px; }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;
-  }
   .company { font-weight: 600; }
   .title { margin-bottom: 4px; }
   .scores { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
@@ -66,8 +67,6 @@
     align-items: start;
   }
   #problem { color: var(--bad); }
-  .lane .card[draggable="true"] { cursor: grab; }
-  .column.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
   #notice { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; }
   dialog {
     border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
@@ -83,8 +82,6 @@
   .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   [hidden] { display: none !important; }
   /* card detail (job-board 05) */
-  .card { cursor: pointer; }
-  .card:hover { border-color: var(--accent); }
   .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #detail {
     width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line);
@@ -179,7 +176,6 @@
   }
   /* job-board 11: the Application answers on the Preferences page */
   .answer-group { margin: 16px 0 4px; font-size: 14px; color: var(--muted); }
-  .pref-item.sensitive-answer { border-left: 3px solid var(--warn); padding-left: 8px; }
   .answer-row .sensitive { align-self: center; margin: 0; }  /* the Sensitive badge of job-board 07 */
   .answer-rows { display: grid; gap: 6px; margin: 4px 0 8px; }
   .answer-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
@@ -209,8 +205,6 @@
 <!-- card-glance -->
 <style nonce="{{nonce}}">
   /* card-glance 01: compact cards that expand in place; the corner button opens the full detail */
-  .card-head { display: flex; align-items: flex-start; gap: 6px; }
-  .card-names { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .card .open-detail {
     flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0;
     margin: -4px -6px 0 0; color: var(--muted); border-color: transparent; border-radius: 6px;
@@ -219,11 +213,11 @@
   .card .open-detail:hover, .card .open-detail:focus-visible {
     color: var(--accent); background: var(--panel); border-color: var(--line);
   }
-  .card.expanded { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-  .card.expanded.moved { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px var(--accent); }
+  .card.expanded { border-color: var(--accent); background: var(--card-open); }
+  .card.expanded.moved { box-shadow: 0 0 0 2px var(--accent); }
   .card .more { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
   .card .more:empty { display: none; }
-  .card:not(.expanded) .card-names > div {  /* compact: at most two lines each; expanded and the detail show all */
+  .card:not(.expanded) .card-toggle > span {  /* compact: at most two lines each; expanded and the detail show all */
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   }
   .posted span { display: inline-block; white-space: nowrap; }  /* card-glance 03 */
@@ -248,7 +242,6 @@
 <!-- /card-glance -->
 <!-- live-refresh -->
 <style nonce="{{nonce}}">
-  #run.failed { color: var(--bad); }
   .card.moved { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
   .moved-note { color: var(--accent); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 </style>
@@ -275,41 +268,1039 @@
   #latest-filtered summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 </style>
 <!-- /latest-search -->
+<!-- board-design -->
+<style nonce="{{nonce}}">
+  /* board-design (test): one type and spacing scale, controls sized for touch, feedback on hover and press, and the
+     browser's own surfaces in the board's colours. Last, so it settles what the blocks above leave open. */
+  :root {
+    --step--1: 12.5px; --step-0: 14px; --step-1: 15.5px; --step-2: 18px; --step-3: 22px;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+    --target: 36px; --radius: 8px;
+    --card-open: color-mix(in srgb, var(--accent) 6%, var(--card));
+    --lift: 0 1px 2px rgb(16 24 40 / .06), 0 4px 12px rgb(16 24 40 / .08);
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
+    color-scheme: light dark;
+    accent-color: var(--accent);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --lift: 0 1px 2px rgb(0 0 0 / .4), 0 6px 16px rgb(0 0 0 / .35); }
+  }
+  @media (pointer: coarse) { :root { --target: 44px; } }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  body { font-size: var(--step-0); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  p, li, .line, .help, .setup-says, .quote { text-wrap: pretty; }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  h1 { font-size: var(--step-3); letter-spacing: -.01em; }
+  /* section headings speak in their own words: sentence case, full colour, a step above body */
+  main > section > h2, #latest-title, #preferences-title {
+    font-size: var(--step-2); text-transform: none; letter-spacing: -.005em; color: var(--text);
+    margin: var(--space-6) 0 var(--space-3);
+  }
+  main > section:first-of-type > h2 { margin-top: var(--space-5); }
+  .count, .score, .chance, .latest-table td, .points input, .timeline .when { font-variant-numeric: tabular-nums; }
+
+  /* controls: one height, sized for the pointer in hand */
+  button, select, .pref-field input, .answer-row input, .question textarea, #ask-text, summary {
+    min-height: var(--target);
+  }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+    padding: 0 var(--space-3); border-radius: var(--radius); background: var(--card);
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out),
+                transform 120ms var(--ease-out);
+  }
+  button:hover { border-color: var(--accent); background: var(--card-open); }
+  button:active { transform: translateY(1px); }
+  button:disabled:hover { border-color: var(--line); background: var(--card); }
+  #views button[aria-pressed="true"]:hover { background: var(--accent); }
+  summary { display: flex; align-items: center; }
+  a { text-underline-offset: 2px; }
+
+  /* the board's rows (board-design 08 below sets them out) */
+  .empty { font-style: normal; font-size: var(--step--1); padding: var(--space-2) var(--space-1); margin: 0; }
+  .card {
+    border-radius: var(--radius); padding: var(--space-2) var(--space-3) var(--space-3);
+    transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out),
+                border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  }
+  .card-toggle {
+    display: block; flex: 1 1 auto; min-width: 0; min-height: 0; padding: var(--space-1) 0; margin: 0;
+    text-align: left; color: inherit; background: none; border: 0; border-radius: 4px;
+    overflow-wrap: anywhere; cursor: pointer;
+  }
+  .card-toggle:hover { background: none; }
+  .card-toggle:active { transform: none; }
+  .card-toggle > span { display: block; }
+  .card-toggle .company { font-size: var(--step-1); }
+  .card .open-detail {
+    width: var(--target); height: var(--target); min-height: var(--target); margin: -2px -6px 0 0;
+  }
+  .card .open-detail svg { width: 16px; height: 16px; }
+  .scores { margin: var(--space-2) 0 var(--space-1); }
+  .move-to {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+    margin-top: var(--space-3); font-size: var(--step--1); color: var(--muted);
+  }
+  .move-to select {
+    flex: 1 1 140px; font: inherit; font-size: var(--step-0); color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 0 var(--space-2);
+  }
+  #hidden-cards { gap: var(--space-3); }
+  /* Finish setup (board-design 01): one line above the columns; its steps open below it */
+  #setup { border-radius: var(--radius); padding: var(--space-2) var(--space-3); margin: var(--space-3) 0 0; }
+  #setup h2 {
+    text-transform: none; letter-spacing: 0; font-size: var(--step-1); color: var(--text); margin: 0;
+  }
+  .setup-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .setup-line p { margin: 0; }
+  .setup-left { font-weight: 600; color: var(--warn); }
+  .setup-next { font-weight: normal; color: var(--text); }
+  .setup-unchecked { color: var(--muted); }
+  .setup-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+  .setup-status { margin: 0; }
+  .setup-status:not(:empty) { margin-top: var(--space-2); }
+  .setup-steps { margin-top: var(--space-2); }
+
+  /* Preferences: an index of its sections, kept in reach while scrolling; no boxes inside its boxes */
+  #pref-index {
+    position: sticky; top: 0; z-index: 1; display: flex; gap: var(--space-2); overflow-x: auto;
+    padding: var(--space-2) 0; margin: 0 0 var(--space-2); background: var(--bg);
+    border-bottom: 1px solid var(--line); scrollbar-width: thin;
+  }
+  #pref-index a {
+    flex: none; display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--space-3);
+    border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: var(--card);
+    text-decoration: none; font-size: var(--step--1); white-space: nowrap;
+    transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  }
+  #pref-index a:hover { border-color: var(--accent); background: var(--card-open); }
+  .pref-section { border-radius: var(--radius); padding: var(--space-4); scroll-margin-top: 64px; }
+  .pref-section h3 { font-size: var(--step-2); }
+  .pref-section fieldset { border: 0; padding: 0; margin: var(--space-3) 0; }
+  .pref-section legend { padding: 0; margin-bottom: var(--space-1); }
+  .pref-field input[type="text"], .pref-field input[type="number"], .pref-field select, .pref-field textarea {
+    border-radius: var(--radius); padding: var(--space-1) var(--space-2);
+  }
+  fieldset label { min-height: var(--target); margin: 0 var(--space-4) 0 0; }
+  input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; }
+
+  #detail, dialog { border-radius: 12px; box-shadow: 0 24px 48px rgb(0 0 0 / .18); }
+  #detail h4 { font-size: var(--step-2); }
+
+  .latest-pick:has(select:empty) { display: none; }  /* no Run yet: nothing to pick */
+
+  @media (prefers-reduced-motion: reduce) {  /* states still change, at once and in place */
+    .card, button, #pref-index a { transition-duration: 0s; }
+    button:active { transform: none; }
+  }
+</style>
+<!-- /board-design -->
+<!-- board-design 02: Run now -->
+<style nonce="{{nonce}}">
+  header { align-items: center; }
+  #run-box {
+    display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center;
+    gap: var(--space-1) var(--space-3); margin-left: auto; min-width: 0;
+  }
+  #run-status { min-width: 0; text-align: right; }
+  #run { color: var(--muted); font-variant-numeric: tabular-nums; text-wrap: pretty; }
+  #run.running { color: var(--accent); font-weight: 600; }
+  #run.running::before {  /* the Run is working */
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--space-2);
+    border-radius: 50%; background: currentColor; vertical-align: 1px;
+  }
+  #run.failed { color: var(--bad); }
+  #run.interrupted { color: var(--warn); }
+  #run-why {
+    margin: 2px 0 0 auto; font-size: var(--step--1); color: var(--muted); max-width: 60ch; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  }
+  #run-now { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #run-now:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+  #run-now:disabled, #run-now:disabled:hover {
+    color: var(--muted); background: var(--panel); border-color: var(--line); cursor: default;
+  }
+  #run-now svg { width: 12px; height: 12px; fill: currentColor; }
+  #run-now:disabled svg { display: none; }
+  #run-note {  /* wraps to the status and button's width; never widens them */
+    grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; text-align: right; font-size: var(--step--1);
+    color: var(--bad); text-wrap: pretty;
+  }
+  #run-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
+  #run-ask-said { margin: 0 0 var(--space-3); }
+  #run-ask-start { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #run-ask-start:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+  @media (max-width: 600px) {
+    #run-box { margin-left: 0; width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
+    #run-status, #run-note { text-align: left; }
+    #run-why { margin-left: 0; }
+  }
+</style>
+<!-- /board-design 02 -->
+<!-- board-design 08: the departures list -->
+<style nonce="{{nonce}}">
+  /* board-design 08: the board as a departures list. One yellow sign says the next decision; a stage list filters
+     the list and takes dropped rows; every Job is a row with its route of stops (passed solid, current yellow, still
+     ahead dashed, so colour is never the only signal). Last of the board's styles: it settles what those above leave. */
+  :root { --step-0: 15px; --step-1: 16px; --step-2: 19px; --step-3: 24px; --radius: 6px; --gutter: 28px; --rail-w: 232px; }
+  @media (max-width: 720px) { :root { --target: 44px; --gutter: 14px; } }
+  body { font-variant-numeric: tabular-nums; }
+  ::selection { background: var(--sign); color: var(--sign-ink); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button:focus-visible { outline-color: var(--ink); }
+  .sr-only, .cell-label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; border: 0;
+  }
+
+  /* the top bar: white with a hairline in light, black in dark; Run now is the one yellow control on it */
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-5);
+    min-height: 60px; padding: var(--space-2) var(--gutter); background: var(--bar); color: var(--bar-ink);
+    border-bottom: 1px solid var(--bar-line);
+  }
+  header :focus-visible { outline-color: var(--bar-ink); }
+  .brand {
+    display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 800; letter-spacing: -.01em;
+    color: var(--brand); white-space: nowrap;
+  }
+  .brand::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 3px; background: var(--sign); }
+  #views { gap: var(--space-4); }
+  #views button, #views button:hover {
+    min-height: var(--target); padding: 0 2px; border: 0; border-top: 3px solid transparent;
+    border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--bar-muted); font-weight: 600;
+  }
+  #views button:hover { color: var(--bar-ink); }
+  /* the page shown: an underline only (the top edge stays clear), 3:1 or better on the bar: ink on white, yellow on
+     black */
+  #views button[aria-pressed="true"], #views button[aria-pressed="true"]:hover {
+    background: none; color: var(--bar-ink); border-color: transparent; border-bottom-color: var(--sign-edge);
+  }
+  #run { color: var(--bar-muted); font-size: var(--step--1); }
+  #run.running { color: var(--bar-ink); }
+  #run.failed { color: var(--bar-bad); }
+  #run.interrupted { color: var(--bar-warn); }
+  #run-why { color: var(--bar-muted); }
+  #run-note { color: var(--bar-bad); }
+  #run-now, #run-ask-start {
+    color: var(--sign-ink); background: var(--sign); border-color: var(--sign); font-weight: 800;
+    padding: 0 var(--space-4);
+  }
+  #run-now:hover, #run-ask-start:hover { background: #f2c200; border-color: #f2c200; }
+  #run-now:disabled, #run-now:disabled:hover {
+    color: var(--bar-muted); background: transparent; border-color: var(--bar-muted);
+  }
+
+  /* the board view: the sign, then the stage list beside the departures list */
+  main { display: flex; flex-direction: column; min-height: calc(100vh - 61px); padding: 0; }
+  main > .board { flex: 1 0 auto; padding-bottom: var(--space-6); }  /* the stage list's ground reaches the bottom */
+  #latest-page, #preferences-page { padding-inline: var(--gutter); }  /* the other views on the board's gutter (09) */
+  #problem { margin: var(--space-3) var(--gutter) 0; }
+
+  /* the next decision: full width, yellow; quieter when nothing waits. Text on yellow is always black. */
+  #next {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5);
+    padding: var(--space-4) var(--gutter); background: var(--sign); color: var(--sign-ink);
+  }
+  #next :focus-visible { outline-color: var(--sign-ink); }
+  .next-sign {
+    flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 4px;
+    background: #111111; color: var(--sign);
+  }
+  .next-sign svg { width: 26px; height: 26px; fill: currentColor; }
+  .next-text { flex: 1 1 360px; min-width: 0; }
+  #next h2 {
+    margin: 0; font-size: var(--step-3); font-weight: 800; line-height: 1.2; letter-spacing: -.01em;
+    text-transform: none; color: inherit; overflow-wrap: anywhere;
+  }
+  .next-what { margin: 2px 0 0; font-weight: 600; }
+  .next-also { margin: 2px 0 0; }
+  .next-also button, .next-also button:hover {
+    min-height: 0; padding: 0; border: 0; background: none; color: inherit; font-weight: 700;
+    text-decoration: underline; text-underline-offset: 3px;
+  }
+  .next-open, .next-open:hover {
+    min-height: 44px; padding: 0 var(--space-4); border-color: #111111; background: #111111; color: var(--sign);
+    font-weight: 800;
+  }
+  .next-open:hover { background: #2b2b28; }
+  .next-open svg { width: 18px; height: 18px; fill: currentColor; }
+  #next.quiet {
+    padding-block: var(--space-3); background: var(--row); color: var(--ink); border-bottom: 1px solid var(--line);
+  }
+  #next.quiet .next-sign { display: none; }
+  #next.quiet h2 { font-size: var(--step-1); font-weight: 700; }
+  #next.quiet .next-what { color: var(--muted); font-weight: normal; }
+  #next.quiet :focus-visible { outline-color: var(--ink); }
+  /* Finish setup (board-design 01): one line right under the sign */
+  #setup {
+    max-width: none; margin: 0; padding: var(--space-2) var(--gutter); border: 0; border-bottom: 1px solid var(--line);
+    border-radius: 0; background: var(--row);
+  }
+
+  .board { position: relative; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); align-items: start; }
+  .board::before {  /* the stage list's own ground, as tall as the list beside it */
+    content: ""; position: absolute; inset: 0 auto 0 0; width: var(--rail-w); background: var(--rail);
+    border-right: 1px solid var(--rail-line);
+  }
+  #stages {
+    position: sticky; top: 0; z-index: 1; max-height: 100vh; overflow-y: auto; padding: var(--space-2) 0 var(--space-5);
+    color: var(--rail-ink); scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  .stages-side h2 {
+    margin: var(--space-4) 0 var(--space-1); padding: 0 20px; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--rail-muted);
+  }
+  .stage, .stage:hover {
+    display: flex; width: 100%; justify-content: space-between; align-items: center; gap: var(--space-2);
+    min-height: var(--target); padding: 4px 20px; border: 0; border-radius: 0; background: none; color: var(--rail-ink);
+    font-weight: 600; text-align: left;
+  }
+  .stage:hover { background: var(--chip); }
+  .stage-count { min-width: 2ch; font-size: 21px; font-weight: 800; line-height: 1.1; text-align: right; }
+  .stage.waiting .stage-count { padding: 1px 7px; border-radius: 4px; background: var(--sign); color: var(--sign-ink); }
+  .stage[aria-pressed="true"], .stage[aria-pressed="true"]:hover {  /* edged in ink where yellow alone is too faint */
+    background: var(--sign); color: var(--sign-ink); box-shadow: inset 0 0 0 1.5px var(--sign-edge);
+  }
+  .stage:focus-visible { outline-offset: -3px; }
+  body.dragging .stage[data-stage]:not([data-stage="open"]) { box-shadow: inset 0 0 0 1px var(--future-line); }
+  .stage.drop-target, .stage.drop-target:hover { box-shadow: inset 0 0 0 2px var(--ink); background: var(--chip); }
+
+  #departures { container-type: inline-size; min-width: 0; padding: var(--space-4) var(--gutter) 0; }
+  #notice { margin: 0 0 var(--space-3); }
+  /* the role takes what the fixed columns leave, so it and its meta line read on one line each */
+  .list-head, .card {
+    display: grid; column-gap: 10px;
+    grid-template-columns: minmax(0, .36fr) minmax(0, 1fr) 56px 60px 350px 104px var(--target);
+  }
+  .list-head {
+    padding: 0 var(--space-3) var(--space-2); border: 1px solid transparent; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  }
+  .list-head span:nth-child(6) { text-align: center; }
+  .group { margin: 0 0 var(--space-5); }
+  .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin: 0 0 var(--space-2); }
+  .group h3, .not-on-board h2 {
+    margin: 0; font-size: var(--step-2); font-weight: 800; letter-spacing: -.01em; text-transform: none;
+    color: var(--ink);
+  }
+  .group-count { color: var(--muted); }
+  .group .empty, #groups > .empty { font-style: normal; padding: var(--space-2) 0; }
+
+  /* a row: company and role (the row's toggle), Fit, ATS, its route, its status, the corner button; every cell sits
+     on the row's first line (one baseline), what qualifies it on the line under it */
+  .card {
+    row-gap: 0; align-items: baseline; margin: 0 0 var(--space-2); padding: 10px var(--space-3);
+    background: var(--row); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
+    transition: border-color 160ms var(--ease-out);
+  }
+  .card[draggable="true"] { cursor: grab; }
+  .card:hover { border-color: var(--muted); }
+  .card.expanded, .card.expanded:hover { border-color: var(--ink); background: var(--row); }
+  .card.moved, .card.expanded.moved { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .moved-note { grid-column: 1 / -1; grid-row: 1; margin: 0 0 var(--space-1); color: var(--ink); }
+  .card-toggle {
+    grid-column: 1 / 3; grid-row: 2; display: grid; grid-template-columns: subgrid; align-items: baseline;
+    column-gap: var(--space-3); padding: 0;
+  }
+  .card-toggle .company { font-size: 16.5px; font-weight: 800; letter-spacing: -.005em; }
+  .card-toggle .title { margin: 0; }
+  .meta {
+    grid-column: 2; grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2);
+    margin-top: 2px; font-size: var(--step--1); color: var(--muted);
+  }
+  .meta .location-tags { margin: 0; }
+  .cell { grid-row: 2 / 4; min-width: 0; }
+  .fit { grid-column: 3; }
+  .ats { grid-column: 4; }
+  .route { grid-column: 5; }
+  .status-cell { grid-column: 6; }
+  .card > .open-detail { grid-column: 7; grid-row: 2 / 4; align-self: start; margin: -6px 0 0; }  /* on line one */
+  .urgent { grid-column: 2 / 7; grid-row: 4; margin-top: var(--space-1); }
+  .urgent .reason { margin: 0; padding: 0; background: none; color: var(--ink); font-weight: 600; }
+  .urgent .due { margin: 0; }
+  .card .more { grid-column: 1 / -1; grid-row: 5; cursor: auto; margin-top: var(--space-3); padding-top: var(--space-3); }
+  /* board-design 04: the expanded row in three short blocks, side by side when they fit: Move to and the row's own
+     facts, why its Fit score is what it is, its ATS match */
+  .card .more:not([hidden], :empty) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--space-6); }
+  .more-act { flex: 1 1 240px; max-width: 320px; display: grid; gap: var(--space-1); }
+  .more .why { flex: 1 1 320px; max-width: 75ch; }
+  .more-ats { flex: 0 1 240px; }
+  .more h4, .card .more .move-to {
+    margin: 0 0 var(--space-1); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .card .more .move-to { display: grid; gap: var(--space-1); margin: 0 0 var(--space-2); }
+  .card .more .move-to select {
+    width: 100%; min-height: var(--target); font: inherit; font-size: var(--step-0); font-weight: normal;
+    letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--row);
+    border: 1px solid var(--field-line); border-radius: var(--radius);
+  }
+  .more .line, .more .reason { margin: 0; }
+  .more .why ul { margin: 0; padding-left: 18px; }
+  .more .why li { font-size: var(--step-0); line-height: 1.45; }
+  .more .why li + li { margin-top: 2px; }
+  .more .why li::marker, #detail li.strength::marker, #detail li.lacking::marker { font-weight: 800; }  /* 06: alike */
+  .more-in-detail, .more-in-detail:hover {
+    display: inline-flex; align-items: center; min-height: var(--target); margin-top: var(--space-1); padding: 0;
+    border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline;
+    text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+  }
+  .more-in-detail:hover { text-decoration-thickness: 2.5px; }
+  .more-ats .score { font-weight: 600; }
+  .num { display: block; font-size: 22px; font-weight: 800; line-height: 1.1; }
+  .word { display: block; font-size: 12.5px; font-weight: 600; }
+  .chance .num, .chance .word { color: inherit; }
+  .none .num, .none .word { color: var(--muted); }
+
+  /* the route: every stop a chip, read across the rows like departure statuses */
+  .route { display: flex; gap: 3px; margin: 0; padding: 0; list-style: none; }
+  .stop {
+    flex: 1 1 0; min-width: 0; margin: 0; padding: 4px 1px; border: 1.5px dashed var(--future-line);
+    border-radius: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; line-height: 1.2;
+    letter-spacing: .02em; text-align: center; text-transform: uppercase; white-space: nowrap;
+  }
+  .stop.passed { border-style: solid; border-color: var(--past); background: var(--past); color: var(--past-ink); }
+  .stop.current { border-style: solid; border-color: var(--sign); background: var(--sign); color: var(--sign-ink); }
+  /* board-design 06: where a Closed Job ended, solid and neutral: yellow stays for what to do next */
+  .stop.closed { border-style: solid; border-color: var(--muted); background: var(--chip); color: var(--ink); }
+  .status-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .state-chip {
+    max-width: 100%; padding: 4px 8px; border-radius: 4px; background: var(--chip); color: var(--ink);
+    font-size: 13px; font-weight: 800; line-height: 1.25; text-align: center;
+  }
+  .state-chip[data-tone="go"] { background: var(--sign); color: var(--sign-ink); }
+  .state-chip[data-tone="warn"] { background: none; border: 1.5px dashed var(--warn); color: var(--warn); }
+  .state-chip[data-tone="due"] { color: var(--bad); }
+  .stamp {  /* only where a confirmation was observed */
+    padding: 1px 7px; border: 2px solid var(--stamp); border-radius: 4px; color: var(--stamp); font-size: 12.5px;
+    font-weight: 800; letter-spacing: .08em; text-transform: uppercase; transform: rotate(-4deg);
+  }
+
+  .not-on-board { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+  .not-on-board h2 { margin-bottom: var(--space-2); }
+  #hidden-cards { display: block; margin-top: var(--space-3); }
+
+  /* narrow lists (a phone, or a narrow window): each row stacks company and role, the scores and status, the route */
+  @container (max-width: 1020px) {
+    .list-head { display: none; }
+    .card { grid-template-columns: auto auto minmax(0, 1fr) var(--target); align-items: center; }
+    .card-toggle { grid-column: 1 / 4; display: block; }
+    .card-toggle .title { margin-top: 1px; }
+    .card > .open-detail { grid-column: 4; grid-row: 2; align-self: start; margin: 0; }
+    .meta, .urgent { grid-column: 1 / -1; }
+    .cell { grid-row: 5; margin-top: var(--space-2); }
+    .fit { grid-column: 1; }
+    .ats { grid-column: 2; }
+    .status-cell { grid-column: 3 / -1; flex-direction: row; justify-content: flex-end; flex-wrap: wrap; }
+    .route { grid-column: 1 / -1; grid-row: 6; }
+    .card .more { grid-row: 7; }
+    .cell-label {  /* the column heads are gone: each score says what it is */
+      position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
+      font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    }
+    .fit { margin-right: var(--space-3); }
+    .status-cell { align-self: center; }
+    .state-chip { white-space: nowrap; }
+  }
+
+  /* phone: the stage list becomes a row of chips under the sign, scrolled sideways on its own */
+  .setup-narrow { display: none; }
+  @media (max-width: 720px) {
+    /* a compact top: row 1 the name with the Run's status under it, and Run now; row 2 the pages */
+    header {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3);
+      row-gap: 0; min-height: 0; padding: var(--space-1) var(--gutter) 0;
+      grid-template-areas: "brand now" "status now" "note note" "views views";
+    }
+    #run-box { display: contents; }
+    .brand { grid-area: brand; font-size: 18px; padding-top: var(--space-1); }
+    #run-status { grid-area: status; text-align: left; padding-bottom: var(--space-1); }
+    #run { font-size: 12px; line-height: 1.35; }
+    #run-why { margin: 0; font-size: 12px; }
+    #run-now { grid-area: now; }
+    #run-note { grid-area: note; text-align: left; }
+    #views { grid-area: views; }
+    /* the sign: its message beside Open when it fits */
+    #next {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+      gap: 2px var(--space-3); padding: var(--space-2) var(--gutter);
+      grid-template-areas: "sign title open" "sign what open" "also also also";
+    }
+    #next.quiet { grid-template-areas: "title title open" "what what open"; }
+    .next-text { display: contents; }
+    .next-sign { grid-area: sign; align-self: start; width: 28px; height: 28px; margin-top: 2px; }
+    .next-sign svg { width: 18px; height: 18px; }
+    #next h2 { grid-area: title; font-size: var(--step-2); }
+    .next-what { grid-area: what; margin: 0; font-size: var(--step--1); }
+    .next-also { grid-area: also; margin: 0; font-size: var(--step--1); }
+    .next-actions { grid-area: open; }
+    .next-open, .next-open:hover { padding: 0 var(--space-3); }
+    /* Finish setup on one line: the count, Show steps and Check again; the rest opens with the steps */
+    #setup { padding-block: var(--space-1); }
+    .setup-line { flex-wrap: nowrap; gap: var(--space-2); }
+    .setup-line .setup-wide, .setup-line .setup-next { display: none; }
+    #setup h2 { font-size: var(--step-0); white-space: nowrap; }
+    .setup-left, .setup-line .setup-unchecked { white-space: nowrap; font-size: var(--step--1); }
+    .setup-left::before { content: "· "; color: var(--muted); }
+    .setup-narrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+    .setup-narrow p { margin: 0; }
+    .setup-controls { flex-wrap: nowrap; }
+    .setup-controls button { padding-inline: var(--space-2); font-size: var(--step--1); white-space: nowrap; }
+    .board { grid-template-columns: minmax(0, 1fr); }
+    .board::before { display: none; }
+    #stages {
+      display: flex; gap: var(--space-2); max-height: none; overflow-x: auto; overflow-y: hidden;
+      padding: var(--space-1) var(--gutter); background: var(--rail); border-bottom: 1px solid var(--line);
+      scrollbar-width: none;
+    }
+    /* the groups apart by a thin rule, not their names: the names stay for screen readers (each group is labelled by
+       its heading), and the row keeps its room for the stages, Needs you in view */
+    .stages-side {
+      display: flex; flex: none; gap: var(--space-2); align-items: center; padding-left: var(--space-2);
+      border-left: 1px solid var(--field-line);
+    }
+    .stages-side h2 {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .stage, .stage:hover {
+      flex: none; width: auto; gap: 6px; padding: 0 var(--space-3); border: 1px solid var(--line);
+      border-radius: 999px; white-space: nowrap;
+    }
+    .stage[aria-pressed="true"], .stage[aria-pressed="true"]:hover { border-color: var(--sign-edge); box-shadow: none; }
+    .stage-count { min-width: 0; font-size: var(--step-0); }
+    .stage:focus-visible { outline-offset: 2px; }
+    #departures { padding-top: var(--space-2); }
+    .stop { font-size: 10px; letter-spacing: .01em; }
+  }
+
+  /* motion, subtle only: the sign's message fades in when it changes; a moved row's current stop slides in */
+  @media (prefers-reduced-motion: no-preference) {
+    #next.swap h2, #next.swap .next-what, #next.swap .next-also, #next.swap .next-actions {
+      animation: next-swap 320ms var(--ease-out);
+    }
+    .stop.current.advance, .stop.closed.advance { animation: advance 480ms var(--ease-out); }
+  }
+  @keyframes next-swap { from { opacity: .15; } }
+  @keyframes advance { from { transform: translateX(calc(-100% - 3px)); } }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .stage { transition-duration: 0s; }
+  }
+</style>
+<!-- /board-design 08 -->
+<!-- board-design 09: the other views in the departures world -->
+<style nonce="{{nonce}}">
+  /* board-design 09: the detail window, Latest search and Preferences in ticket 08's world: its tokens and type,
+     yellow only for what to do next and the current stop, light and dark both first-class. Last of the page's
+     styles in the head: it settles what the blocks above leave for these views. */
+  :root { --field-line: #8a8a83; }  /* a field's or an outline control's edge: 3:1 or better on rows and the ground */
+  @media (prefers-color-scheme: dark) { :root { --field-line: #77776f; } }
+
+  /* shared controls of these views: outline buttons in ink; Save in ink; the decision waiting in yellow */
+  #detail button, #latest-page button, #preferences-page button, dialog button {
+    border: 1.5px solid var(--field-line); color: var(--ink); background: transparent; font-weight: 700;
+  }
+  #detail button:hover, #latest-page button:hover, #preferences-page button:hover, dialog button:hover {
+    border-color: var(--ink); background: var(--chip);
+  }
+  #detail button:disabled, #preferences-page button:disabled { color: var(--muted); border-color: var(--line); }
+  #preferences-page .actions button, .question > button {
+    color: var(--row); background: var(--ink); border-color: var(--ink); padding: 0 var(--space-4);
+  }
+  #preferences-page .actions button:hover, .question > button:hover {
+    color: var(--row); background: color-mix(in srgb, var(--ink) 82%, var(--row)); border-color: var(--ink);
+  }
+  #preferences-page .actions button:disabled, .question > button:disabled {
+    color: var(--muted); background: transparent; border-color: var(--line);
+  }
+  #detail button.go, #detail button.go:hover {
+    color: var(--sign-ink); background: var(--sign); border-color: var(--sign); font-weight: 800;
+  }
+  #detail button.go:hover { background: #f2c200; border-color: #f2c200; }
+  #detail select, #detail textarea, #detail input[type="text"], #latest-page select,
+  .pref-field input[type="text"], .pref-field input[type="number"], .pref-field select, .pref-field textarea,
+  .answer-row input, .answer-row select, .answer-row textarea, .companies input, .companies select,
+  fieldset label input[type="number"], #ask-text {
+    font: inherit; font-weight: normal; color: var(--ink); background: var(--row); border: 1px solid var(--field-line);
+    border-radius: var(--radius);
+  }
+  .companies input, .points input { min-height: var(--target); padding: 0 var(--space-2); }
+  .companies th { text-align: left; font-size: var(--step--1); font-weight: 700; color: var(--muted); }
+  .status.good { color: var(--good); font-weight: 600; }
+  .sensitive { color: var(--warn); background: var(--warn-bg); font-weight: 700; }
+
+  /* ------------------------------------------------ the detail window: a ticket */
+  #detail {
+    width: min(940px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; border: 0;
+    border-radius: 10px; background: var(--row); color: var(--ink); overflow-y: auto; overscroll-behavior: contain;
+    box-shadow: 0 24px 60px rgb(0 0 0 / .32); scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  #detail::backdrop { background: rgb(17 17 17 / .5); }
+  #detail .head {
+    z-index: 2; align-items: flex-start; gap: var(--space-4); padding: var(--space-4) var(--space-5);
+    background: var(--bar); color: var(--bar-ink); border-bottom: 1px solid var(--bar-line);
+  }
+  #detail .head :focus-visible { outline-color: var(--bar-ink); }
+  #detail-title { min-width: 0; }
+  .detail-company { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+  #detail .head .company { font-size: var(--step-1); font-weight: 800; }
+  .detail-company .location-tags { margin: 0; }
+  #detail .head .location-tag { color: var(--bar-ink); background: transparent; border-color: var(--field-line); }
+  #detail h2.detail-role {
+    margin: 2px 0 0; font-size: var(--step-3); font-weight: 800; line-height: 1.18; letter-spacing: -.01em;
+    text-transform: none; color: var(--bar-ink); overflow-wrap: anywhere;
+  }
+  #detail #detail-close {
+    flex: none; gap: var(--space-2); padding: 0 var(--space-3); color: var(--bar-ink); border-color: var(--bar-ink);
+    font-weight: 800;
+  }
+  #detail #detail-close:hover { background: var(--chip); }
+  #detail-close svg { width: 16px; height: 16px; fill: currentColor; }
+
+  #detail-summary { padding: var(--space-4) var(--space-5) 0; }
+  #detail-summary:empty { display: none; }
+  .fare {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .fare-box { min-width: 0; padding: var(--space-2) var(--space-3) var(--space-3); border-left: 1px solid var(--line); }
+  .fare-box:first-child { border-left: 0; }
+  .fare-label { display: block; margin-bottom: 2px; font-size: var(--step--1); color: var(--muted); }
+  .fare-box .num { font-size: 26px; }
+  .fare-box .word { color: var(--muted); font-weight: 600; }
+  .fare-box .chance { white-space: normal; overflow-wrap: anywhere; }
+  .fare-box .chance[data-chance] .word { color: inherit; }
+  .fare-verdict .num, .fare-posted .num { font-size: var(--step-1); line-height: 1.3; padding-top: 4px; }
+  .fare-posted .num { font-size: 19px; }
+
+  /* the route, large: passed stops solid, the current one yellow, those ahead dashed; a date under each stop
+     the Job reached, from what the tracker recorded */
+  .journey {
+    display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin: var(--space-5) 0 var(--space-2);
+    padding: 0; list-style: none;
+  }
+  .leg { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .leg::before {  /* the line from the stop before */
+    content: ""; position: absolute; top: 13px; right: 50%; width: 100%; height: 4px; background: var(--past);
+  }
+  .leg:first-child::before { display: none; }
+  .leg.future::before {
+    height: 0; top: 14px; background: none; border-top: 3px dashed var(--future-line);
+  }
+  .leg-mark {
+    position: relative; z-index: 1; width: 30px; height: 30px; margin-bottom: var(--space-2); border-radius: 50%;
+    border: 3px solid var(--past); background: var(--past);
+  }
+  .leg.current .leg-mark { background: var(--sign); border-color: var(--ink); }
+  .leg.closed .leg-mark { background: var(--chip); border-color: var(--muted); }  /* 06: ended, nothing to do */
+  .leg.future .leg-mark { border-style: dashed; border-color: var(--future-line); background: var(--row); }
+  .leg-name { font-size: var(--step-0); font-weight: 800; line-height: 1.2; }
+  .leg.future .leg-name { color: var(--muted); font-weight: 700; }
+  .leg-when, .leg-time { font-size: var(--step--1); color: var(--muted); line-height: 1.35; }
+  .leg-when { margin-top: 2px; color: var(--ink); font-weight: 600; }
+  .leg.current .leg-name, .leg.current .leg-when, .leg.closed .leg-name { color: var(--ink); }
+
+  .detail-links {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-4) 0 0;
+    padding-bottom: var(--space-4); border-bottom: 1px dashed var(--field-line);
+  }
+  .detail-links .empty { padding: 0; }
+  .out-link {
+    display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target);
+    padding: 0 var(--space-3); border: 1.5px solid var(--ink); border-radius: var(--radius); color: var(--ink);
+    font-weight: 700; text-decoration: none; transition: background-color 150ms var(--ease-out);
+  }
+  .out-link:hover { background: var(--chip); }
+  .detail-links .stamp { margin-left: auto; font-size: var(--step-0); padding: 2px 10px; }
+  .out-link svg { width: 15px; height: 15px; fill: currentColor; }
+
+  #detail .body { padding: 0 var(--space-5) var(--space-6); }
+  #detail .body > section { padding-top: var(--space-2); }
+  #detail .body > section + section { margin-top: var(--space-5); border-top: 1px solid var(--line); }
+  #detail h4 { margin: var(--space-4) 0 var(--space-2); font-size: var(--step-2); font-weight: 800; letter-spacing: -.01em; }
+  #detail h5 { margin: var(--space-4) 0 var(--space-1); font-size: var(--step-0); font-weight: 800; }
+  #detail .score { font-weight: 700; }
+  #detail .quote {
+    margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: 4px;
+    background: var(--chip); color: var(--ink);
+  }
+  #detail .quote:focus { outline: 2px solid var(--ink); outline-offset: 2px; }  /* 06: a tag's link landed here */
+  #detail .quoted-above {
+    display: inline-block; margin-top: var(--space-1); color: var(--ink); font-size: var(--step--1);
+    text-underline-offset: 3px;
+  }
+  #detail .detail-why:focus { outline: none; }  /* focused only so "N more" lands here; its heading says where */
+  #detail .pair { gap: var(--space-1) var(--space-5); margin: var(--space-2) 0 var(--space-3); font-size: var(--step--1); }
+  #detail .pair .who {
+    font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  }
+  #detail .component { padding: var(--space-3) 0; }
+  #detail .component .row, #detail .requirement .row, #detail .check .row { font-weight: 800; }
+  #detail .component .row span:last-child { flex: none; white-space: nowrap; }
+  #detail li { font-size: var(--step-0); }
+  .timeline li { grid-template-columns: 190px 1fr; }
+  .timeline .when { color: var(--muted); }
+  .question { padding: var(--space-3) 0; }
+  .question > button { margin-top: var(--space-2); }
+  .letter { background: var(--ground); border-color: var(--line); }
+
+  /* ------------------------------------------------ Latest search: the ranked rows as departures */
+  #latest-page { container-type: inline-size; padding-top: var(--space-2); }
+  #latest-title, #preferences-title {
+    margin: var(--space-5) 0 var(--space-1); font-size: var(--step-3); font-weight: 800; letter-spacing: -.01em;
+  }
+  #latest-page > .line, #preferences-page > .line { margin: 0 0 var(--space-3); font-size: var(--step-0); max-width: 75ch; }
+  .latest-pick { gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 var(--space-5); }
+  .latest-pick label { font-weight: 800; }
+  .latest-pick .help { margin: 0; font-size: var(--step--1); }
+  #latest-page .latest-pick select {
+    min-width: min(420px, 100%); padding-left: var(--space-3); border-width: 1.5px; font-weight: 600;
+  }
+  #latest-jobs > .empty {
+    padding: var(--space-4); background: var(--row); border: 1px solid var(--line); border-radius: var(--radius);
+    font-size: var(--step-0); color: var(--muted);
+  }
+  .dep-head, .dep {
+    display: grid; column-gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 64px 72px minmax(300px, 2.2fr);
+  }
+  .dep-head {
+    padding: 0 var(--space-3) var(--space-2); border: 1px solid transparent; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  }
+  .dep-list { margin: 0; padding: 0; list-style: none; }
+  .dep {
+    align-items: center; margin: 0 0 var(--space-2); padding: 10px var(--space-3); background: var(--row);
+    border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
+    transition: border-color 160ms var(--ease-out);
+  }
+  .dep:hover { border-color: var(--muted); }
+  #latest-page .dep-open, #latest-page .dep-open:hover {
+    grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: subgrid; align-items: baseline;
+    column-gap: var(--space-3); min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none;
+    color: inherit; font-weight: normal; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+  }
+  .dep-open .company { font-size: 16.5px; font-weight: 800; }
+  .dep .meta { grid-column: 2; grid-row: 2; column-gap: var(--space-3); }
+  .dep .cell { grid-row: 1 / 3; }
+  .dep .fit { grid-column: 3; }
+  .dep .ats { grid-column: 4; }
+  .dep .route, .dep .why { grid-column: 5; }
+  .dep .why { font-size: var(--step--1); color: var(--ink); }
+  #latest-filtered { margin-top: var(--space-6); }
+  #latest-filtered summary {
+    display: flex; align-items: baseline; gap: var(--space-3); width: fit-content; margin-bottom: var(--space-3);
+    font-weight: 800; cursor: pointer;
+  }
+  .dep-group { font-size: var(--step-2); letter-spacing: -.01em; }
+  #latest-filtered summary .group-count { font-weight: normal; }
+  @container (max-width: 820px) {
+    .dep-head { display: none; }
+    .dep { grid-template-columns: auto auto minmax(0, 1fr); }
+    #latest-page .dep-open { grid-column: 1 / -1; display: block; }
+    .dep-open > span { display: block; }
+    .dep .meta { grid-column: 1 / -1; grid-row: 2; }
+    .dep .cell { grid-row: 3; margin-top: var(--space-2); }
+    .dep .fit { grid-column: 1; margin-right: var(--space-3); }
+    .dep .ats { grid-column: 2; }
+    .dep .route, .dep .why { grid-column: 1 / -1; grid-row: 4; }
+    .dep .cell-label {
+      position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
+      font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    }
+  }
+
+  /* ------------------------------------------------ Preferences: sections on the ground, the index as a rail */
+  #preferences-page { max-width: none; }
+  .pref-section {
+    max-width: 880px; margin: var(--space-4) 0; padding: var(--space-4) var(--space-5) var(--space-5);
+    background: var(--row); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .pref-section h3 { margin: 0 0 var(--space-2); font-size: var(--step-2); font-weight: 800; letter-spacing: -.01em; }
+  .pref-field { font-weight: 700; }
+  .pref-field input[type="text"], .pref-field select, .pref-field textarea { max-width: 640px; }
+  .pref-section legend { font-weight: 700; }
+  .answer-group { font-size: var(--step-0); font-weight: 800; color: var(--ink); margin-top: var(--space-5); }
+  #pref-index a[aria-current] {
+    background: var(--sign); color: var(--sign-ink); border-color: var(--sign-edge); font-weight: 700;
+  }
+  @media (min-width: 721px) {
+    #preferences-page {
+      position: relative; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); column-gap: var(--gutter);
+      padding: 0 var(--gutter) var(--space-6) 0;
+    }
+    #preferences-page::before {  /* the rail's own ground, as tall as the page */
+      content: ""; position: absolute; inset: 0 auto 0 0; width: var(--rail-w); background: var(--rail);
+      border-right: 1px solid var(--rail-line);
+    }
+    #preferences-page > * { grid-column: 2; }
+    #preferences-page > #pref-index {
+      grid-column: 1; grid-row: 1 / span 6; position: sticky; top: 0; z-index: 1; align-self: start;
+      display: flex; flex-direction: column; gap: 0; max-height: 100vh; overflow-y: auto; margin: 0;
+      padding: var(--space-4) 0 var(--space-5); background: none; border: 0;
+    }
+    #pref-index a, #pref-index a:hover {
+      min-height: var(--target); padding: 4px 20px; border: 0; border-radius: 0; background: none;
+      color: var(--rail-ink); font-size: var(--step-0); font-weight: 600; white-space: normal;
+    }
+    #pref-index a:hover { background: var(--chip); }
+    #pref-index a[aria-current], #pref-index a[aria-current]:hover {
+      background: var(--sign); color: var(--sign-ink); box-shadow: inset 0 0 0 1.5px var(--sign-edge);
+    }
+    #pref-index a:focus-visible { outline-offset: -3px; }
+  }
+
+  /* ------------------------------------------------ phones: the detail fills the screen; nothing scrolls sideways */
+  @media (max-width: 720px) {
+    #detail {
+      width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-shadow: none;
+    }
+    #detail .head { padding: var(--space-3) var(--gutter); gap: var(--space-3); }
+    #detail h2.detail-role { font-size: var(--step-2); }
+    #detail #detail-close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    #detail #detail-close { width: var(--target); padding: 0; }
+    #detail-summary { padding: var(--space-3) var(--gutter) 0; }
+    #detail .body { padding: 0 var(--gutter) var(--space-6); }
+    .fare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fare-box:nth-child(3) { border-left: 0; }
+    .fare-box:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .fare-fit .num, .fare-ats .num { font-size: 22px; }
+    .leg-mark { width: 24px; height: 24px; }
+    .leg::before { top: 10px; height: 3px; }
+    .leg.future::before { top: 10px; border-top-width: 2px; }
+    .leg-name { font-size: 12.5px; }
+    .leg-when, .leg-time { font-size: 11.5px; }
+    .detail-links { gap: var(--space-2); }
+    .out-link { flex: 1 1 auto; justify-content: center; }
+    #latest-page .latest-pick select { min-width: 0; width: 100%; }
+    .latest-pick { flex-direction: column; align-items: stretch; }
+    .pref-section { padding: var(--space-3) var(--space-4) var(--space-4); }
+    .pref-field input[type="text"], .pref-field select, .pref-field textarea { max-width: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dep, .out-link { transition-duration: 0s; }
+  }
+</style>
+<!-- /board-design 09 -->
+<!-- board-design 05: Preferences polish -->
+<style nonce="{{nonce}}">
+  /* board-design 05: every Preferences field in the one control style of ticket 09 (height, edge, radius, ground,
+     type, focus ring), light and dark; the Companies to watch as one block per company where the section is narrow;
+     the section index as a scrolling chip row on phones that keeps the section being read in view. */
+  .points input {
+    width: 88px; min-height: var(--target); padding: 0 var(--space-2); font: inherit; font-weight: normal;
+    color: var(--ink); background: var(--row); border: 1px solid var(--field-line); border-radius: var(--radius);
+  }
+  .points { max-width: 640px; gap: var(--space-2) var(--space-4); }
+  /* a yes-or-no Preference: its box beside its words, like the boxes of a group */
+  label.pref-field:has(> input[type="checkbox"]) {
+    display: flex; align-items: center; gap: var(--space-2); min-height: var(--target);
+  }
+  .pref-field input[type="checkbox"] { flex: none; min-height: 0; margin: 0; }
+  .points > span { font-weight: normal; }
+
+  .companies-wrap { container-type: inline-size; margin: var(--space-1) 0 var(--space-3); }
+  .companies td { padding: var(--space-1) var(--space-2) var(--space-1) 0; vertical-align: middle; }
+  .companies td:last-child { padding-right: 0; width: 1%; }
+  .companies th { padding: 0 var(--space-2) var(--space-1) 0; }
+  .companies select { min-height: var(--target); padding: 0 var(--space-1); }
+  .companies label { display: block; }
+  .companies .field-name {  /* the column heads say it on a wide table; kept for screen readers */
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  @media (max-width: 720px) {  /* the index runs edge to edge like the board's stage chips, on the same ground */
+    #pref-index {
+      margin-inline: calc(-1 * var(--gutter)); padding: var(--space-2) var(--gutter); background: var(--rail);
+      scrollbar-width: none;
+    }
+  }
+  @container (max-width: 560px) {
+    .companies, .companies tbody { display: block; }
+    .companies thead { display: none; }
+    .companies tr {
+      display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) auto; gap: var(--space-2) var(--space-3);
+      padding: var(--space-3) 0; border-top: 1px solid var(--line);
+    }
+    .companies tr:first-child { border-top: 0; padding-top: var(--space-1); }
+    .companies td { display: block; padding: 0; min-width: 0; }
+    .companies td:first-child { grid-column: 1 / 3; }  /* the company, with its Remove beside it */
+    .companies td:last-child { grid-column: 3; grid-row: 1; width: auto; align-self: end; }
+    .companies td:nth-child(3) { grid-column: 2 / -1; }
+    .companies .field-name {
+      position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal;
+      display: block; margin-bottom: var(--space-1); font-size: var(--step--1); font-weight: 700; color: var(--muted);
+    }
+  }
+</style>
+<!-- /board-design 05 -->
+<!-- board-design 07: the Application answers form -->
+<style nonce="{{nonce}}">
+  /* board-design 07: the Application answers as a form: each group under its heading with how many are answered,
+     short answers two to a row on wide screens, the sensitive note once per group with a tag on each field, and a
+     Save bar that stays in view while there are unsaved changes. */
+  .answers-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+  .answers-tools label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); }
+  .answers-tools input { flex: none; margin: 0; }
+  .answer-part { border-top: 1px solid var(--line); margin-top: var(--space-5); padding-top: var(--space-4); }
+  .answer-part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .answer-part-head .answer-group { margin: 0; }
+  .answer-count { color: var(--muted); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+  .answer-part.all-answered .answer-count { color: var(--good); font-weight: 600; }
+  .sensitive-note {
+    max-width: 640px; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); color: var(--ink);
+    background: var(--warn-bg); border-radius: var(--radius); font-size: var(--step--1);
+  }
+  .sensitive-note strong { color: var(--warn); }
+  .answer-fields {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-4); align-items: start;
+    max-width: 640px;
+  }
+  .answer-fields > .pref-item { grid-column: 1 / -1; min-width: 0; }
+  .answer-fields > .pref-item.short { grid-column: auto; }
+  /* side by side, the two fields' boxes line up even when one label wraps: each short field's label, box and notes
+     share the row's tracks */
+  .answer-fields > .pref-item.short {
+    display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start;
+  }
+  .answer-fields > .pref-item.short > .pref-field {
+    display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0;
+  }
+  .answer-fields > .pref-item.short > .pref-field > .field-label { align-self: end; }
+  .answer-fields .pref-field { margin: var(--space-3) 0 0; }
+  .answer-fields .pref-item > .help, .answer-fields .pref-item > .field-problem { margin: var(--space-1) 0 0; }
+  .answers .pref-field input[type="text"], .answers .pref-field input[type="number"], .answers .pref-field select {
+    max-width: none; min-height: var(--target);
+  }
+  .answers .pref-field input[type="number"] { max-width: none; }
+  .field-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .sensitive-tag {
+    padding: 0 6px; border-radius: 4px; color: var(--warn); background: var(--warn-bg);
+    font-size: var(--step--1); font-weight: 700; line-height: 1.6;
+  }
+  .help.needed { color: var(--warn); font-weight: 600; }
+  /* a field reached by the keyboard is never left under the sticky index (phones) or the Save bar */
+  .answers :is(input, select, textarea) { scroll-margin: 96px 0 112px; }
+  .answers fieldset.yes-no { margin: var(--space-3) 0 0; }
+  .answers fieldset.yes-no legend { display: flex; margin-bottom: 0; }
+  .yes-no .choices-row { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+  .yes-no .choices-row label { margin: 0; gap: var(--space-2); }
+  .answers fieldset.answer-list { margin: var(--space-2) 0 0; }
+  .answers.only-empty .pref-item.answered { display: none; }
+  .answers.only-empty .answer-part.all-answered :is(.answer-fields, .sensitive-note) { display: none; }
+  .save-bar {
+    align-items: center; gap: var(--space-2) var(--space-4); margin: var(--space-5) calc(-1 * var(--space-5)) 0;
+    padding: var(--space-3) var(--space-5) 0; border-top: 1px solid var(--line);
+  }
+  .save-bar .save-count { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .save-bar .status { flex: 1 1 100%; margin: 0; }
+  .save-bar .status:empty { display: none; }
+  .save-bar.dirty, .save-bar.saved {
+    position: sticky; bottom: 0; z-index: 2; padding-bottom: var(--space-3); background: var(--row);
+    box-shadow: 0 -6px 16px rgb(0 0 0 / .08);
+  }
+  .save-bar.dirty .save-count { color: var(--warn); }
+  #preferences-page .save-bar button { margin-left: auto; }
+  @media (prefers-color-scheme: dark) {
+    .save-bar.dirty, .save-bar.saved { box-shadow: 0 -6px 16px rgb(0 0 0 / .5); }
+  }
+  @media (max-width: 720px) {
+    .answer-fields { grid-template-columns: minmax(0, 1fr); }
+    .save-bar { margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); }
+  }
+</style>
+<!-- /board-design 07 -->
+<!-- board-design finish: one select -->
+<style nonce="{{nonce}}">
+  /* board-design finish review: every select on the page in the board's control style, its own chevron (two strokes
+     drawn in CSS, in the text's colour, so it follows the scheme) in place of the platform's, a 3:1 edge and the
+     page's focus ring, light and dark */
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select {
+    -webkit-appearance: none; appearance: none; min-height: var(--target); padding-right: 34px; color: var(--ink);
+    background-color: var(--row); background-repeat: no-repeat; background-size: 6px 6px;
+    background-image:
+      linear-gradient(45deg, transparent calc(50% - 1.1px), currentColor calc(50% - .9px),
+                      currentColor calc(50% + .9px), transparent calc(50% + 1.1px)),
+      linear-gradient(-45deg, transparent calc(50% - 1.1px), currentColor calc(50% - .9px),
+                      currentColor calc(50% + .9px), transparent calc(50% + 1.1px));
+    background-position: right 18px center, right 12px center; border: 1px solid var(--field-line);
+    border-radius: var(--radius); cursor: pointer; transition: border-color 150ms var(--ease-out);
+  }
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select:hover { border-color: var(--ink); }
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select:focus-visible {
+    outline: 2px solid var(--ink); outline-offset: 2px; border-color: var(--ink);
+  }
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select:disabled {
+    color: var(--muted); border-color: var(--line); cursor: default; opacity: 1;
+  }
+  select option { color: var(--ink); background-color: var(--row); }
+  @media (prefers-reduced-motion: reduce) {
+    select { transition-duration: 0s; }
+  }
+</style>
+<!-- /board-design finish -->
 </head>
 <body>
 <header>
-  <h1>Job board</h1>
+  <h1 class="brand">give-me-jobs</h1>
   <nav id="views" aria-label="Pages">
     <button type="button" data-view="board" aria-pressed="true">Board</button>
     <button type="button" data-view="latest" aria-pressed="false">Latest search</button>  <!-- job-board 09 -->
     <button type="button" data-view="preferences" aria-pressed="false">Preferences</button>
   </nav>
-  <div id="run" aria-live="polite">Loading…</div>
+  <div id="run-box">  <!-- board-design 02: how the latest Run went, and Run now -->
+    <div id="run-status">
+      <div id="run" aria-live="polite">Loading…</div>
+      <p id="run-why" hidden></p>
+    </div>
+    <button id="run-now" type="button" disabled>
+      <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.5v9l7.5-4.5z"/></svg>
+      <span>Run now</span>
+    </button>
+    <p id="run-note" role="status" hidden></p>
+  </div>
 </header>
 <main>
   <p id="problem" hidden></p>
-  <p id="notice" role="alert" hidden></p>
-  <section aria-labelledby="before-title">
-    <h2 id="before-title">Before submitting</h2>
-    <div class="lane" id="before"></div>
+  <!-- board-design 08: the next decision, then the stage list beside the departures list -->
+  <section id="next" class="quiet" aria-labelledby="next-title">
+    <div class="next-sign" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false"><rect x="10" y="3.5" width="4" height="11.5" rx="1"/><rect x="10" y="17.5" width="4" height="3.5" rx="1"/></svg>
+    </div>
+    <div class="next-text">
+      <h2 id="next-title">Loading…</h2>
+      <p class="next-what"></p>
+      <p class="next-also" hidden></p>
+    </div>
+    <div class="next-actions"></div>
   </section>
-  <section aria-labelledby="after-title">
-    <h2 id="after-title">After submitting</h2>
-    <div class="lane" id="after"></div>
-  </section>
-  <section>
-    <h2>Not on the board</h2>
-    <button id="toggle" type="button" aria-expanded="false" aria-controls="hidden-cards"></button>
-    <div id="hidden-cards" hidden></div>
-  </section>
+  <div class="board">
+    <nav id="stages" aria-label="Stages"></nav>
+    <div id="departures">
+      <p id="notice" role="alert" hidden></p>
+      <div class="list-head" aria-hidden="true">
+        <span>Company</span><span>Role</span><span>Fit</span><span>ATS</span><span>Route</span><span>Status</span>
+      </div>
+      <div id="groups"></div>
+      <section class="not-on-board" aria-labelledby="hidden-title">
+        <h2 id="hidden-title">Not on the board</h2>
+        <button id="toggle" type="button" aria-expanded="false" aria-controls="hidden-cards"></button>
+        <div id="hidden-cards" hidden></div>
+      </section>
+    </div>
+  </div>
 </main>
+<template id="open-arrow">  <!-- board-design 08: the sign's "Open" -->
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11h12.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg>
+</template>
 <!-- latest-search -->
 <section id="latest-page" aria-labelledby="latest-title" hidden>
   <h2 id="latest-title">Latest search</h2>
   <p class="line">Every Job first found in a Run, ranked by Fit score. Open a row to see its card.</p>
   <div class="latest-pick">
     <label for="latest-run">Run</label>
-    <select id="latest-run"></select>
+    <select id="latest-run" aria-describedby="latest-run-said"></select>
+    <span id="latest-run-said" class="help"></span>  <!-- 06: the chosen Run's mode and status, so the select fits a phone -->
   </div>
   <p id="latest-problem" class="problem" hidden></p>
   <div id="latest-jobs"></div>
@@ -332,29 +1323,45 @@
     <button id="ask-cancel" type="button">Cancel</button>
   </div>
 </dialog>
+<dialog id="run-ask" aria-labelledby="run-ask-title" aria-describedby="run-ask-said">  <!-- board-design 02 -->
+  <p id="run-ask-title"></p>
+  <p id="run-ask-said"></p>
+  <div class="choices">
+    <button id="run-ask-start" type="button">Start the Run</button>
+    <button id="run-ask-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
 <template id="open-detail-icon">  <!-- card-glance 01: the card's corner button, "open in full" -->
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     <path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/>
   </svg>
 </template>
 <dialog id="detail" aria-labelledby="detail-title">
-  <div class="head">
+  <div class="head">  <!-- board-design 09: a header like a ticket -->
     <div id="detail-title"></div>
-    <button id="detail-close" type="button">Close</button>
+    <button id="detail-close" type="button">
+      <span>Close</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+    </button>
   </div>
+  <div id="detail-summary"></div>  <!-- board-design 09: the scores, the dated route and the links -->
   <div class="body" id="detail-body"></div>
 </dialog>
+<template id="out-icon">  <!-- board-design 09: a link that opens in its own tab -->
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
+</template>
 <section id="preferences-page" aria-labelledby="preferences-title" hidden>
   <h2 id="preferences-title">Preferences</h2>
   <p class="line">Your choices are saved on this computer only, in your own Preferences. The shared defaults never
     change.</p>
   <p id="preferences-problem" class="problem" hidden></p>
+  <nav id="pref-index" aria-label="Preferences sections"></nav>  <!-- board-design -->
   <div id="preferences-sections"></div>
   <section class="pref-section" id="board-view" aria-labelledby="board-view-title">
     <h3 id="board-view-title">Board view</h3>
     <p class="line" id="board-view-memory"></p>
-    <fieldset id="board-view-columns"><legend>Columns</legend></fieldset>
-    <label class="pref-field">Sort cards by
+    <fieldset id="board-view-columns"><legend>Stages</legend></fieldset>
+    <label class="pref-field">Sort Jobs by
       <select id="board-view-sort">
         <option value="board">As the board orders them</option>
         <option value="fit">Fit score, highest first</option>
@@ -465,45 +1472,158 @@ function list(items, className) {
   return ul;
 }
 
-/* card-glance 01: a card is compact until it is clicked. It shows the company and title, the scores, and only the
-   urgent lines: what a Needs you card needs, and a follow-up that is due. A click (or Enter or Space) expands it in
-   place to show the rest; a second one collapses it. The corner button opens the full detail. Which cards are expanded
-   survives every redraw (live refresh) but stays in memory only: a reload starts compact. */
+/* card-glance 01, board-design 08: every Job is a row, compact until it is clicked. It shows the company, role and
+   age, the Fit score and ATS match, its route of stops, its status, and only the urgent lines: what a Needs you Job
+   needs, and a follow-up that is due. A click (or Enter or Space on its toggle) expands it in place to show the rest;
+   a second one collapses it. The corner button opens the full detail. Which rows are expanded survives every redraw
+   (live refresh) but stays in memory only: a reload starts compact. */
 const expandedCards = new Set();
+const SENT_STAGES = ["unconfirmed", "submitted", "in_process", "offer", "closed"];
+
+function scoreCell(className, label, score) {  /* "91 / Excellent", colored by its chance; the word kept in text */
+  const cell = el("div", `cell ${className}`);
+  cell.append(el("span", "cell-label", label));
+  const value = el("span", score ? "chance" : "chance none");
+  if (score && score.chance) value.dataset.chance = score.chance;
+  if (score) {
+    value.append(el("b", "num", score.value), el("span", "word", score.word));
+  } else {
+    const dash = el("b", "num", "–");
+    dash.setAttribute("aria-hidden", "true");
+    value.append(dash, el("span", "word", label === "Fit" ? "Not scored" : "Not yet"));
+  }
+  cell.append(value);
+  return cell;
+}
+
+function routeOf(stops) {  /* board-design 08: passed solid, current yellow, still ahead dashed; 06: closed neutral */
+  const route = el("ol", "cell route");
+  route.setAttribute("aria-label", "Route");
+  for (const stop of stops || []) {
+    const item = el("li", `stop ${stop.state}`, stop.stop);
+    if (stop.state === "current" || stop.state === "closed") item.setAttribute("aria-current", "step");
+    if (stop.state === "passed") item.append(el("span", "sr-only", ", passed"));
+    route.append(item);
+  }
+  return route;
+}
+
+function statusOf(card) {  /* the status chip, and the CONFIRMED stamp only where a confirmation was observed */
+  const cell = el("div", "cell status-cell");
+  if (card.status) {
+    const chip = el("span", "state-chip", card.status.text);
+    chip.dataset.tone = card.status.tone;
+    cell.append(chip);
+  }
+  if (card.confirmed) cell.append(el("span", "stamp", "Confirmed"));
+  return cell;
+}
+
+function ageOf(card, where) {  /* "Posted 3 weeks ago", or once sent "Submitted 5 days ago" */
+  if (SENT_STAGES.includes(where) && card.sent) return card.sent;
+  if (!card.posted) return "";
+  return card.posted.age ? `Posted ${card.posted.age}` : card.posted.date;
+}
 
 function renderCard(card, where) {
   const node = el("article", "card");
   node.dataset.key = card.key;
-  node.tabIndex = 0;  // Enter or Space expands or collapses it, like a click
-  node.setAttribute("role", "button");  // so its aria-expanded is announced: the card itself is the toggle
-  const names = el("div", "card-names");
-  names.append(el("div", "company", card.company), el("div", "title", card.title));
-  const head = el("div", "card-head");
-  head.append(names, openButton());
-  node.append(head);
-  const scores = el("div", "scores");
-  if (card.fit) scores.append(fitScore(card.fit, "span"));
-  if (card.ats) scores.append(atsScore(card.ats, "span"));
-  if (scores.childElementCount) node.append(scores);
-  if (card.posted) node.append(posted(card.posted));  /* card-glance 03 */
-  if (card.location_tags && card.location_tags.length) node.append(locationTags(card.location_tags));  /* 04 */
+  node.dataset.column = where;
+  /* board-design: the company and role are the row's toggle, a real button (Enter or Space expands it, and its
+     aria-expanded is announced); a click anywhere else on the row toggles it too. The corner button sits beside it,
+     never inside it. */
+  const toggle = el("button", "card-toggle");
+  toggle.type = "button";
+  toggle.append(el("span", "company", card.company), el("span", "title", card.title));
+  const meta = el("div", "meta");
+  const age = ageOf(card, where);
+  if (age) meta.append(el("span", "age", age));
+  if (card.location_tags && card.location_tags.length) meta.append(locationTags(card.location_tags));  /* 04 */
+  node.append(toggle, meta);
+  node.append(scoreCell("fit", "Fit", card.fit && {value: String(card.fit.score), word: card.fit.word,
+                                                   chance: card.fit.chance}));
+  node.append(scoreCell("ats", "ATS", card.ats && {value: `${card.ats.percent}%`,
+                                                   word: card.ats.tier || "Estimate", chance: card.ats.chance}));
+  node.append(routeOf(card.route), statusOf(card), openButton());
   const urgent = where === "needs_you";
   const due = Boolean(card.follow_up && card.follow_up.due);
-  if (card.reason && urgent) node.append(el("div", "reason", card.reason));
-  if (due) node.append(el("div", "line due", card.follow_up.text));
-  const more = el("div", "more");
-  if (card.ats && card.ats.native) more.append(el("div", "line", card.ats.native));  /* job-board 13 */
-  if (card.ats && card.ats.tailoring) more.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
-  if (card.reason && !urgent) more.append(el("div", "reason", card.reason));
-  if (card.response) more.append(el("div", "line", `Response: ${card.response}`));
-  if (card.sent) more.append(el("div", "line", card.sent));
-  if (card.follow_up && !due) more.append(el("div", "line", card.follow_up.text));
-  if (card.strengths && card.strengths.length) more.append(list(card.strengths, "strength"));
-  if (card.lacking && card.lacking.length) more.append(list(card.lacking, "lacking"));
-  if (card.in_column) more.append(el("div", "line", card.in_column));
-  node.append(more);
+  const why = where === "hidden" && card.reason;  /* behind the toggle: why it was dropped, at a glance */
+  if ((card.reason && urgent) || due || why) {
+    const lines = el("div", "urgent");
+    if (card.reason && urgent) lines.append(el("div", "reason", card.reason));
+    if (why) lines.append(el("div", "line", card.reason));
+    if (due) lines.append(el("div", "line due", card.follow_up.text));
+    node.append(lines);
+  }
+  node.append(moreOf(card, where, age, urgent || why));
   showExpanded(node, expandedCards.has(card.key));
   return node;
+}
+
+/* board-design 04: what an expanded row adds, kept short. First "Move to" with the row's own facts (its Response,
+   follow-up, the posting date when the row shows when it was sent, the time in its stage), then why its Fit score is
+   what it is (the two strongest strengths and the first lacking item, the rest in the detail), then its ATS match. A
+   date the row already shows is not repeated; a row with no Fit score explanation has no reasons block. */
+const REASONS_SHOWN = {strengths: 2, lacking: 1};
+
+function moreOf(card, where, age, reasonShown) {
+  const more = el("div", "more");
+  const act = el("div", "more-act");
+  if (where !== "hidden") act.append(moveControl(card, where));
+  if (card.reason && !reasonShown) act.append(el("div", "reason", card.reason));
+  if (card.response) act.append(el("div", "line", `Response: ${card.response}`));
+  if (card.follow_up && !card.follow_up.due) act.append(el("div", "line", card.follow_up.text));
+  if (card.sent && card.sent !== age) act.append(el("div", "line", card.sent));
+  if (card.posted && card.sent && card.sent === age) act.append(posted(card.posted));  /* card-glance 03 */
+  if (card.in_column) act.append(el("div", "line", card.in_column));
+  if (act.childElementCount) more.append(act);
+  const why = reasonsOf(card);
+  if (why) more.append(why);
+  if (card.ats) {
+    const ats = el("section", "more-ats");
+    const value = el("div", "score");
+    value.append(atsValue(card.ats), " ", el("span", "estimate", card.ats.label));
+    ats.append(el("h4", null, "ATS match"), value);
+    if (card.ats.native) ats.append(el("div", "line", card.ats.native));  /* job-board 13 */
+    if (card.ats.tailoring) ats.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
+    more.append(ats);
+  }
+  return more;
+}
+
+function reasonsOf(card) {  /* "Why 91": + two strengths, − one lacking item, then "N more in the detail" */
+  const strengths = card.strengths || [], lacking = card.lacking || [];
+  if (!card.fit || !(strengths.length || lacking.length)) return null;
+  const shown = {strengths: strengths.slice(0, REASONS_SHOWN.strengths), lacking: lacking.slice(0, REASONS_SHOWN.lacking)};
+  const box = el("section", "why");
+  const items = el("ul");
+  for (const text of shown.strengths) items.append(el("li", "strength", text));
+  for (const text of shown.lacking) items.append(el("li", "lacking", text));
+  box.append(el("h4", null, `Why ${card.fit.score}`), items);
+  const left = strengths.length + lacking.length - shown.strengths.length - shown.lacking.length;
+  if (left > 0) {
+    const rest = el("button", "more-in-detail", `${left} more in the detail`);
+    rest.type = "button";
+    box.append(rest);
+  }
+  return box;
+}
+
+/* board-design: "Move to", the way to move a row without dragging it (keyboard, touch screen): the same move a drop
+   asks for, so a move that needs one more thing still asks for it. */
+function moveControl(card, where) {
+  const label = el("label", "move-to", "Move to");
+  const select = el("select");
+  select.append(Object.assign(el("option", null, "Choose a stage"), {value: ""}));
+  for (const column of (latest ? latest.columns : []).filter(c => c.key !== where)) {
+    select.append(Object.assign(el("option", null, column.name), {value: column.key}));
+  }
+  select.addEventListener("change", () => {
+    const to = latest.columns.find(c => c.key === select.value);
+    if (to) move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
+  });
+  label.append(select);
+  return label;
 }
 
 const OPEN_DETAIL = "Open the full detail";
@@ -519,7 +1639,7 @@ function openButton() {  /* the corner button: two arrows pointing out, "open in
 
 function showExpanded(node, expanded) {
   node.classList.toggle("expanded", expanded);
-  node.setAttribute("aria-expanded", String(expanded));
+  node.querySelector(".card-toggle").setAttribute("aria-expanded", String(expanded));
   node.querySelector(".more").hidden = !expanded;
 }
 
@@ -530,31 +1650,216 @@ function toggleCard(node) {
   showExpanded(node, expandedCards.has(key));
 }
 
-function renderColumn(column) {
-  const node = el("section", "column");
+/* board-design 08: the stage list. "All open" shows every Job on the board but the Closed ones; a stage shows its own
+   Jobs. The stage shown stays across redraws; a stage hidden in the Preferences falls back to "All open". */
+const ALL_OPEN = "open";
+let stageShown = ALL_OPEN;
+const SIDES = [["before", "Before submitting"], ["after", "After submitting"]];
+/* finish review: on a phone the stages are a chip row too narrow for every stage, so Needs you leads its group there,
+   as it leads the list, and shows without scrolling the row. The chips are put in that order (not only drawn so), so
+   the keyboard meets them as they show. */
+const PHONE = window.matchMedia("(max-width: 720px)");
+PHONE.addEventListener("change", () => { if (latest) render(latest); });
+
+function stageButton(key, name, count) {
+  const button = el("button", "stage");
+  button.type = "button";
+  button.dataset.stage = key;
+  button.setAttribute("aria-pressed", String(stageShown === key));
+  button.append(el("span", "stage-name", name), " ", el("span", "stage-count", String(count)));  // "Qualified 2"
+  if (key === "needs_you" && count) button.classList.add("waiting");
+  return button;
+}
+
+function renderStages(columns) {
+  const nav = document.getElementById("stages");
+  const active = document.activeElement;
+  const focused = active && active.closest && active.closest("#stages .stage");
+  if (stageShown !== ALL_OPEN && !columns.some(c => c.key === stageShown)) stageShown = ALL_OPEN;
+  const open = columns.filter(c => c.key !== "closed").reduce((n, c) => n + c.cards.length, 0);
+  const items = [stageButton(ALL_OPEN, "All open", open)];
+  for (const [side, title] of SIDES) {
+    const shown = columns.filter(c => c.side === side);
+    if (!shown.length) continue;
+    if (PHONE.matches) shown.sort((a, b) => (b.key === "needs_you") - (a.key === "needs_you"));
+    const group = el("div", "stages-side");
+    group.setAttribute("role", "group");
+    const heading = el("h2", null, title);
+    heading.id = `stages-${side}`;
+    group.setAttribute("aria-labelledby", heading.id);
+    group.append(heading, ...shown.map(c => stageButton(c.key, c.name, c.cards.length)));
+    items.push(group);
+  }
+  nav.replaceChildren(...items);
+  const again = focused && nav.querySelector(`[data-stage="${CSS.escape(focused.dataset.stage)}"]`);
+  if (again) again.focus({preventScroll: true});
+}
+
+function showStage(key) {
+  stageShown = key;
+  if (latest) render(latest);
+}
+
+function jobs(n) {
+  return n === 1 ? "1 Job" : `${n} Jobs`;
+}
+
+function renderGroup(column) {  /* one stage's rows, under its name and count */
+  const node = el("section", "group");
   node.dataset.column = column.key;
   node.setAttribute("aria-label", column.name);
-  const title = el("h3", null, column.name);
-  title.append(el("span", "count", String(column.cards.length)));
-  node.append(title);
-  if (!column.cards.length) node.append(el("p", "empty", "Nothing here"));
+  const head = el("div", "group-head");
+  head.append(el("h3", null, column.name), el("span", "group-count", jobs(column.cards.length)));
+  node.append(head);
+  if (!column.cards.length) node.append(el("p", "empty", "No Jobs at this stage."));
   for (const card of column.cards) node.append(Object.assign(renderCard(card, column.key), {draggable: true}));
   return node;
 }
 
-function renderHeader(header) {
-  const run = document.getElementById("run");
-  if (!header.run) {
-    run.textContent = "No Run yet";
-    run.className = "";
+function renderList(columns) {  /* the departures list: grouped by stage, Needs you first */
+  const groups = document.getElementById("groups");
+  if (stageShown !== ALL_OPEN) {
+    groups.replaceChildren(...columns.filter(c => c.key === stageShown).map(renderGroup));
     return;
   }
-  const {when, ended, mode, status} = header.run;  /* "Last Run finished today at 10:45", "... failed ..." */
-  const said = status === "In progress" ? `Run in progress · started ${when}`
-                                        : `Last Run ${status.toLowerCase()} ${ended || when}`;
-  run.textContent = `${said} · Apply mode: ${mode}`;
-  run.className = {"In progress": "in-progress", "Failed": "failed"}[status] || "";
+  const open = columns.filter(c => c.key !== "closed" && c.cards.length);
+  const shown = [...open.filter(c => c.key === "needs_you"), ...open.filter(c => c.key !== "needs_you")];
+  groups.replaceChildren(...shown.map(renderGroup));
+  if (!shown.length) groups.append(el("p", "empty", "No open Jobs yet. Run now searches for them."));
 }
+
+/* board-design 08: the next decision, first under the top bar: the first Job that needs the Candidate, what it
+   needs, and how many more wait, with Open for its detail. When nothing waits it says so, quieter. Its message fades
+   in when it changes. */
+let nextSaid;
+
+function renderNext(next) {
+  const said = JSON.stringify(next || null);
+  if (said === nextSaid) return;
+  const changed = nextSaid !== undefined;
+  nextSaid = said;
+  const band = document.getElementById("next");
+  const also = band.querySelector(".next-also");
+  const actions = band.querySelector(".next-actions");
+  band.classList.toggle("quiet", !next);
+  if (!next) {
+    band.querySelector("h2").textContent = "Nothing needs you now";
+    band.querySelector(".next-what").textContent =
+      "When a Job needs you (an answer, an approval, your own account), it shows here first.";
+    also.hidden = true;
+    actions.replaceChildren();
+  } else {
+    band.querySelector("h2").textContent = `Needs you: ${next.company}`;
+    band.querySelector(".next-what").textContent = `${next.needs} · ${next.title}`;
+    also.hidden = !next.more;
+    if (next.more) {
+      const all = el("button", null, "Show them");
+      all.type = "button";
+      all.addEventListener("click", () => {
+        showStage("needs_you");
+        const stage = document.querySelector('#stages [data-stage="needs_you"]');
+        if (stage) stage.focus();
+      });
+      also.replaceChildren(`${next.more === 1 ? "1 more Job needs" : `${next.more} more Jobs need`} you. `, all);
+    }
+    const open = el("button", "next-open");
+    open.type = "button";
+    open.setAttribute("aria-label", `Open ${next.company}`);
+    open.append("Open", document.getElementById("open-arrow").content.firstElementChild.cloneNode(true));
+    open.addEventListener("click", () => openDetail(next.key));
+    actions.replaceChildren(open);
+  }
+  if (changed) {
+    band.classList.remove("swap");
+    void band.offsetWidth;  // restarts the fade
+    band.classList.add("swap");
+  }
+}
+
+document.getElementById("stages").addEventListener("click", event => {
+  const stage = event.target.closest(".stage");
+  if (stage) showStage(stage.dataset.stage);
+});
+
+/* board-design 02: the header says how the latest Run is going or how it ended; "Run now" starts one. Between the
+   click and the Run showing in the header (its program takes a moment to start), the button already reads
+   "Running…". A refusal or a failed start is said next to the button until the header changes. */
+const RUN_STATES = {running: "running", failed: "failed", interrupted: "interrupted"};
+const RUN_START_WAIT = 60000;  // how long the page waits for a started Run to show before saying it didn't
+let lastHeader = null;
+let runStarting = null;  // {before, timer}: the header's Run when "Run now" was pressed, while it is the same
+let runNoteFor = null;  // the header's Run when the note was said: a change clears it
+
+function runSaid(header) {
+  return JSON.stringify(header && header.run);
+}
+
+function runNote(text) {
+  const note = document.getElementById("run-note");
+  note.textContent = text || "";
+  note.hidden = !text;
+  runNoteFor = text ? runSaid(lastHeader) : null;
+}
+
+function renderHeader(header) {
+  lastHeader = header;
+  const said = runSaid(header);
+  if (runStarting && said !== runStarting.before) {
+    clearTimeout(runStarting.timer);
+    runStarting = null;
+  }
+  if (runNoteFor !== null && said !== runNoteFor) runNote("");
+  const run = document.getElementById("run");
+  const why = document.getElementById("run-why");
+  const shown = header.run;
+  run.textContent = runStarting ? "Starting a Run…" : shown ? shown.said : "No Run yet";
+  run.className = runStarting ? "running" : shown ? (RUN_STATES[shown.state] || "") : "";
+  why.textContent = !runStarting && shown && shown.why ? shown.why : "";
+  why.title = why.textContent;
+  why.hidden = !why.textContent;
+  const working = Boolean(runStarting) || Boolean(shown && shown.state === "running");
+  const button = document.getElementById("run-now");
+  button.disabled = working;
+  button.querySelector("span").textContent = working ? "Running…" : "Run now";
+}
+
+async function startRun() {
+  const start = lastHeader && lastHeader.start;
+  if (!start) return;
+  runNote("");
+  const before = runSaid(lastHeader);
+  runStarting = {before, timer: null};  // the button reads "Running…" at once: no second press while it starts
+  renderHeader(lastHeader);
+  try {
+    await api("/api/run", {method: "POST", body: JSON.stringify({mode: start.mode})});
+    if (runStarting) {
+      runStarting.timer = setTimeout(() => {
+        if (!runStarting || runStarting.before !== before) return;
+        runStarting = null;
+        renderHeader(lastHeader);
+        runNote("The Run didn't start. Try again; what it printed is in the data folder, in logs/run-now.log.");
+      }, RUN_START_WAIT);
+    }
+  } catch (error) {
+    runStarting = null;
+    renderHeader(lastHeader);
+    await load();  // the header as it is now (a changed Apply mode, a Run started elsewhere), then why
+    runNote(error.message);
+  }
+}
+
+const runAsk = document.getElementById("run-ask");
+document.getElementById("run-now").addEventListener("click", () => {
+  const start = lastHeader && lastHeader.start;
+  if (!start) return;
+  if (!start.ask) { startRun(); return; }  // Dry run: nothing is submitted, so it starts at once
+  document.getElementById("run-ask-title").textContent = start.ask.title;
+  document.getElementById("run-ask-said").textContent = start.ask.said;
+  runAsk.showModal();
+  document.getElementById("run-ask-cancel").focus();
+});
+document.getElementById("run-ask-start").addEventListener("click", () => { runAsk.close(); startRun(); });
+document.getElementById("run-ask-cancel").addEventListener("click", () => runAsk.close());
 
 let showHidden = false;
 
@@ -569,27 +1874,37 @@ function renderHidden(hidden) {
 
 let latest = null;
 
-function focusedCard() {  /* card-glance 01: the card that has the focus (itself or its corner button), if any */
+const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail"];  // what in a card can hold the focus
+
+function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
   const active = document.activeElement;
   const card = active && active.closest ? active.closest(".card") : null;
-  return card ? {key: card.dataset.key, corner: active !== card} : null;
+  return card ? {key: card.dataset.key, control: CARD_CONTROLS.find(c => active.matches(c)) || ".card-toggle"} : null;
 }
 
 function refocus(was) {  /* a redraw keeps the focus where it was, when the card is still shown */
   const card = was && document.querySelector(`.card[data-key="${CSS.escape(was.key)}"]`);
-  const target = card && (was.corner ? card.querySelector(".open-detail") : card);
+  const target = card && (card.querySelector(was.control) || card.querySelector(".card-toggle"));
   if (target) target.focus({preventScroll: true});
+}
+
+/* The next decision names the Job that Needs you lists first: in the board view's order, "Sort Jobs by" included,
+   sorted in the one place the list is (review fix). */
+function nextOf(data) {
+  const needs = data.columns.find(column => column.key === "needs_you");
+  if (!data.next || !needs || !needs.cards.length || !window.boardView) return data.next;
+  const first = window.boardView.order(needs.cards)[0];
+  return Object.assign({}, data.next, {key: first.key, company: first.company, title: first.title, needs: first.reason});
 }
 
 function render(data) {
   latest = data;
   const focused = focusedCard();
   renderHeader(data.header);
+  renderNext(nextOf(data));  /* board-design 08 */
   const columns = window.boardView ? window.boardView.apply(data.columns) : data.columns;  // job-board 10
-  document.getElementById("before").replaceChildren(
-    ...columns.filter(c => c.side === "before").map(renderColumn));
-  document.getElementById("after").replaceChildren(
-    ...columns.filter(c => c.side === "after").map(renderColumn));
+  renderStages(columns);
+  renderList(columns);
   renderHidden(data.hidden);
   refocus(focused);
 }
@@ -631,26 +1946,60 @@ function renderEligibility(eligibility) {
   node.append(el("div", "score", eligibility.verdict));
   if (eligibility.evidence.length) {
     node.append(el("h5", null, "In the posting's own words"));
-    for (const words of eligibility.evidence) node.append(el("blockquote", "quote", words));
+    eligibility.evidence.forEach((words, i) => {
+      const quote = el("blockquote", "quote", words);
+      quote.id = `eligibility-quote-${i}`;
+      quote.tabIndex = -1;
+      node.append(quote);
+    });
   }
   if (eligibility.tags && eligibility.tags.length) {  /* card-glance 04: each location tag with the posting's words */
     node.append(el("h5", null, "Location tags"));
     const byWords = new Map();  /* tags resting on the same words share one quote */
-    for (const tag of eligibility.tags) byWords.set(tag.evidence, [...(byWords.get(tag.evidence) || []), tag.tag]);
-    for (const [words, tags] of byWords) {
+    for (const tag of eligibility.tags) {
+      const on = "quoted" in tag ? `quoted ${tag.quoted}` : `says ${tag.evidence}`;
+      byWords.set(on, [...(byWords.get(on) || []), tag]);
+    }
+    for (const tags of byWords.values()) {
       const item = el("div", "tag-evidence");
-      item.append(locationTags(tags), el("blockquote", "quote", words));
+      item.append(locationTags(tags.map(t => t.tag)));
+      if ("quoted" in tags[0]) {  /* board-design 06: words quoted above are quoted once; the tags point to them */
+        const to = el("a", "quoted-above", "From the posting's words quoted above");
+        to.href = `#eligibility-quote-${tags[0].quoted}`;
+        to.addEventListener("click", event => {
+          event.preventDefault();
+          const quote = document.getElementById(`eligibility-quote-${tags[0].quoted}`);
+          quote.scrollIntoView({block: "center"});
+          quote.focus({preventScroll: true});
+        });
+        item.append(to);
+      } else {
+        item.append(el("blockquote", "quote", tags[0].evidence));
+      }
       node.append(item);
     }
   }
   return node;
 }
 
+/* board-design 06: "Why 91", as on the expanded row, with every strength and lacking item by name: what its
+   "N more in the detail" counts, and where that button opens the detail */
+function renderWhy(fit) {
+  const node = el("section", "detail-why");
+  node.id = "detail-why";
+  const heading = el("h4", null, `Why ${fit.score}`);
+  heading.id = "detail-why-title";
+  node.setAttribute("aria-labelledby", heading.id);
+  node.tabIndex = -1;
+  node.append(heading);
+  if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
+  if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
+  return node;
+}
+
 function renderFit(fit) {
   const node = part("Fit score breakdown");
   node.append(fitScore(fit, "div"), el("div", "line", fit.method));
-  if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
-  if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
   node.append(el("h5", null, "Every part of the score"));
   for (const c of fit.components) {
     const box = el("div", "component");
@@ -702,27 +2051,86 @@ function renderTimeline(timeline) {
   return node;
 }
 
-function renderLinks(links) {
-  const node = part("Links");
+function renderLinks(links) {  /* board-design 09: the posting and its application page, right under the route */
+  const node = el("div", "detail-links");
+  node.setAttribute("role", "group");
+  node.setAttribute("aria-label", "Links");
   if (!links.length) node.append(el("p", "empty", "No web address was recorded"));
-  const ul = el("ul", "links");
   for (const link of links) {
-    const li = el("li");
-    li.append(opener(link.label, link.url));
-    ul.append(li);
+    const a = opener(link.label, link.url);
+    a.className = "out-link";
+    a.append(document.getElementById("out-icon").content.firstElementChild.cloneNode(true));
+    node.append(a);
   }
-  node.append(ul);
   return node;
+}
+
+/* board-design 09: the detail's ticket. The header names the company with its location tags and the role; under it
+   the Fit score, ATS match, Eligibility and Posted boxes, then the Job's route shown large, each stop it reached with
+   the day and time it reached it (from the tracker's events: a stop with no event behind it has no date). */
+function fareBox(label, value, word, chance, className) {
+  const box = el("div", `fare-box ${className}`);
+  const shown = el("span", value === null ? "chance none" : "chance");
+  if (chance) shown.dataset.chance = chance;
+  const number = el("b", "num", value === null ? "–" : value);
+  if (value === null) number.setAttribute("aria-hidden", "true");
+  shown.append(number);
+  if (word) shown.append(el("span", "word", word));
+  box.append(el("span", "fare-label", label), shown);
+  return box;
+}
+
+function renderFare(detail) {
+  const fare = el("div", "fare");
+  const fit = detail.fit, ats = detail.ats, when = detail.posted;
+  fare.append(
+    fit ? fareBox("Fit score", String(fit.score), fit.word, fit.chance, "fare-fit")
+        : fareBox("Fit score", null, "Not scored", null, "fare-fit"),
+    ats ? fareBox("ATS match", `${ats.percent}%`, ats.tier || "Estimate", ats.chance, "fare-ats")
+        : fareBox("ATS match", null, "Not yet", null, "fare-ats"),
+    fareBox("Eligibility", detail.eligibility.verdict, "", null, "fare-verdict"));
+  if (when) {
+    const given = when.age !== undefined;
+    fare.append(fareBox("Posted", given ? when.date.replace(/^Posted /, "") : "Not given", when.age || "", null,
+                        "fare-posted"));
+  }
+  return fare;
+}
+
+function renderJourney(route) {
+  const journey = el("ol", "journey");
+  journey.setAttribute("aria-label", "Route");
+  for (const stop of route) {
+    const leg = el("li", `leg ${stop.state}`);
+    if (stop.state === "current" || stop.state === "closed") leg.setAttribute("aria-current", "step");
+    const name = el("b", "leg-name", stop.stop);
+    if (stop.state === "passed") name.append(el("span", "sr-only", ", passed"));
+    leg.append(el("span", "leg-mark"), name);
+    if (stop.when) leg.append(el("span", "leg-when", stop.when), el("span", "leg-time", stop.time));
+    journey.append(leg);
+  }
+  return journey;
 }
 
 function renderDetail(detail) {
   const title = document.getElementById("detail-title");
-  title.replaceChildren(el("div", "company", detail.company), el("div", "title", detail.title));
+  const company = el("div", "detail-company");
+  company.append(el("span", "company", detail.company));
+  const tags = (detail.eligibility.tags || []).map(t => t.tag).filter((tag, i, all) => all.indexOf(tag) === i);
+  if (tags.length) company.append(locationTags(tags));
+  title.replaceChildren(company, el("h2", "detail-role", detail.title));
+  const summary = [renderFare(detail)];
+  if (detail.route && detail.route.length) summary.push(renderJourney(detail.route));
+  const links = renderLinks(detail.links);
+  if (detail.confirmed) links.append(el("span", "stamp", "Confirmed"));  /* only where a confirmation was observed */
+  summary.push(links);
+  document.getElementById("detail-summary").replaceChildren(...summary);
   const parts = [renderEligibility(detail.eligibility)];
   if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
+  if (detail.fit && (detail.fit.strengths.length || detail.fit.lacking.length)) parts.push(renderWhy(detail.fit));
   parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
   if (detail.ats) parts.push(renderAts(detail.ats));  /* job-board 13: nothing until a match has been calculated */
-  parts.push(renderFiles(detail.files), renderTimeline(detail.timeline), renderLinks(detail.links));
+  parts.push(renderFiles(detail.files), renderTimeline(detail.timeline));
   document.getElementById("detail-body").replaceChildren(...parts);
 }
 
@@ -790,13 +2198,20 @@ function renderQuestion(card, q) {
   return box;
 }
 
-async function openDetail(key) {
+async function openDetail(key, at) {  /* at: the id of the part to open it at (06: "N more" opens at "Why N") */
   const dialog = document.getElementById("detail");
   document.getElementById("detail-title").replaceChildren();
+  document.getElementById("detail-summary").replaceChildren();
   document.getElementById("detail-body").replaceChildren(el("p", "empty", "Loading…"));
   if (!dialog.open) dialog.showModal();
   try {
     renderDetail(await api(`/api/cards/${encodeURIComponent(key)}`));
+    const part = at && document.getElementById(at);
+    if (part) {  /* its heading just under the sticky header, not behind it */
+      const head = dialog.querySelector(".head").getBoundingClientRect().bottom;
+      dialog.scrollTop += part.getBoundingClientRect().top - head - 8;
+      part.focus({preventScroll: true});
+    }
   } catch (error) {
     document.getElementById("detail-body").replaceChildren(el("p", "reason", error.message));
   }
@@ -806,14 +2221,8 @@ document.querySelector("main").addEventListener("click", event => {  /* card-gla
   const card = event.target.closest(".card");
   if (!card || !card.dataset.key) return;
   if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
-  else toggleCard(card);
-});
-document.querySelector("main").addEventListener("keydown", event => {
-  const card = event.target.closest(".card");
-  if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
-    event.preventDefault();
-    toggleCard(card);
-  }
+  else if (event.target.closest(".more-in-detail")) openDetail(card.dataset.key, "detail-why");  /* 04, 06 */
+  else if (!event.target.closest(".move-to, a")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
 
@@ -821,44 +2230,50 @@ document.getElementById("toggle").addEventListener("click", () => {
   showHidden = !showHidden;
   if (latest) renderHidden(latest.hidden);
 });
-/* Updates by dragging: a card dropped on another column asks the board to record the move. When the move needs one
-   more thing (what confirms a submission, which Response it is, how it ended), the board says what, and the page
-   asks; a move the board refuses is explained, and nothing changes. */
-let dragged = null;  // the card being dragged: its key and the column it came from
+/* Updates by dragging: a row dropped on a stage in the stage list (board-design 08) asks the board to record the
+   move. When the move needs one more thing (what confirms a submission, which Response it is, how it ended), the board
+   says what, and the page asks; a move the board refuses is explained, and nothing changes. */
+let dragged = null;  // the row being dragged: its key and the stage it came from
 
-function dropColumn(event) {
-  const column = event.target.closest && event.target.closest(".lane .column");
-  return dragged && column && column.dataset.column !== dragged.from ? column : null;
+function dropStage(event) {
+  const stage = event.target.closest && event.target.closest("#stages .stage");
+  return dragged && stage && stage.dataset.stage !== ALL_OPEN && stage.dataset.stage !== dragged.from ? stage : null;
 }
 
 function clearTargets() {
-  for (const column of document.querySelectorAll(".drop-target")) column.classList.remove("drop-target");
+  for (const stage of document.querySelectorAll(".drop-target")) stage.classList.remove("drop-target");
+}
+
+function dragDone() {
+  dragged = null;
+  document.body.classList.remove("dragging");
+  clearTargets();
 }
 
 document.addEventListener("dragstart", event => {
-  const card = event.target.closest && event.target.closest(".lane .card");
+  const card = event.target.closest && event.target.closest('#groups .card[draggable="true"]');
   if (!card) return;
-  dragged = {key: card.dataset.key, from: card.closest(".column").dataset.column};
+  dragged = {key: card.dataset.key, from: card.dataset.column};
+  document.body.classList.add("dragging");
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData("text/plain", card.querySelector(".company").textContent);
 });
-document.addEventListener("dragend", () => { dragged = null; clearTargets(); });
+document.addEventListener("dragend", dragDone);
 document.addEventListener("dragover", event => {
-  const column = dropColumn(event);
-  if (!column) return;
+  const stage = dropStage(event);
+  if (!stage) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "move";
   clearTargets();
-  column.classList.add("drop-target");
+  stage.classList.add("drop-target");
 });
 document.addEventListener("drop", event => {
-  const column = dropColumn(event);
-  if (!column) return;
+  const stage = dropStage(event);
+  if (!stage) return;
   event.preventDefault();
   const card = latest.columns.flatMap(c => c.cards).find(c => c.key === dragged.key);
-  const to = latest.columns.find(c => c.key === column.dataset.column);
-  dragged = null;
-  clearTargets();
+  const to = latest.columns.find(c => c.key === stage.dataset.stage);
+  dragDone();
   if (!card || !to) return load();  // the board changed under the drag: show it as it is now
   move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
 });
@@ -868,7 +2283,7 @@ let asking = null;  // the move waiting on the Candidate's answer, and its title
 
 async function move(change, title) {
   const notice = document.getElementById("notice");
-  notice.hidden = true;  // only once the card is dropped: hiding it mid-drag would shift the columns under it
+  notice.hidden = true;  // only once the row is dropped: hiding it mid-drag would shift the list under it
   try {
     await api("/api/move", {method: "POST", body: JSON.stringify(change)});
     asking = null;
@@ -954,14 +2369,18 @@ window.boardView = (() => {
     }
   }
 
-  function apply(columns) {
-    const current = read();
-    const order = SORTS[current.sort];
-    return columns.filter(column => !current.hidden.includes(column.key))
-      .map(column => order ? Object.assign({}, column, {cards: [...column.cards].sort(order)}) : column);
+  function order(cards) {  /* a column's cards in the order "Sort Jobs by" says; the board's own order by default */
+    const by = SORTS[read().sort];
+    return by ? [...cards].sort(by) : cards;
   }
 
-  return {read, write, apply, remembered: () => (read(), remembered)};
+  function apply(columns) {
+    const current = read();
+    return columns.filter(column => !current.hidden.includes(column.key))
+      .map(column => Object.assign({}, column, {cards: order(column.cards)}));
+  }
+
+  return {read, write, apply, order, remembered: () => (read(), remembered)};
 })();
 
 (() => {
@@ -1071,7 +2490,19 @@ window.boardView = (() => {
     },
     choice(field) {
       const select = chooser(field.options, field.value);
-      return {node: labelled(field, select), read: () => select.value};
+      const means = new Map(field.options.filter(o => o.means).map(o => [o.key, o.means]));
+      if (!means.size) return {node: labelled(field, select), read: () => select.value};
+      /* board-design 06: short names in the select, and what the chosen one does in full under it */
+      const box = el("div", "choice-means");
+      const said = el("p", "help");
+      said.id = `means-${field.key}`;
+      said.setAttribute("aria-live", "polite");
+      select.setAttribute("aria-describedby", said.id);
+      const say = () => { said.textContent = means.get(select.value) || ""; };
+      select.addEventListener("change", say);
+      say();
+      box.append(labelled(field, select), said);
+      return {node: box, read: () => select.value};
     },
     toggle(field) {
       const label = el("label", "pref-field");
@@ -1120,17 +2551,24 @@ window.boardView = (() => {
       const rows = el("tbody");
       const add = company => {
         const row = el("tr");
-        const name = input("text", company.name, "Company");
-        const ats = chooser(field.options, company.ats, "Hiring system");
-        const token = input("text", company.token, "Board name");
+        const name = input("text", company.name);
+        const ats = chooser(field.options, company.ats);
+        const token = input("text", company.token);
         const remove = el("button", null, "Remove");
         remove.type = "button";
         remove.addEventListener("click", () => row.remove());
-        for (const node of [name, ats, token, remove]) {
+        /* board-design 05: each field carries its own label, shown where the company stacks into a block (narrow) and
+           left to the column heads where it is a table row (wide) */
+        for (const [text, node] of [["Company", name], ["Hiring system", ats], ["Board name", token]]) {
           const cell = el("td");
-          cell.append(node);
+          const label = el("label");
+          label.append(el("span", "field-name", text), node);
+          cell.append(label);
           row.append(cell);
         }
+        const cell = el("td", "cell-remove");
+        cell.append(remove);
+        row.append(cell);
         row.readCompany = () => ({name: name.value, ats: ats.value, token: token.value});
         rows.append(row);
       };
@@ -1141,7 +2579,9 @@ window.boardView = (() => {
       const thead = el("thead");
       thead.append(head);
       table.append(thead, rows);
-      set.append(table, more);
+      const wrap = el("div", "companies-wrap");  /* board-design 05: the width it lays out by */
+      wrap.append(table);
+      set.append(wrap, more);
       return {node: set, read: () => [...rows.children].map(row => row.readCompany())};
     },
   };
@@ -1218,8 +2658,211 @@ window.boardView = (() => {
       }, () => ({question: "", answer: ""}), "Add an answer to a question");
     },
   });
-  const SENSITIVE_NOTE = "Sensitive: only you decide this. The agent never answers it for you; left empty, a form " +
-    "that asks it waits for you.";
+
+  /* board-design 07: the right control for each kind of Application answer, its label carrying a Sensitive tag */
+  function answerName(field, tag) {
+    const name = el(tag || "span", "field-label", field.label);
+    if (field.sensitive) name.append(el("span", "sensitive-tag", "Sensitive"));
+    return name;
+  }
+
+  function answerLabel(field, control) {
+    const label = el("label", "pref-field");
+    label.append(answerName(field), control);
+    return label;
+  }
+
+  const counted = value => typeof value === "number" && Number.isInteger(value);
+
+  function wholeAnswer(field) {  /* a number field; an answer written by hand in other words stays text, as it is */
+    const asNumber = field.value === null || counted(field.value);
+    const node = input(asNumber ? "number" : "text", field.value);
+    if (asNumber) {
+      node.min = 0;
+      node.step = 1;
+    }
+    node.inputMode = "numeric";
+    return {node: answerLabel(field, node), read: () => {
+      const value = typed(node);
+      return value !== null && /^\d+$/.test(value) ? Number(value) : value;
+    }};
+  }
+
+  const ANSWER_EDITORS = {
+    answer(field) {
+      const node = input("text", field.value);
+      return {node: answerLabel(field, node), read: () => typed(node)};
+    },
+    web_address(field) {
+      const node = input("text", field.value);
+      node.inputMode = "url";
+      node.autocomplete = "url";
+      node.spellcheck = false;
+      return {node: answerLabel(field, node), read: () => typed(node), address: node};
+    },
+    currency(field) {
+      const node = input("text", field.value);
+      node.autocapitalize = "characters";
+      node.spellcheck = false;
+      return {node: answerLabel(field, node), read: () => typed(node)};
+    },
+    level(field) {
+      const options = [{key: "", label: "Not answered yet"}, ...field.options];
+      const known = field.value === null || field.options.some(o => o.key === field.value);
+      if (!known) options.push({key: "written", label: `As you wrote it: ${field.value}`});
+      const select = chooser(options, known ? (field.value || "") : "written");
+      return {node: answerLabel(field, select), read: () => select.value === "written" ? field.value
+        : select.value || null};
+    },
+    years: wholeAnswer,
+    amount: wholeAnswer,
+    yes_no(field) {
+      const set = el("fieldset", "yes-no");
+      set.append(answerName(field, "legend"));
+      const row = el("div", "choices-row");
+      const choices = [["yes", "Yes"], ["no", "No"], ["", "Not answered yet"]];
+      const written = typeof field.value === "string";  /* in other words, by hand: kept as it is unless changed */
+      if (written) choices.push(["written", `As you wrote it: ${field.value}`]);
+      const now = field.value === true ? "yes" : field.value === false ? "no" : written ? "written" : "";
+      const radios = choices.map(([key, text]) => {
+        const label = el("label");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = `answer-${field.key}`;
+        radio.value = key;
+        radio.checked = key === now;
+        label.append(radio, el("span", null, text));
+        row.append(label);
+        return radio;
+      });
+      set.append(row);
+      const read = () => {
+        const chosen = (radios.find(radio => radio.checked) || {value: ""}).value;
+        return ({"": null, yes: true, no: false, written: field.value})[chosen];
+      };
+      return {node: set, read};
+    },
+  };
+
+  const LISTED = new Set(["licences", "approved"]);  /* one field that holds a list: counted by its entries */
+
+  function answered(field) {
+    if (Array.isArray(field.value)) return field.value.length > 0;
+    return field.value !== null && field.value !== undefined && field.value !== "";
+  }
+
+  function countOf(fields) {
+    if (fields.length === 1 && LISTED.has(fields[0].kind)) {
+      const n = fields[0].value.length;
+      return n ? `${n} listed` : "None listed yet";
+    }
+    return `${fields.filter(answered).length} of ${fields.length} answered`;
+  }
+
+  const SENSITIVE_GROUP_NOTE = "Only you decide these. The agent never answers them for you; left empty, a form that " +
+    "asks one waits for you.";
+  const ADDRESS_LIKE = /^https?:\/\/[^\s/?#.]+\.[^\s/?#]+\S*$/i;
+  let answersOnlyEmpty = false;  /* "Show only empty", kept for the page's life like expanded cards */
+
+  function renderAnswers(section) {
+    const box = el("section", "pref-section answers");
+    box.id = `preferences-${section.key}`;
+    box.classList.toggle("only-empty", answersOnlyEmpty);
+    box.append(el("h3", null, section.name));
+    if (section.note) box.append(el("p", "line", section.note));
+    const tools = el("div", "answers-tools");
+    const only = checkbox(tools, "Show only empty", answersOnlyEmpty);
+    only.addEventListener("change", () => {
+      answersOnlyEmpty = only.checked;
+      box.classList.toggle("only-empty", answersOnlyEmpty);
+    });
+    box.append(tools);
+
+    const groups = new Map();
+    for (const field of section.fields) {
+      if (!groups.has(field.group)) groups.set(field.group, []);
+      groups.get(field.group).push(field);
+    }
+    const editors = [];
+    let n = 0;
+    for (const [name, fields] of groups) {
+      const part = el("section", "answer-part");
+      const title = el("h4", "answer-group", name);
+      title.id = `answers-group-${n += 1}`;
+      part.setAttribute("aria-labelledby", title.id);
+      const head = el("div", "answer-part-head");
+      head.append(title, el("span", "answer-count", countOf(fields)));
+      part.append(head);
+      part.classList.toggle("all-answered", fields.every(answered));
+      if (fields.every(f => f.sensitive)) {
+        const note = el("p", "sensitive-note");
+        note.append(el("strong", null, "Sensitive. "), SENSITIVE_GROUP_NOTE);
+        part.append(note);
+      }
+      const grid = el("div", "answer-fields");
+      for (const field of fields) {
+        const make = ANSWER_EDITORS[field.kind] || EDITORS[field.kind];
+        if (!make) continue;
+        const editor = make(field);
+        const legend = field.label === field.group && editor.node.querySelector("legend");
+        if (legend) legend.classList.add("sr-only");  /* 06: the group's heading already says it; read once */
+        if (LISTED.has(field.kind)) editor.node.classList.add("answer-list");
+        const item = el("div", "pref-item");
+        item.dataset.key = field.key;
+        item.classList.toggle("short", Boolean(field.short));
+        item.classList.toggle("answered", answered(field));
+        item.append(editor.node);
+        if (field.required && !answered(field)) {  /* said only while it is empty */
+          item.classList.add("needed");
+          item.append(el("p", "help needed", "Needed by most forms"));
+        }
+        if (field.help) item.append(el("p", "help", field.help));
+        const problem = el("p", "field-problem");
+        problem.hidden = true;
+        problem.id = `problem-${field.key.replace(/\W/g, "-")}`;
+        item.append(problem);
+        if (editor.address) {  /* a web address is checked as it is typed, and said plainly when it isn't one */
+          editor.address.setAttribute("aria-describedby", problem.id);
+          editor.address.addEventListener("change", () => {
+            const value = editor.address.value.trim();
+            const wrong = value !== "" && !ADDRESS_LIKE.test(value);
+            problem.textContent = wrong
+              ? `${field.label}: enter the whole address as your browser shows it (it starts with https), or leave it empty.` : "";
+            problem.hidden = !wrong;
+            editor.address.setAttribute("aria-invalid", String(wrong));
+          });
+        }
+        editors.push({field, editor, problem});
+        grid.append(item);
+      }
+      part.append(grid);
+      box.append(part);
+    }
+
+    /* the Save bar: how many answers changed, kept in view while any did; the save's result is said there */
+    const actions = el("div", "actions save-bar");
+    const pending = el("p", "save-count", "No unsaved changes");
+    const button = el("button", null, "Save answers");
+    button.type = "button";
+    const status = el("p", "status");
+    status.setAttribute("role", "status");
+    actions.append(pending, button, status);
+    box.append(actions);
+    const recount = () => {
+      const changed = editors.filter(({field, editor}) => changeOf(field, editor) !== undefined).length;
+      pending.textContent = changed === 0 ? "No unsaved changes"
+        : `${changed} unsaved ${changed === 1 ? "change" : "changes"}`;
+      actions.classList.toggle("dirty", changed > 0);
+      if (changed) actions.classList.remove("saved");
+    };
+    box.addEventListener("input", recount);
+    box.addEventListener("change", recount);
+    box.addEventListener("click", event => {  /* adding or removing a row changes a list */
+      if (event.target.closest(".answer-list button")) queueMicrotask(recount);
+    });
+    button.addEventListener("click", () => save(section, editors, status, actions, false));
+    return box;
+  }
 
   /* What changed in a field since it was shown: groups send only the members that changed. */
   function changeOf(field, editor) {
@@ -1260,10 +2903,18 @@ window.boardView = (() => {
     const {ok, data} = await send({changes: {[section.key]: changes}, confirm_auto: confirmAuto === true});
     if (ok) {
       const fresh = renderSection(data.preferences.sections.find(s => s.key === section.key));
-      document.getElementById(`preferences-${section.key}`).replaceWith(fresh);
+      const was = document.getElementById(`preferences-${section.key}`);
+      const kept = was.contains(document.activeElement);
+      was.replaceWith(fresh);
       const notes = data.notes || [];
-      say(fresh.querySelector(".status"), notes.length && notes[0].startsWith("Saved")
+      const said = fresh.querySelector(".status");
+      const bar = fresh.querySelector(".save-bar");
+      if (bar) bar.classList.add("saved");  /* board-design 07: the result stays where the Save bar was */
+      say(said, notes.length && notes[0].startsWith("Saved")
         ? notes.join(" ") : ["Saved.", ...notes].join(" "), "good");
+      /* board-design 05: the result stays in view beside this section's Save, and the keyboard carries on from it */
+      if (kept) fresh.querySelector(".actions button").focus({preventScroll: true});
+      said.scrollIntoView({block: "nearest"});
       load();  // the board uses the new Preferences at once
       return;
     }
@@ -1285,6 +2936,7 @@ window.boardView = (() => {
   }
 
   function renderSection(section) {
+    if (section.key === "answers") return renderAnswers(section);  /* board-design 07: a form of its own */
     const box = el("section", "pref-section");
     box.id = `preferences-${section.key}`;
     box.append(el("h3", null, section.name));
@@ -1295,10 +2947,10 @@ window.boardView = (() => {
       if (!EDITORS[field.kind]) continue;
       if (field.group && field.group !== group) box.append(el("h4", "answer-group", group = field.group));
       const editor = EDITORS[field.kind](field);
-      const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
+      const legend = field.label === field.group && editor.node.querySelector("legend");
+      if (legend) legend.classList.add("sr-only");  /* 06: the group's heading already says it; read once on screen */
+      const item = el("div", "pref-item");
       item.append(editor.node);
-      if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
-      if (field.required) item.append(el("p", "help", "Most forms ask this: setup isn't finished while it's empty."));
       if (field.help) item.append(el("p", "help", field.help));
       if (field.link) {  /* more-sources 05: a guide the board serves, opened in its own tab */
         const guide = el("a", null, field.link.label);
@@ -1326,6 +2978,66 @@ window.boardView = (() => {
     return box;
   }
 
+  /* board-design: a link to each Preferences section, by its own heading, kept in reach while scrolling */
+  let pickedSection = null;  /* the section the index last took the reader to; forgotten once they scroll themselves */
+  function renderPreferencesIndex() {
+    const links = [...document.querySelectorAll("#preferences-page .pref-section")].map(section => {
+      const heading = section.querySelector("h3");
+      const link = el("a", null, heading ? heading.textContent : section.id);
+      link.href = `#${section.id}`;
+      link.addEventListener("click", () => { pickedSection = section.id; });
+      return link;
+    });
+    document.getElementById("pref-index").replaceChildren(...links);
+    markPreferencesIndex();
+  }
+
+  /* board-design 09: the index marks the section being read, like the stage list marks the selected stage */
+  function markPreferencesIndex() {
+    const sections = [...document.querySelectorAll("#preferences-page .pref-section")];
+    if (document.getElementById("preferences-page").hidden || !sections.length) return;
+    let reading = sections[0];
+    for (const section of sections) if (section.getBoundingClientRect().top <= 120) reading = section;
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+      /* at the bottom the last section is read, unless the index just took the reader to one that is in view (06) */
+      const picked = pickedSection && document.getElementById(pickedSection);
+      const top = picked ? picked.getBoundingClientRect().top : -1;
+      reading = picked && top >= 0 && top < window.innerHeight ? picked : sections[sections.length - 1];
+    }
+    for (const link of document.querySelectorAll("#pref-index a")) {
+      if (link.getAttribute("href") !== `#${reading.id}`) link.removeAttribute("aria-current");
+      else if (!link.hasAttribute("aria-current")) {
+        link.setAttribute("aria-current", "location");
+        keepInRow(link);
+      }
+    }
+  }
+
+  /* board-design 05: on a phone the index is a row of chips that scrolls sideways; the chip of the section being read
+     is brought into the row's view (the row only: the page itself doesn't move) */
+  function keepInRow(link) {
+    const row = link.parentElement;
+    if (row.scrollWidth <= row.clientWidth) return;
+    const from = link.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+    const to = from + link.offsetWidth;
+    const pad = 16;
+    let left = row.scrollLeft;
+    if (from - pad < left) left = from - pad;
+    else if (to + pad > left + row.clientWidth) left = to + pad - row.clientWidth;
+    if (left === row.scrollLeft) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollTo({left: Math.max(0, left), behavior: still ? "auto" : "smooth"});
+  }
+  for (const kind of ["wheel", "touchmove", "keydown"]) {
+    window.addEventListener(kind, () => { pickedSection = null; }, {passive: true});
+  }
+  let marking = false;
+  window.addEventListener("scroll", () => {
+    if (marking) return;
+    marking = true;
+    requestAnimationFrame(() => { marking = false; markPreferencesIndex(); });
+  }, {passive: true});
+
   async function loadPreferences() {
     const problem = document.getElementById("preferences-problem");
     let shown;
@@ -1338,6 +3050,7 @@ window.boardView = (() => {
       return;
     }
     document.getElementById("preferences-sections").replaceChildren(...shown.sections.map(renderSection));
+    renderPreferencesIndex();
     document.getElementById("secrets-list").replaceChildren(...shown.secrets.map(secret => {
       const item = el("li", null, `${secret.name}: `);
       item.append(el("strong", null, secret.state), el("span", "help", ` (${secret.where})`));
@@ -1350,7 +3063,9 @@ window.boardView = (() => {
 </script>
 <script nonce="{{nonce}}">
 "use strict";
-/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. It is read
+/* job-board 12: the Finish setup checklist, at the top of the board until every required item is done. board-design
+   01: one line (the steps left, the next one with its fix button, those not checked yet apart); "Show steps" opens
+   the full list. It is read
    when the board opens and on coming back to the board from the Preferences, without asking the AI or starting the
    browser: those two are checked only when the Candidate presses "Check again", which runs every check as
    `gmj doctor` does. An item left to do opens its Preferences section. */
@@ -1359,9 +3074,9 @@ window.boardView = (() => {
   box.id = "setup";
   box.hidden = true;
   box.setAttribute("aria-labelledby", "setup-title");
-  const main = document.querySelector("main");
-  main.insertBefore(box, main.querySelector("section"));
+  document.getElementById("next").after(box);  /* board-design 08: right under the next decision */
   let checking = false;
+  let stepsOpen = false;  /* the full list, open or closed for the page's life, like expanded cards */
 
   function openSection(key) {  /* the Preferences page, scrolled to the section once its fields have loaded */
     const sections = document.getElementById("preferences-sections");
@@ -1369,6 +3084,13 @@ window.boardView = (() => {
       watch.disconnect();
       const target = document.getElementById(`preferences-${key}`) || document.getElementById(key);
       if (!target) return;
+      /* board-design 07: Application answers open at the first empty answer most forms ask */
+      const needed = target.querySelector(".pref-item.needed :is(input, select, textarea)");
+      if (needed) {
+        needed.scrollIntoView({block: "center"});
+        needed.focus({preventScroll: true});
+        return;
+      }
       target.scrollIntoView({block: "start"});
       const heading = target.querySelector("h3");
       if (heading) {
@@ -1394,14 +3116,16 @@ window.boardView = (() => {
     }
     if (item.fix) {
       node.append(el("p", "line setup-how", item.fix.how));
-      if (item.fix.section) {
-        const open = el("button", null, item.fix.link);
-        open.type = "button";
-        open.addEventListener("click", () => openSection(item.fix.section));
-        node.append(open);
-      }
+      if (item.fix.section) node.append(fixButton(item));
     }
     return node;
+  }
+
+  function fixButton(item, className) {  /* the button that opens the item's Preferences section, when it can */
+    const open = el("button", className, item.fix.link);
+    open.type = "button";
+    open.addEventListener("click", () => openSection(item.fix.section));
+    return open;
   }
 
   function renderSetup(setup) {
@@ -1409,21 +3133,60 @@ window.boardView = (() => {
     if (setup.done) return;
     const title = el("h2", null, "Finish setup");
     title.id = "setup-title";
-    const left = setup.left === 1 ? "1 step is left" : `${setup.left} steps are left`;
-    const again = el("button", null, "Check again");
-    again.type = "button";
-    again.addEventListener("click", () => check(true));
-    const status = el("p", "line");
+    const line = el("div", "setup-line");
+    line.append(title);
+    const next = setup.items.find(item => item.name === setup.next);
+    if (setup.left) {
+      const left = el("p", "setup-left", setup.left === 1 ? "1 step left" : `${setup.left} steps left`);
+      if (next) left.append(el("span", "setup-next", ` · Next: ${next.name}`));
+      line.append(left);
+      if (next && next.fix && next.fix.section) line.append(fixButton(next, "setup-wide"));
+    }
+    if (setup.unchecked) {  /* on a phone it stays on the line only when no step is left */
+      const className = setup.left ? "setup-unchecked setup-wide" : "setup-unchecked";
+      line.append(el("p", className, `${setup.unchecked} not checked yet`));
+    }
+    const toggle = el("button", "setup-toggle", stepsOpen ? "Hide steps" : "Show steps");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(stepsOpen));
+    toggle.setAttribute("aria-controls", "setup-steps");
+    const againButton = className => {
+      const again = el("button", className, "Check again");
+      again.type = "button";
+      again.addEventListener("click", () => check(true));
+      return again;
+    };
+    const controls = el("div", "setup-controls");
+    /* on a phone Check again stays on the line, compact, while steps are not checked yet (ticket 01) */
+    controls.append(toggle, againButton(setup.unchecked ? "setup-again" : "setup-wide"));
+    line.append(controls);
+    const status = el("p", "line setup-status");
     status.setAttribute("role", "status");
+    const steps = el("div", "setup-steps");
+    steps.id = "setup-steps";
+    steps.hidden = !stepsOpen;
     const items = el("ul", "setup-items");
     items.append(...setup.items.map(renderItem));
-    const intro = el("p", "line", `${left} before the agent can do everything for you. This list goes away once they `
-                                  + "are done; optional ones never keep it here.");
+    const intro = el("p", "line", "The agent can do everything for you once the steps marked To do are done; this "
+                                  + "line goes away then. Optional steps never keep it here.");
     if (setup.unchecked) {
-      intro.append(` ${setup.unchecked === 1 ? "1 isn't" : `${setup.unchecked} aren't`} checked yet: Check again `
-                   + "starts the browser and asks your AI option one short question.");
+      intro.append(" Not checked yet: Check again starts the browser and asks your AI option one short question.");
     }
-    box.replaceChildren(title, intro, items, again, status);
+    /* board-design 08: on a phone the line keeps the count, Show steps and, while steps are not checked yet, Check
+       again; the rest waits in the steps */
+    const narrow = el("div", "setup-narrow");
+    if (setup.left && next) narrow.append(el("p", "setup-next", `Next: ${next.name}`));
+    if (setup.left && next && next.fix && next.fix.section) narrow.append(fixButton(next));
+    if (setup.unchecked) narrow.append(el("p", "setup-unchecked", `${setup.unchecked} not checked yet`));
+    if (!setup.unchecked) narrow.append(againButton());
+    steps.append(narrow, intro, items);
+    toggle.addEventListener("click", () => {
+      stepsOpen = !stepsOpen;
+      steps.hidden = !stepsOpen;
+      toggle.textContent = stepsOpen ? "Hide steps" : "Show steps";
+      toggle.setAttribute("aria-expanded", String(stepsOpen));
+    });
+    box.replaceChildren(line, status, steps);
   }
 
   async function check(asked) {  /* asked: "Check again", every check run now; else the checklist as it stands */
@@ -1479,15 +3242,21 @@ function liveHighlight() {
 /* Every redraw of the board (this refresh, or any change made on the page) notes which cards moved. */
 const liveDrawBoard = render;
 render = function (data) {
+  const advanced = [];  /* board-design 08: the rows that moved on in this redraw: their current stop slides in */
   if (latest) {
     const before = livePlaces(latest);
     for (const [key, where] of livePlaces(data)) {
       if (before.get(key) !== where) {
         liveMoves.set(key, {at: Date.now(), note: before.has(key) ? "Just moved here" : "Just found"});
+        if (before.has(key)) advanced.push(key);
       }
     }
   }
   liveDrawBoard(data);
+  for (const key of advanced) {
+    const stop = document.querySelector(`.card[data-key="${CSS.escape(key)}"] .stop[aria-current]`);
+    if (stop) stop.classList.add("advance");
+  }
   liveHighlight();
 };
 
@@ -1672,8 +3441,9 @@ function renderLetter(detail) {
   const actions = el("div", "letter-actions");
   const guidance = el("div", "letter-guidance");
   guidance.hidden = true;
-  if (letter.can.includes("approve")) {
-    actions.append(letterButton("Approve the Cover letter", () => letterChange("approve", detail)));
+  if (letter.can.includes("approve")) {  /* board-design 09: the decision waiting, so it is the yellow one */
+    actions.append(Object.assign(letterButton("Approve the Cover letter", () => letterChange("approve", detail)),
+                                 {className: "go"}));
   }
   if (letter.can.includes("rewrite")) {
     actions.append(letterButton("Ask for a rewrite", () => {
@@ -1711,61 +3481,63 @@ function renderLetter(detail) {
   const problem = document.getElementById("latest-problem");
   let picked = null;  /* the key of an earlier Run picked from the list; null follows the latest Run */
 
-  const COLUMNS = [
-    ["Fit score", row => row.fit ? fitValue(row.fit) : "Not scored yet"],  /* card-glance 02: colored by chance */
-    ["ATS match", row => row.ats ? atsCell(row.ats) : ""],
-    ["Company", row => row.company],
-    ["Title", row => row.title],
-    ["Eligibility", row => eligibilityCell(row)],
-    ["Source", row => row.source],
-    ["Posted", row => posted(row.age, "posted")],  /* card-glance 03: as its card says it */
-  ];
-
-  function eligibilityCell(row) {  /* card-glance 04: the verdict, then the location tags as its card shows them */
-    const cell = el("span", null, row.eligibility);
-    if (row.location_tags && row.location_tags.length) cell.append(locationTags(row.location_tags));
-    return cell;
+  /* board-design 09: each Job a row in the departures-row form, ranked: company and role (a real button opening its
+     card), its Eligibility, source and age, the Fit score and ATS match colored by chance (words kept), then its
+     route as its card shows it, or for a filtered-out Job why it was filtered out. */
+  function head(last) {
+    const node = el("div", "dep-head");
+    node.setAttribute("aria-hidden", "true");
+    for (const title of ["Company", "Role", "Fit", "ATS", last]) node.append(el("span", null, title));
+    return node;
   }
 
-  function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */
-    const cell = el("span");
-    const said = [ats.label, ats.native, ats.tailoring].filter(Boolean).join(" · ");
-    cell.append(atsValue(ats), ` · ${said}`);
-    return cell;
+  function about(row) {  /* its Eligibility, where it was found and when it was posted; then its location tags */
+    const meta = el("div", "meta");
+    meta.append(el("span", null, row.eligibility));
+    meta.append(el("span", null, `Found on ${row.source}`), posted(row.age, "posted"));  /* 03: as its card says */
+    if (row.location_tags && row.location_tags.length) meta.append(locationTags(row.location_tags));  /* 04 */
+    return meta;
   }
 
-  function table(rows, columns) {
-    const box = el("div", "latest-table-box");
-    const node = el("table", "latest-table");
-    const head = el("tr");
-    for (const [title] of columns) head.append(el("th", null, title));
-    const thead = el("thead");
-    thead.append(head);
-    const body = el("tbody");
-    for (const row of rows) {
-      const tr = el("tr");
-      tr.dataset.key = row.key;
-      tr.tabIndex = 0;  /* opens its card with Enter, like a click */
-      columns.forEach(([title, value]) => {
-        const shown = value(row), cell = el("td", title === "Fit score" ? "score" : null);
-        if (shown !== undefined && shown !== null) cell.append(shown);  /* text, or a node colored by chance (02) */
-        tr.append(cell);
-      });
-      body.append(tr);
+  function departure(row, filtered) {
+    const node = el("li", "dep");
+    node.dataset.key = row.key;
+    const open = el("button", "dep-open");
+    open.type = "button";
+    open.append(el("span", "company", row.company), el("span", "title", row.title));
+    node.append(open, about(row));
+    node.append(scoreCell("fit", "Fit", row.fit && {value: String(row.fit.score), word: row.fit.word,
+                                                    chance: row.fit.chance}));  /* card-glance 02 */
+    node.append(scoreCell("ats", "ATS", row.ats && {value: `${row.ats.percent}%`, word: row.ats.tier || "Estimate",
+                                                    chance: row.ats.chance}));  /* job-board 13 */
+    if (filtered) {
+      const why = el("div", "cell why");
+      why.append(el("span", "cell-label", "Why"), el("span", null, row.reason));
+      node.append(why);
+    } else {
+      node.append(row.route ? routeOf(row.route) : el("div", "cell route"));
     }
-    node.append(thead, body);
-    box.append(node);
+    return node;
+  }
+
+  function table(rows, filtered) {
+    const box = el("div", "dep-box");
+    const list = el("ol", "dep-list");
+    list.append(...rows.map(row => departure(row, filtered)));
+    box.append(head(filtered ? "Why filtered out" : "Route"), list);
     return box;
   }
 
   function renderRuns(search) {
     picker.replaceChildren(...search.runs.map(run => {
-      const option = el("option", null, `${run.when} · ${run.mode} · ${run.status} · ${run.found}`);
+      const option = el("option", null, `${run.when} · ${run.found}`);
       option.value = run.key;
       return option;
     }));
     picker.disabled = !search.runs.length;
     if (search.run) picker.value = search.run;
+    const chosen = search.runs.find(run => run.key === picker.value);
+    document.getElementById("latest-run-said").textContent = chosen ? `${chosen.mode} · ${chosen.status}` : "";
   }
 
   function renderSearch(search) {
@@ -1777,13 +3549,14 @@ function renderLetter(detail) {
       jobs.replaceChildren(el("p", "empty", search.filtered.length ? "Every Job this Run found was filtered out."
                                                                     : "This Run found no new Jobs."));
     } else {
-      jobs.replaceChildren(table(search.jobs, COLUMNS));
+      jobs.replaceChildren(table(search.jobs, false));
     }
     const filtered = document.getElementById("latest-filtered");
     filtered.hidden = !search.filtered.length;
-    filtered.querySelector("summary").textContent = `Filtered out (${search.filtered.length})`;
-    document.getElementById("latest-filtered-jobs").replaceChildren(
-      table(search.filtered, [...COLUMNS.slice(2), ["Why", row => row.reason]]));
+    const summary = filtered.querySelector("summary");
+    summary.replaceChildren(el("span", "dep-group", "Filtered out"),
+                            el("span", "group-count", `${search.filtered.length}`));
+    document.getElementById("latest-filtered-jobs").replaceChildren(table(search.filtered, true));
   }
 
   async function loadSearch() {
@@ -1805,16 +3578,9 @@ function renderLetter(detail) {
     loadSearch();
   });
 
-  page.addEventListener("click", event => {
-    const row = event.target.closest("tr[data-key]");
-    if (row) openDetail(row.dataset.key);
-  });
-  page.addEventListener("keydown", event => {
-    const row = event.target.closest("tr[data-key]");
-    if (row && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault();
-      openDetail(row.dataset.key);
-    }
+  page.addEventListener("click", event => {  /* the row's button (Enter, Space) or anywhere on the row */
+    const row = event.target.closest(".dep[data-key]");
+    if (row && !event.target.closest("a")) openDetail(row.dataset.key);
   });
 
   /* While the tab is open on the latest Run, it follows the board's live refresh: a Run in progress fills it. */

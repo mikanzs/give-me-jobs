@@ -25,11 +25,13 @@ def check(settings: Settings, last: dict[str, doctor.Check]) -> dict:
 
 
 def _shown(found: list[doctor.Check]) -> dict:
-    """The checklist as the page shows it: every item in order, how many required ones are left (and how many of
-    them aren't checked yet), and whether setup is done (every required item done; an optional one never keeps it
-    showing)."""
-    return {"done": doctor.finished(found), "left": sum(1 for c in found if c.required and not c.done),
-            "unchecked": sum(1 for c in found if not c.checked), "items": [_item(check) for check in found]}
+    """The checklist as the page shows it: every item in order; how many required ones are left to do (`left`, the
+    items marked "To do") and, said apart, how many aren't checked yet (`unchecked`, marked "Not checked"); the
+    first one left to do (`next`, its name, or None); and whether setup is done (every required item done; an
+    optional one never keeps it showing)."""
+    left = [c for c in found if c.required and c.checked and not c.done]
+    return {"done": doctor.finished(found), "left": len(left), "unchecked": sum(1 for c in found if not c.checked),
+            "next": left[0].name if left else None, "items": [_item(check) for check in found]}
 
 
 NOT_CHECKED = {  # an item whose check calls the AI or starts the browser, before "Check again" ran it
@@ -79,7 +81,7 @@ def _answers(check: doctor.Check):
     listed = {"empty": empty, "required_empty": required}
     if required:
         count = "1 Application answer" if len(required) == 1 else f"{len(required)} Application answers"
-        verb = "asks is" if len(required) == 1 else "ask are"
+        verb = "ask is" if len(required) == 1 else "ask are"
         return (f"{count} most forms {verb} empty ({', '.join(required)}), so applying waits for you.", fix,
                 listed)
     if not empty:

@@ -32,7 +32,7 @@ from .. import preferences
 from ..actions import Refused
 from ..config import find_root, load_settings, read_settings
 from ..db import Tracker
-from . import checklist, detail, guide, letter, live, model, moves, questions
+from . import checklist, detail, guide, letter, live, model, moves, questions, run_now
 from . import search as latest_search
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
@@ -68,6 +68,7 @@ class BoardServer(ThreadingHTTPServer):
         self.clock = datetime.now  # what the board reads as now
         self.ai = None  # the AI the board's changes use; None: the one the Preferences choose
         self.checked = {}  # the Finish setup checks that call the AI or start the browser, as last run (by item)
+        self.launcher = run_now.launch  # how "Run now" starts a Run (settings, Apply mode)
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
@@ -79,6 +80,15 @@ class BoardServer(ThreadingHTTPServer):
         uses them from now on."""
         self.settings = read_settings(self.settings.root)
         return self.settings
+
+    @contextmanager
+    def tracker(self):
+        """The workspace's tracker, open for one use only (a request, a check)."""
+        tracker = Tracker(self.settings.data_dir / "tracker.db")
+        try:
+            yield tracker
+        finally:
+            tracker.close()
 
     def server_close(self):
         super().server_close()
@@ -130,6 +140,7 @@ class Handler(BaseHTTPRequestHandler):
            for change in ("approve", "rewrite", "drop")},
         ("POST", "/api/preferences"): ("_save_preferences",),  # the Preferences page (10)
         ("POST", "/api/setup"): ("_check_setup",),  # "Check again" on the Finish setup checklist (12)
+        ("POST", "/api/run"): ("_run_now",),  # Run now (board-design 02)
     }
 
     # ------------------------------------------------------------ the guard every request passes
@@ -182,14 +193,9 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
     # ------------------------------------------------------------ what every handler shares
-    @contextmanager
     def _tracker(self):
         """The workspace's tracker, open for this request only."""
-        tracker = Tracker(self.server.settings.data_dir / "tracker.db")
-        try:
-            yield tracker
-        finally:
-            tracker.close()
+        return self.server.tracker()
 
     def _read_body(self) -> bytes | None:
         """The request's body as it came (empty when there is none), or None when it is larger than the board reads
@@ -347,6 +353,13 @@ class Handler(BaseHTTPRequestHandler):
         """"Check again": every check of the checklist run now, as `gmj doctor` runs them; only from the board's own
         page, as it spends a call to the AI."""
         self._json(200, checklist.check(load_settings(self.server.settings.root), self.server.checked))
+
+    # ------------------------------------------------------------ Run now (board-design 02)
+    def _run_now(self) -> None:
+        """"Run now": a Run started as a program of its own (see `run_now.start`); the answer comes at once."""
+        body = self._change()
+        if body is not None:
+            self._json(*run_now.start(self.server, body))
 
     # ------------------------------------------------------------ answering
     def _json(self, status: int, body: dict) -> None:

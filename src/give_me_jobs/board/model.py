@@ -36,7 +36,8 @@ def card_key(uid: str) -> str:
 
 def card(tracker, key: str):
     """The tracked Job whose card has this key, or None (see GONE)."""
-    return next((row for row in tracker.jobs() if card_key(row["uid"]) == key), None)
+    uid = next((uid for uid in tracker.uids() if card_key(uid) == key), None)  # uids only: rows carry postings
+    return tracker.job(uid) if uid else None
 
 
 GONE = "This Job isn't on the board any more. Reload the board."  # what the board says when `card` finds none

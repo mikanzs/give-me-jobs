@@ -37,11 +37,20 @@ def fold_map(s: str | None) -> tuple[str, list[int]]:
     """`fold(s)`, with where each of its characters comes from in `s` (so a match in the folded text can be quoted
     from the original, in its own case and accents)."""
     folded, where = [], []
-    for i, c in enumerate(s or ""):
-        for f in fold(c):
-            folded.append(f)
-            where.append(i)
+    for run in _ASCII_RUNS.finditer(s or ""):  # ASCII folds to itself in lower case, one for one: whole runs at once
+        start, text = run.start(), run.group()
+        if text.isascii():
+            folded.append(text.lower())
+            where.extend(range(start, run.end()))
+            continue
+        for i, c in enumerate(text, start):
+            for f in fold(c):
+                folded.append(f)
+                where.append(i)
     return "".join(folded), where
+
+
+_ASCII_RUNS = re.compile(r"[\x00-\x7f]+|[^\x00-\x7f]+")
 
 
 def as_written(original: str, where: list[int], start: int, end: int) -> str:

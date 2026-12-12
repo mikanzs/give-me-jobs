@@ -3,6 +3,7 @@ outcome of preparing its materials, and a Run's Apply mode and status. The codes
 board; every Candidate-facing line uses these words instead."""
 from __future__ import annotations
 
+import functools
 from datetime import date, datetime
 
 from . import records
@@ -58,10 +59,19 @@ def eligibility_said(row, now: "rules.Eligibility | None" = None) -> list[str]:
     code = row["eligibility"]
     if not code:
         return []
-    now = now or rules.check(row["location"], row["workplace"], row["description"])
-    if now.status == code:
-        return now.evidence + now.notes
+    status, said = (now.status, now.evidence + now.notes) if now else _rules_said(
+        row["location"], row["workplace"], row["description"])
+    if status == code:
+        return list(said)
     return records.eligibility_evidence(code, row["eligibility_evidence"])
+
+
+@functools.lru_cache(maxsize=4096)
+def _rules_said(location, workplace, description) -> tuple[str, tuple[str, ...]]:
+    """The rules' Eligibility of a posting and the words it rests on, remembered by the posting's text: the board
+    words every filtered-out row's on each refresh, and reading a posting takes milliseconds."""
+    now = rules.check(location, workplace, description)
+    return now.status, tuple(now.evidence + now.notes)
 
 
 def eligibility_evidence(row) -> str:

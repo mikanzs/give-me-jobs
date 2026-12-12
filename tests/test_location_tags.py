@@ -236,3 +236,16 @@ def test_a_verdict_the_ai_gave_keeps_the_words_it_was_given(app, sample_jobs, bo
     shown = board.get(f"/api/cards/{board.card('DevTools Inc')[1]['key']}").json()["eligibility"]
 
     assert shown["evidence"] == ['The posting says: "We hire in Brazil"']
+
+
+def test_the_board_reads_a_changed_posting_afresh(app, sample_jobs, board):
+    """The board remembers each posting's tags by its text (it shows thousands of Jobs on each refresh): a posting
+    whose location changes shows its new tags at once, and filtered-out rows' words follow theirs too."""
+    from helpers import tracked
+    uid = tracked(app, sample_jobs)
+    assert board.card("Acme AI")[1]["location_tags"] == ["International", "Remote: LATAM"]
+
+    app.tracker.update_job(uid, location="Remote - Brazil", description="Own the roadmap. Contrato CLT.")
+    app.tracker.commit()
+
+    assert board.card("Acme AI")[1]["location_tags"] == ["National", "Remote: Brazil"]

@@ -2,6 +2,8 @@
 evidence in plain words, both read from the stored posting by the rules (no AI, nothing new stored)."""
 from __future__ import annotations
 
+import functools
+
 from .. import wording
 from ..filters import eligibility
 from ..filters.location_tags import tags as location_tags
@@ -9,7 +11,16 @@ from ..filters.location_tags import tags as location_tags
 
 def tags(row) -> list[str]:
     """The Job's location tags, in the board's order (a card's and a Latest search row's chips)."""
-    return [t.name for t in _tags(row, None)]
+    return list(_tag_names(row["location"], row["workplace"], row["description"], row["eligibility"]))
+
+
+@functools.lru_cache(maxsize=8192)
+def _tag_names(location, workplace, description, checked) -> tuple[str, ...]:
+    """The tags read from this posting, remembered by its text: reading a posting's description takes milliseconds,
+    and the board shows every tracked Job (thousands, most behind the toggle) on each refresh. A changed posting or
+    verdict is a different key, so a remembered answer is never out of date."""
+    row = {"location": location, "workplace": workplace, "description": description, "eligibility": checked}
+    return tuple(t.name for t in _tags(row, None))
 
 
 def shown(row) -> dict:

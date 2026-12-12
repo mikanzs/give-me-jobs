@@ -122,13 +122,20 @@ EXCLUDED_AFTER = (r"^(?:[\s-]based)?(?:\s+(?:candidates|applicants|residents|hir
                   r"(?:excluded|not eligible|not supported|not included)\b")
 
 
+_SENTENCE_END = re.compile(r"[.;!?\n]")
+
+
 def negated(folded: str, start: int, end: int | None = None) -> bool:
     """Whether the place said from `start` to `end` (in folded text) is excluded or negated by the words that govern
     it; without `end`, only by the words before it."""
-    before = re.split(r"[.;!?\n]", folded[:start])[-1][-160:]
+    # the sentence around the place, read from the text next to it, not the whole posting once per place: the last
+    # 160 characters of the sentence before it are within the 161 characters before it
+    before = _SENTENCE_END.split(folded[max(0, start - 161):start])[-1][-160:]
     if re.search(ONLY_THERE, before):
         return False
-    rest = re.split(r"[.;!?\n]", folded[start if end is None else end:])[0]
+    after_at = start if end is None else end
+    stop = _SENTENCE_END.search(folded, after_at)
+    rest = folded[after_at:stop.start() if stop else len(folded)]
     if re.search(rf"{_OUTSIDE}{_UPTO}", before) and re.search(MOVES, rest):
         return False
     if any(re.search(p, before) for p in EXCLUDED_BEFORE):

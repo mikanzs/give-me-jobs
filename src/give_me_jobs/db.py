@@ -189,6 +189,10 @@ class Tracker:
     def job(self, uid: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM jobs WHERE uid=? OR uid LIKE ?", (uid, f"{uid}%")).fetchone()
 
+    def uids(self) -> list[str]:
+        """Every tracked Job's uid, without reading the rest of its row."""
+        return [r[0] for r in self.conn.execute("SELECT uid FROM jobs")]
+
     def jobs(self, stage: str | list[str] | None = None, where: str = "", params: tuple = ()) -> list[sqlite3.Row]:
         q, p = "SELECT * FROM jobs WHERE 1=1", list(params)
         if stage:

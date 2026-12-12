@@ -14,7 +14,7 @@ See spec: Board design (Cards and detail; Testing Decisions).
 
 **Blocked by:** 05
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] No posting quote shown twice in the detail
 - [x] Detector clean or each finding justified in the ticket's Comments
@@ -51,3 +51,4 @@ See spec: Board design (Cards and detail; Testing Decisions).
   - Detector: 0 anti-patterns. 3 advisory `gpt-thin-border-wide-shadow` notes on `#ask`, `#run-ask` and `#detail`:
     justified, they are three modal dialogs (one open at a time, each one floating panel over a backdrop), not a row
     of cards; `#detail` has no border.
+- Built in 648acff, merged 2bfe8e5. Full suite 1002 passed.

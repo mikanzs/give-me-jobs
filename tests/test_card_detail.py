@@ -38,8 +38,16 @@ def test_the_detail_shows_the_eligibility_verdict_with_the_postings_own_words(ap
         "evidence": ["Location on the posting: Remote - LATAM",
                      "The posting says: …(Series B).  We are a remote-first, distributed team and we hire across "
                      "Latin America, including Brazil, through our employer of record.…"],
-        "tags": [{"tag": "International", "evidence": "Location on the posting: Remote - LATAM"},
-                 {"tag": "Remote: LATAM", "evidence": "Location on the posting: Remote - LATAM"}]}
+        "tags": [{"tag": "International", "quoted": 0}, {"tag": "Remote: LATAM", "quoted": 0}]}  # 06: quoted once
+
+
+def test_the_detail_lists_by_name_every_strength_and_lacking_item_its_card_counts(app, sample_jobs, board):
+    tracked(app, sample_jobs)  # board-design 06: "N more in the detail" counts items the detail names
+
+    card, fit = board.card("Acme AI")[1], _detail(board)["fit"]
+
+    assert ([s["text"] for s in fit["strengths"]], fit["lacking"]) == (card["strengths"], card["lacking"])
+    assert (len(fit["strengths"]), len(fit["lacking"])) == (3, 2)
 
 
 def test_an_ai_scored_job_says_ai_scoring_with_ai_in_capitals(app, sample_jobs, board):
@@ -496,7 +504,7 @@ def test_a_job_closed_before_it_was_sent_ends_its_route_on_the_day_it_closed(app
 
     assert _detail(board)["route"] == [
         {"stop": "Found", "state": "passed", **_dated(found)},
-        {"stop": "Closed", "state": "current", **_dated(closed)}]
+        {"stop": "Closed", "state": "closed", **_dated(closed)}]  # board-design 06: neutral, not yellow
 
 
 def test_the_detail_says_when_the_posting_was_published_as_its_card_does(app, sample_jobs, board):

@@ -633,7 +633,7 @@
   .more .why ul { margin: 0; padding-left: 18px; }
   .more .why li { font-size: var(--step-0); line-height: 1.45; }
   .more .why li + li { margin-top: 2px; }
-  .more .why li::marker { font-weight: 800; }
+  .more .why li::marker, #detail li.strength::marker, #detail li.lacking::marker { font-weight: 800; }  /* 06: alike */
   .more-in-detail, .more-in-detail:hover {
     display: inline-flex; align-items: center; min-height: var(--target); margin-top: var(--space-1); padding: 0;
     border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline;
@@ -655,6 +655,8 @@
   }
   .stop.passed { border-style: solid; border-color: var(--past); background: var(--past); color: var(--past-ink); }
   .stop.current { border-style: solid; border-color: var(--sign); background: var(--sign); color: var(--sign-ink); }
+  /* board-design 06: where a Closed Job ended, solid and neutral: yellow stays for what to do next */
+  .stop.closed { border-style: solid; border-color: var(--muted); background: var(--chip); color: var(--ink); }
   .status-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .state-chip {
     max-width: 100%; padding: 4px 8px; border-radius: 4px; background: var(--chip); color: var(--ink);
@@ -760,7 +762,7 @@
     #next.swap h2, #next.swap .next-what, #next.swap .next-also, #next.swap .next-actions {
       animation: next-swap 320ms var(--ease-out);
     }
-    .stop.current.advance { animation: advance 480ms var(--ease-out); }
+    .stop.current.advance, .stop.closed.advance { animation: advance 480ms var(--ease-out); }
   }
   @keyframes next-swap { from { opacity: .15; } }
   @keyframes advance { from { transform: translateX(calc(-100% - 3px)); } }
@@ -877,12 +879,13 @@
     border: 3px solid var(--past); background: var(--past);
   }
   .leg.current .leg-mark { background: var(--sign); border-color: var(--ink); }
+  .leg.closed .leg-mark { background: var(--chip); border-color: var(--muted); }  /* 06: ended, nothing to do */
   .leg.future .leg-mark { border-style: dashed; border-color: var(--future-line); background: var(--row); }
   .leg-name { font-size: var(--step-0); font-weight: 800; line-height: 1.2; }
   .leg.future .leg-name { color: var(--muted); font-weight: 700; }
   .leg-when, .leg-time { font-size: var(--step--1); color: var(--muted); line-height: 1.35; }
   .leg-when { margin-top: 2px; color: var(--ink); font-weight: 600; }
-  .leg.current .leg-name, .leg.current .leg-when { color: var(--ink); }
+  .leg.current .leg-name, .leg.current .leg-when, .leg.closed .leg-name { color: var(--ink); }
 
   .detail-links {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-4) 0 0;
@@ -908,6 +911,12 @@
     margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: 4px;
     background: var(--chip); color: var(--ink);
   }
+  #detail .quote:focus { outline: 2px solid var(--ink); outline-offset: 2px; }  /* 06: a tag's link landed here */
+  #detail .quoted-above {
+    display: inline-block; margin-top: var(--space-1); color: var(--ink); font-size: var(--step--1);
+    text-underline-offset: 3px;
+  }
+  #detail .detail-why:focus { outline: none; }  /* focused only so "N more" lands here; its heading says where */
   #detail .pair { gap: var(--space-1) var(--space-5); margin: var(--space-2) 0 var(--space-3); font-size: var(--step--1); }
   #detail .pair .who {
     font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
@@ -930,6 +939,7 @@
   #latest-page > .line, #preferences-page > .line { margin: 0 0 var(--space-3); font-size: var(--step-0); max-width: 75ch; }
   .latest-pick { gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 var(--space-5); }
   .latest-pick label { font-weight: 800; }
+  .latest-pick .help { margin: 0; font-size: var(--step--1); }
   #latest-page .latest-pick select {
     min-width: min(420px, 100%); padding: 0 var(--space-3); border-width: 1.5px; font-weight: 600;
   }
@@ -1166,7 +1176,8 @@
   <p class="line">Every Job first found in a Run, ranked by Fit score. Open a row to see its card.</p>
   <div class="latest-pick">
     <label for="latest-run">Run</label>
-    <select id="latest-run"></select>
+    <select id="latest-run" aria-describedby="latest-run-said"></select>
+    <span id="latest-run-said" class="help"></span>  <!-- 06: the chosen Run's mode and status, so the select fits a phone -->
   </div>
   <p id="latest-problem" class="problem" hidden></p>
   <div id="latest-jobs"></div>
@@ -1362,12 +1373,12 @@ function scoreCell(className, label, score) {  /* "91 / Excellent", colored by i
   return cell;
 }
 
-function routeOf(stops) {  /* board-design 08: passed solid, current yellow, still ahead dashed */
+function routeOf(stops) {  /* board-design 08: passed solid, current yellow, still ahead dashed; 06: closed neutral */
   const route = el("ol", "cell route");
   route.setAttribute("aria-label", "Route");
   for (const stop of stops || []) {
     const item = el("li", `stop ${stop.state}`, stop.stop);
-    if (stop.state === "current") item.setAttribute("aria-current", "step");
+    if (stop.state === "current" || stop.state === "closed") item.setAttribute("aria-current", "step");
     if (stop.state === "passed") item.append(el("span", "sr-only", ", passed"));
     route.append(item);
   }
@@ -1797,26 +1808,60 @@ function renderEligibility(eligibility) {
   node.append(el("div", "score", eligibility.verdict));
   if (eligibility.evidence.length) {
     node.append(el("h5", null, "In the posting's own words"));
-    for (const words of eligibility.evidence) node.append(el("blockquote", "quote", words));
+    eligibility.evidence.forEach((words, i) => {
+      const quote = el("blockquote", "quote", words);
+      quote.id = `eligibility-quote-${i}`;
+      quote.tabIndex = -1;
+      node.append(quote);
+    });
   }
   if (eligibility.tags && eligibility.tags.length) {  /* card-glance 04: each location tag with the posting's words */
     node.append(el("h5", null, "Location tags"));
     const byWords = new Map();  /* tags resting on the same words share one quote */
-    for (const tag of eligibility.tags) byWords.set(tag.evidence, [...(byWords.get(tag.evidence) || []), tag.tag]);
-    for (const [words, tags] of byWords) {
+    for (const tag of eligibility.tags) {
+      const on = "quoted" in tag ? `quoted ${tag.quoted}` : `says ${tag.evidence}`;
+      byWords.set(on, [...(byWords.get(on) || []), tag]);
+    }
+    for (const tags of byWords.values()) {
       const item = el("div", "tag-evidence");
-      item.append(locationTags(tags), el("blockquote", "quote", words));
+      item.append(locationTags(tags.map(t => t.tag)));
+      if ("quoted" in tags[0]) {  /* board-design 06: words quoted above are quoted once; the tags point to them */
+        const to = el("a", "quoted-above", "From the posting's words quoted above");
+        to.href = `#eligibility-quote-${tags[0].quoted}`;
+        to.addEventListener("click", event => {
+          event.preventDefault();
+          const quote = document.getElementById(`eligibility-quote-${tags[0].quoted}`);
+          quote.scrollIntoView({block: "center"});
+          quote.focus({preventScroll: true});
+        });
+        item.append(to);
+      } else {
+        item.append(el("blockquote", "quote", tags[0].evidence));
+      }
       node.append(item);
     }
   }
   return node;
 }
 
+/* board-design 06: "Why 91", as on the expanded row, with every strength and lacking item by name: what its
+   "N more in the detail" counts, and where that button opens the detail */
+function renderWhy(fit) {
+  const node = el("section", "detail-why");
+  node.id = "detail-why";
+  const heading = el("h4", null, `Why ${fit.score}`);
+  heading.id = "detail-why-title";
+  node.setAttribute("aria-labelledby", heading.id);
+  node.tabIndex = -1;
+  node.append(heading);
+  if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
+  if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
+  return node;
+}
+
 function renderFit(fit) {
   const node = part("Fit score breakdown");
   node.append(fitScore(fit, "div"), el("div", "line", fit.method));
-  if (fit.strengths.length) node.append(el("h5", null, "Strengths"), list(fit.strengths.map(s => s.text), "strength"));
-  if (fit.lacking.length) node.append(el("h5", null, "Lacking"), list(fit.lacking, "lacking"));
   node.append(el("h5", null, "Every part of the score"));
   for (const c of fit.components) {
     const box = el("div", "component");
@@ -1919,7 +1964,7 @@ function renderJourney(route) {
   journey.setAttribute("aria-label", "Route");
   for (const stop of route) {
     const leg = el("li", `leg ${stop.state}`);
-    if (stop.state === "current") leg.setAttribute("aria-current", "step");
+    if (stop.state === "current" || stop.state === "closed") leg.setAttribute("aria-current", "step");
     const name = el("b", "leg-name", stop.stop);
     if (stop.state === "passed") name.append(el("span", "sr-only", ", passed"));
     leg.append(el("span", "leg-mark"), name);
@@ -1944,6 +1989,7 @@ function renderDetail(detail) {
   document.getElementById("detail-summary").replaceChildren(...summary);
   const parts = [renderEligibility(detail.eligibility)];
   if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
+  if (detail.fit && (detail.fit.strengths.length || detail.fit.lacking.length)) parts.push(renderWhy(detail.fit));
   parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
   if (detail.ats) parts.push(renderAts(detail.ats));  /* job-board 13: nothing until a match has been calculated */
   parts.push(renderFiles(detail.files), renderTimeline(detail.timeline));
@@ -2014,7 +2060,7 @@ function renderQuestion(card, q) {
   return box;
 }
 
-async function openDetail(key) {
+async function openDetail(key, at) {  /* at: the id of the part to open it at (06: "N more" opens at "Why N") */
   const dialog = document.getElementById("detail");
   document.getElementById("detail-title").replaceChildren();
   document.getElementById("detail-summary").replaceChildren();
@@ -2022,6 +2068,12 @@ async function openDetail(key) {
   if (!dialog.open) dialog.showModal();
   try {
     renderDetail(await api(`/api/cards/${encodeURIComponent(key)}`));
+    const part = at && document.getElementById(at);
+    if (part) {  /* its heading just under the sticky header, not behind it */
+      const head = dialog.querySelector(".head").getBoundingClientRect().bottom;
+      dialog.scrollTop += part.getBoundingClientRect().top - head - 8;
+      part.focus({preventScroll: true});
+    }
   } catch (error) {
     document.getElementById("detail-body").replaceChildren(el("p", "reason", error.message));
   }
@@ -2030,7 +2082,8 @@ async function openDetail(key) {
 document.querySelector("main").addEventListener("click", event => {  /* card-glance 01 */
   const card = event.target.closest(".card");
   if (!card || !card.dataset.key) return;
-  if (event.target.closest(".open-detail, .more-in-detail")) openDetail(card.dataset.key);  /* 04: or "N more" */
+  if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
+  else if (event.target.closest(".more-in-detail")) openDetail(card.dataset.key, "detail-why");  /* 04, 06 */
   else if (!event.target.closest(".move-to, a")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
@@ -2295,7 +2348,19 @@ window.boardView = (() => {
     },
     choice(field) {
       const select = chooser(field.options, field.value);
-      return {node: labelled(field, select), read: () => select.value};
+      const means = new Map(field.options.filter(o => o.means).map(o => [o.key, o.means]));
+      if (!means.size) return {node: labelled(field, select), read: () => select.value};
+      /* board-design 06: short names in the select, and what the chosen one does in full under it */
+      const box = el("div", "choice-means");
+      const said = el("p", "help");
+      said.id = `means-${field.key}`;
+      said.setAttribute("aria-live", "polite");
+      select.setAttribute("aria-describedby", said.id);
+      const say = () => { said.textContent = means.get(select.value) || ""; };
+      select.addEventListener("change", say);
+      say();
+      box.append(labelled(field, select), said);
+      return {node: box, read: () => select.value};
     },
     toggle(field) {
       const label = el("label", "pref-field");
@@ -2534,6 +2599,8 @@ window.boardView = (() => {
       if (!EDITORS[field.kind]) continue;
       if (field.group && field.group !== group) box.append(el("h4", "answer-group", group = field.group));
       const editor = EDITORS[field.kind](field);
+      const legend = field.label === field.group && editor.node.querySelector("legend");
+      if (legend) legend.classList.add("sr-only");  /* 06: the group's heading already says it; read once on screen */
       const item = el("div", field.sensitive ? "pref-item sensitive-answer" : "pref-item");
       item.append(editor.node);
       if (field.sensitive) item.append(el("div", "sensitive", SENSITIVE_NOTE));
@@ -2566,11 +2633,13 @@ window.boardView = (() => {
   }
 
   /* board-design: a link to each Preferences section, by its own heading, kept in reach while scrolling */
+  let pickedSection = null;  /* the section the index last took the reader to; forgotten once they scroll themselves */
   function renderPreferencesIndex() {
     const links = [...document.querySelectorAll("#preferences-page .pref-section")].map(section => {
       const heading = section.querySelector("h3");
       const link = el("a", null, heading ? heading.textContent : section.id);
       link.href = `#${section.id}`;
+      link.addEventListener("click", () => { pickedSection = section.id; });
       return link;
     });
     document.getElementById("pref-index").replaceChildren(...links);
@@ -2584,7 +2653,10 @@ window.boardView = (() => {
     let reading = sections[0];
     for (const section of sections) if (section.getBoundingClientRect().top <= 120) reading = section;
     if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
-      reading = sections[sections.length - 1];
+      /* at the bottom the last section is read, unless the index just took the reader to one that is in view (06) */
+      const picked = pickedSection && document.getElementById(pickedSection);
+      const top = picked ? picked.getBoundingClientRect().top : -1;
+      reading = picked && top >= 0 && top < window.innerHeight ? picked : sections[sections.length - 1];
     }
     for (const link of document.querySelectorAll("#pref-index a")) {
       if (link.getAttribute("href") !== `#${reading.id}`) link.removeAttribute("aria-current");
@@ -2609,6 +2681,9 @@ window.boardView = (() => {
     if (left === row.scrollLeft) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     row.scrollTo({left: Math.max(0, left), behavior: still ? "auto" : "smooth"});
+  }
+  for (const kind of ["wheel", "touchmove", "keydown"]) {
+    window.addEventListener(kind, () => { pickedSection = null; }, {passive: true});
   }
   let marking = false;
   window.addEventListener("scroll", () => {
@@ -2824,7 +2899,7 @@ render = function (data) {
   }
   liveDrawBoard(data);
   for (const key of advanced) {
-    const stop = document.querySelector(`.card[data-key="${CSS.escape(key)}"] .stop.current`);
+    const stop = document.querySelector(`.card[data-key="${CSS.escape(key)}"] .stop[aria-current]`);
     if (stop) stop.classList.add("advance");
   }
   liveHighlight();
@@ -3100,12 +3175,14 @@ function renderLetter(detail) {
 
   function renderRuns(search) {
     picker.replaceChildren(...search.runs.map(run => {
-      const option = el("option", null, `${run.when} · ${run.mode} · ${run.status} · ${run.found}`);
+      const option = el("option", null, `${run.when} · ${run.found}`);
       option.value = run.key;
       return option;
     }));
     picker.disabled = !search.runs.length;
     if (search.run) picker.value = search.run;
+    const chosen = search.runs.find(run => run.key === picker.value);
+    document.getElementById("latest-run-said").textContent = chosen ? `${chosen.mode} · ${chosen.status}` : "";
   }
 
   function renderSearch(search) {

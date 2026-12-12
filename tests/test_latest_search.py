@@ -173,6 +173,6 @@ def test_each_row_shows_its_route_as_its_card_does_and_a_filtered_out_one_says_w
     search = _search(board)
 
     assert search["jobs"][0]["route"] == [{"stop": "Found", "state": "passed"},
-                                          {"stop": "Closed", "state": "current"}]
+                                          {"stop": "Closed", "state": "closed"}]
     assert board.card("Acme AI")[1]["route"] == search["jobs"][0]["route"]
     assert "route" not in search["filtered"][0] and search["filtered"][0]["reason"]

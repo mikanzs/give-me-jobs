@@ -14,10 +14,13 @@ def tags(row) -> list[str]:
 
 def shown(row) -> dict:
     """The Eligibility evidence and each location tag with the posting's own words behind it (the card detail), the
-    posting read by the rules once for both."""
+    posting read by the rules once for both. Words already quoted as Eligibility evidence are quoted once: a tag
+    resting on them points to that quote by its place in the evidence (board-design 06)."""
     now = eligibility.check(row["location"], row["workplace"], row["description"])
-    return {"evidence": wording.eligibility_said(row, now),
-            "tags": [{"tag": t.name, "evidence": t.evidence} for t in _tags(row, now)]}
+    evidence = wording.eligibility_said(row, now)
+    return {"evidence": evidence,
+            "tags": [{"tag": t.name, "quoted": evidence.index(t.evidence)} if t.evidence in evidence
+                     else {"tag": t.name, "evidence": t.evidence} for t in _tags(row, now)]}
 
 
 def _tags(row, now: eligibility.Eligibility | None) -> list:

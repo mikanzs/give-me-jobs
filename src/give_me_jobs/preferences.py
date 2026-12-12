@@ -69,6 +69,7 @@ class Field:
     invert: bool = False  # the page shows the opposite of the stored setting (show the browser = not headless)
     options: tuple[tuple[str, str], ...] = ()  # choice, days, a group: (value or member, what the Candidate reads)
     link: tuple[str, str] | None = None  # a guide the field links to: (what the Candidate reads, the board's address)
+    means: tuple[tuple[str, str], ...] = ()  # choice: (value, what choosing it does, in full), shown under the field
 
     def read(self, settings: Settings) -> Any:
         if self.kind in GROUPS:  # one value per member, each stored as its own setting
@@ -90,7 +91,9 @@ class Field:
         if self.low is not None:
             out["min"], out["max"] = self.low, self.high
         if self.options:
-            out["options"] = [{"key": k, "label": label} for k, label in self.options]
+            means = dict(self.means)
+            out["options"] = [{"key": k, "label": label, **({"means": means[k]} if k in means else {})}
+                              for k, label in self.options]
         if self.link:
             out["link"] = {"label": self.link[0], "href": self.link[1]}
         return out
@@ -340,9 +343,11 @@ def _listed(words: list[str]) -> str:
     return ", ".join(words[:-1]) + " or " + words[-1] if len(words) > 1 else "".join(words)
 
 
-APPLY_MODES = tuple((mode, f"{wording.apply_mode(mode)}: {means}") for mode, means in (
-    ("dry_run", "fill in the forms and capture them, never submit"), ("assisted", "you confirm each submit"),
-    ("auto", "submit when every guard passes")))
+APPLY_MODES = tuple((mode, wording.apply_mode(mode)) for mode in ("dry_run", "assisted", "auto"))
+APPLY_MODE_MEANS = (  # what each Apply mode does, in full under the field: a short name alone fits a phone (board-design 06)
+    ("dry_run", "Fills in the forms and captures them, never submits."),
+    ("assisted", "Fills in the forms, and you confirm each submit."),
+    ("auto", "Submits when every guard passes."))
 WEEK = tuple(scheduler.DAY_NAMES.items())  # (day as Task Scheduler names it, the day's name)
 SOURCES = (("company_boards", "Companies to watch, on their own job boards"),
            *((site, wording.source(site)) for site in wording.JOB_SITES),
@@ -374,7 +379,7 @@ SECTIONS: list[tuple[str, str, list[Field]]] = [  # (key, name, fields), in the 
               "Saves AI usage: Jobs under this are scored without the AI.", 0, 100),
     ]),
     ("applying", "Applying", [
-        Field("mode", "apply.mode", "Apply mode", "choice", "dry_run", options=APPLY_MODES),
+        Field("mode", "apply.mode", "Apply mode", "choice", "dry_run", options=APPLY_MODES, means=APPLY_MODE_MEANS),
         Field("max_per_day", "apply.max_per_day", "Most applications submitted per day", "number", MAX_PER_DAY,
               "Counts submissions in auto mode.", 1, 50),
         Field("show_browser", "apply.headless", "Show the browser while applying", "toggle", True,

@@ -144,8 +144,9 @@ def test_closed_says_why_each_job_ended(app, sample_jobs, board, why):
 
 
 # ------------------------------------------------- board-design 08: the departures list
-ROUTES = {  # where a Job is -> its route of stops ("+" passed, "*" the stop it is at, "-" still ahead), its status chip
-    # (text, tone) and whether its submission was confirmed (the CONFIRMED stamp)
+ROUTES = {  # where a Job is -> its route of stops ("+" passed, "*" the stop it is at, "-" still ahead, "=" the stop a
+    # Closed Job ended at: no longer a stop to act on), its status chip (text, tone) and whether its submission was
+    # confirmed (the CONFIRMED stamp)
     "qualified": ("+Found *Qualified -Ready -Sent -Offer", ("Queued", "plain"), False),
     "in the review queue": ("+Found *Review -Ready -Sent -Offer", ("To review", "plain"), False),
     "prepared, no Cover letter": ("+Found +Qualified *Ready -Sent -Offer", ("Ready to send", "plain"), False),
@@ -155,11 +156,11 @@ ROUTES = {  # where a Job is -> its route of stops ("+" passed, "*" the stop it 
     "submitted, no Response yet": ("+Found +Qualified +Ready *Sent -Offer", None, True),
     "interview": ("+Found +Qualified +Ready +Sent *Reply", ("Interview", "plain"), True),
     "offer": ("+Found +Qualified +Ready +Sent *Offer", ("Offer", "plain"), True),
-    "rejected": ("+Found +Qualified +Ready +Sent *Closed", ("Rejected", "plain"), True),
-    "posting taken down": ("+Found *Closed", ("Taken down", "plain"), False),
-    "not interested": ("+Found *Closed", ("Not interested", "plain"), False),
+    "rejected": ("+Found +Qualified +Ready +Sent =Closed", ("Rejected", "plain"), True),
+    "posting taken down": ("+Found =Closed", ("Taken down", "plain"), False),
+    "not interested": ("+Found =Closed", ("Not interested", "plain"), False),
 }
-MARKS = {"passed": "+", "current": "*", "future": "-"}
+MARKS = {"passed": "+", "current": "*", "future": "-", "closed": "="}
 
 
 @pytest.mark.parametrize("state", ROUTES)

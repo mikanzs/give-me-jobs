@@ -18,6 +18,12 @@
         ],
         "createdAt": "2026-12-06T02:55:10.569Z",
         "reason": "Agent: .pref-section fieldset sets border:0 and no background (board-design block); computed style in Chromium is 0px border, transparent background, so no boundary to inset from. The static detector sees the older fieldset border rule only"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "ui\",system-ui,-apple-system,\"helvetica neue\",roboto,arial,sans-serif",
+        "createdAt": "2026-12-12T08:15:23.995Z",
+        "reason": "Claude: false positive; the page's stack is the \"Segoe UI\", system-ui… stack DESIGN.md declares (typography fontFamily); the hook parsed it from inside \"Segoe UI\""
       }
     ]
   }

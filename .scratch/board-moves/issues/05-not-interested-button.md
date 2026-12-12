@@ -1,0 +1,26 @@
+# 05: A "Not interested" button, with a confirmation and Undo
+
+**What to build:**
+- **Where:** a "Not interested" button on the open row and in the detail window, for any Job the allowed-stages list
+  lets close as not interested (before submitting, Low fit included).
+- **Confirmation:** it opens the board's existing question dialog: "Close <company> – <role>? It won't be applied
+  to. You can undo this from Closed." with [Close it] and [Keep it]. Esc and [Keep it] change nothing.
+- **Effect:** [Close it] sends the same move a drop on Closed sends, with "not interested" already chosen. The corner
+  notice says so, with Undo (reopen).
+- **Visual weight:** a quiet secondary button, not the yellow next action. It fits the open row's three blocks
+  without making the row taller on a phone.
+
+Design check (see spec): the open row with the button, the confirmation, the notice with Undo, the detail window,
+light and dark, 1366 and 390 wide.
+
+See spec: Board moves (Solution: A "Not interested" button; Implementation Decisions: Not interested button).
+
+**Blocked by:** 04
+
+**Status:** ready-for-agent
+
+- [ ] Button on the open row and in the detail, only where allowed
+- [ ] Confirmation with Close it / Keep it; Esc keeps it
+- [ ] Seam 1: the button's request closes the Job as not interested; reopen brings it back
+- [ ] Browser test: confirm, then Undo from the notice
+- [ ] Design check done

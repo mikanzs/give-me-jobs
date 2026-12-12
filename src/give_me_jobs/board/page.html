@@ -1055,6 +1055,57 @@
   }
 </style>
 <!-- /board-design 09 -->
+<!-- board-design 05: Preferences polish -->
+<style nonce="{{nonce}}">
+  /* board-design 05: every Preferences field in the one control style of ticket 09 (height, edge, radius, ground,
+     type, focus ring), light and dark; the Companies to watch as one block per company where the section is narrow;
+     the section index as a scrolling chip row on phones that keeps the section being read in view. */
+  .points input {
+    width: 88px; min-height: var(--target); padding: 0 var(--space-2); font: inherit; font-weight: normal;
+    color: var(--ink); background: var(--row); border: 1px solid var(--field-line); border-radius: var(--radius);
+  }
+  .points { max-width: 640px; gap: var(--space-2) var(--space-4); }
+  /* a yes-or-no Preference: its box beside its words, like the boxes of a group */
+  label.pref-field:has(> input[type="checkbox"]) {
+    display: flex; align-items: center; gap: var(--space-2); min-height: var(--target);
+  }
+  .pref-field input[type="checkbox"] { flex: none; min-height: 0; margin: 0; }
+  .points > span { font-weight: normal; }
+
+  .companies-wrap { container-type: inline-size; margin: var(--space-1) 0 var(--space-3); }
+  .companies td { padding: var(--space-1) var(--space-2) var(--space-1) 0; vertical-align: middle; }
+  .companies td:last-child { padding-right: 0; width: 1%; }
+  .companies th { padding: 0 var(--space-2) var(--space-1) 0; }
+  .companies select { min-height: var(--target); padding: 0 var(--space-1); }
+  .companies label { display: block; }
+  .companies .field-name {  /* the column heads say it on a wide table; kept for screen readers */
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  @media (max-width: 720px) {  /* the index runs edge to edge like the board's stage chips, on the same ground */
+    #pref-index {
+      margin-inline: calc(-1 * var(--gutter)); padding: var(--space-2) var(--gutter); background: var(--rail);
+      scrollbar-width: none;
+    }
+  }
+  @container (max-width: 560px) {
+    .companies, .companies tbody { display: block; }
+    .companies thead { display: none; }
+    .companies tr {
+      display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) auto; gap: var(--space-2) var(--space-3);
+      padding: var(--space-3) 0; border-top: 1px solid var(--line);
+    }
+    .companies tr:first-child { border-top: 0; padding-top: var(--space-1); }
+    .companies td { display: block; padding: 0; min-width: 0; }
+    .companies td:first-child { grid-column: 1 / 3; }  /* the company, with its Remove beside it */
+    .companies td:last-child { grid-column: 3; grid-row: 1; width: auto; align-self: end; }
+    .companies td:nth-child(3) { grid-column: 2 / -1; }
+    .companies .field-name {
+      position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal;
+      display: block; margin-bottom: var(--space-1); font-size: var(--step--1); font-weight: 700; color: var(--muted);
+    }
+  }
+</style>
+<!-- /board-design 05 -->
 </head>
 <body>
 <header>
@@ -2293,17 +2344,24 @@ window.boardView = (() => {
       const rows = el("tbody");
       const add = company => {
         const row = el("tr");
-        const name = input("text", company.name, "Company");
-        const ats = chooser(field.options, company.ats, "Hiring system");
-        const token = input("text", company.token, "Board name");
+        const name = input("text", company.name);
+        const ats = chooser(field.options, company.ats);
+        const token = input("text", company.token);
         const remove = el("button", null, "Remove");
         remove.type = "button";
         remove.addEventListener("click", () => row.remove());
-        for (const node of [name, ats, token, remove]) {
+        /* board-design 05: each field carries its own label, shown where the company stacks into a block (narrow) and
+           left to the column heads where it is a table row (wide) */
+        for (const [text, node] of [["Company", name], ["Hiring system", ats], ["Board name", token]]) {
           const cell = el("td");
-          cell.append(node);
+          const label = el("label");
+          label.append(el("span", "field-name", text), node);
+          cell.append(label);
           row.append(cell);
         }
+        const cell = el("td", "cell-remove");
+        cell.append(remove);
+        row.append(cell);
         row.readCompany = () => ({name: name.value, ats: ats.value, token: token.value});
         rows.append(row);
       };
@@ -2314,7 +2372,9 @@ window.boardView = (() => {
       const thead = el("thead");
       thead.append(head);
       table.append(thead, rows);
-      set.append(table, more);
+      const wrap = el("div", "companies-wrap");  /* board-design 05: the width it lays out by */
+      wrap.append(table);
+      set.append(wrap, more);
       return {node: set, read: () => [...rows.children].map(row => row.readCompany())};
     },
   };
@@ -2433,10 +2493,16 @@ window.boardView = (() => {
     const {ok, data} = await send({changes: {[section.key]: changes}, confirm_auto: confirmAuto === true});
     if (ok) {
       const fresh = renderSection(data.preferences.sections.find(s => s.key === section.key));
-      document.getElementById(`preferences-${section.key}`).replaceWith(fresh);
+      const was = document.getElementById(`preferences-${section.key}`);
+      const kept = was.contains(document.activeElement);
+      was.replaceWith(fresh);
       const notes = data.notes || [];
-      say(fresh.querySelector(".status"), notes.length && notes[0].startsWith("Saved")
+      const said = fresh.querySelector(".status");
+      say(said, notes.length && notes[0].startsWith("Saved")
         ? notes.join(" ") : ["Saved.", ...notes].join(" "), "good");
+      /* board-design 05: the result stays in view beside this section's Save, and the keyboard carries on from it */
+      if (kept) fresh.querySelector(".actions button").focus({preventScroll: true});
+      said.scrollIntoView({block: "nearest"});
       load();  // the board uses the new Preferences at once
       return;
     }
@@ -2521,9 +2587,28 @@ window.boardView = (() => {
       reading = sections[sections.length - 1];
     }
     for (const link of document.querySelectorAll("#pref-index a")) {
-      if (link.getAttribute("href") === `#${reading.id}`) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
+      if (link.getAttribute("href") !== `#${reading.id}`) link.removeAttribute("aria-current");
+      else if (!link.hasAttribute("aria-current")) {
+        link.setAttribute("aria-current", "location");
+        keepInRow(link);
+      }
     }
+  }
+
+  /* board-design 05: on a phone the index is a row of chips that scrolls sideways; the chip of the section being read
+     is brought into the row's view (the row only: the page itself doesn't move) */
+  function keepInRow(link) {
+    const row = link.parentElement;
+    if (row.scrollWidth <= row.clientWidth) return;
+    const from = link.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+    const to = from + link.offsetWidth;
+    const pad = 16;
+    let left = row.scrollLeft;
+    if (from - pad < left) left = from - pad;
+    else if (to + pad > left + row.clientWidth) left = to + pad - row.clientWidth;
+    if (left === row.scrollLeft) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollTo({left: Math.max(0, left), behavior: still ? "auto" : "smooth"});
   }
   let marking = false;
   window.addEventListener("scroll", () => {

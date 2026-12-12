@@ -18,7 +18,7 @@ See spec: Board design (Preferences).
 
 **Status:** claimed
 
-- [ ] One control style for every field, light and dark
-- [ ] Companies to watch usable at 390 wide
-- [ ] Section index usable at 390 wide
-- [ ] Design check done
+- [x] One control style for every field, light and dark
+- [x] Companies to watch usable at 390 wide
+- [x] Section index usable at 390 wide
+- [x] Design check done

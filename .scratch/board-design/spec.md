@@ -150,4 +150,4 @@ still get in the way:
 - Choosing the Apply mode on the button (it comes from Preferences).
 - Showing a Run's live step-by-step progress beyond "Running since".
 - Changing the schedule, Run steps, scores or Eligibility rules.
-- A PRODUCT.md or DESIGN.md (Impeccable `init` and `document`, after this spec is merged).
+- A PRODUCT.md or DESIGN.md beyond what the new look needs (PRODUCT.md and the direction contract were added with ticket 08 at the user's direction; DESIGN.md comes from the finish review after 07).

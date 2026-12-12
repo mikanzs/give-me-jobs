@@ -16,6 +16,7 @@
     --ground: #efefec; --row: #ffffff; --ink: #111111; --muted: #5c5c57; --line: #d6d6cf; --chip: #f1f1ec;
     --bar: #ffffff; --bar-ink: #111111; --bar-muted: #5c5c57; --bar-line: #dcdcd6; --brand: #111111;
     --sign: #ffcc00; --sign-ink: #111111;
+    --sign-edge: #111111;  /* a selected tab's, stage's or section's cue: yellow alone is 1.4:1 on white, ink is not */
     --rail: #ffffff; --rail-ink: #111111; --rail-muted: #5c5c57; --rail-line: #dcdcd6;
     --past: #111111; --past-ink: #ffffff; --future-line: #8a8a83;
     --good: #0b7a4e; --warn: #8a5a00; --warn-bg: #f6ecdc; --bad: #b3261e; --stamp: #c8372b;
@@ -28,6 +29,7 @@
     :root {
       --ground: #0f0f0e; --row: #1b1b19; --ink: #f2f2ee; --muted: #a3a39b; --line: #34342f; --chip: #26261f;
       --bar: #000000; --bar-ink: #ffffff; --bar-muted: #a3a39b; --bar-line: #000000; --brand: #ffcc00;
+      --sign-edge: #ffcc00;  /* yellow on black is 13:1 */
       --bar-bad: #ff8a80; --bar-warn: #f0b43c;
       --rail: #000000; --rail-ink: #ffffff; --rail-muted: #a3a39b; --rail-line: #000000;
       --past: #f2f2ee; --past-ink: #111111; --future-line: #6e6e66;
@@ -469,8 +471,10 @@
     border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--bar-muted); font-weight: 600;
   }
   #views button:hover { color: var(--bar-ink); }
+  /* the page shown: an underline only (the top edge stays clear), 3:1 or better on the bar: ink on white, yellow on
+     black */
   #views button[aria-pressed="true"], #views button[aria-pressed="true"]:hover {
-    background: none; color: var(--bar-ink); border-bottom-color: var(--sign);
+    background: none; color: var(--bar-ink); border-color: transparent; border-bottom-color: var(--sign-edge);
   }
   #run { color: var(--bar-muted); font-size: var(--step--1); }
   #run.running { color: var(--bar-ink); }
@@ -555,16 +559,19 @@
   .stage:hover { background: var(--chip); }
   .stage-count { min-width: 2ch; font-size: 21px; font-weight: 800; line-height: 1.1; text-align: right; }
   .stage.waiting .stage-count { padding: 1px 7px; border-radius: 4px; background: var(--sign); color: var(--sign-ink); }
-  .stage[aria-pressed="true"], .stage[aria-pressed="true"]:hover { background: var(--sign); color: var(--sign-ink); }
+  .stage[aria-pressed="true"], .stage[aria-pressed="true"]:hover {  /* edged in ink where yellow alone is too faint */
+    background: var(--sign); color: var(--sign-ink); box-shadow: inset 0 0 0 1.5px var(--sign-edge);
+  }
   .stage:focus-visible { outline-offset: -3px; }
   body.dragging .stage[data-stage]:not([data-stage="open"]) { box-shadow: inset 0 0 0 1px var(--future-line); }
   .stage.drop-target, .stage.drop-target:hover { box-shadow: inset 0 0 0 2px var(--ink); background: var(--chip); }
 
   #departures { container-type: inline-size; min-width: 0; padding: var(--space-4) var(--gutter) 0; }
   #notice { margin: 0 0 var(--space-3); }
+  /* the role takes what the fixed columns leave, so it and its meta line read on one line each */
   .list-head, .card {
-    display: grid; column-gap: var(--space-3);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 64px 72px minmax(360px, 2.4fr) 120px var(--target);
+    display: grid; column-gap: 10px;
+    grid-template-columns: minmax(0, .36fr) minmax(0, 1fr) 56px 60px 350px 104px var(--target);
   }
   .list-head {
     padding: 0 var(--space-3) var(--space-2); border: 1px solid transparent; font-size: 11.5px; font-weight: 700;
@@ -580,9 +587,10 @@
   .group-count { color: var(--muted); }
   .group .empty, #groups > .empty { font-style: normal; padding: var(--space-2) 0; }
 
-  /* a row: company and role (the row's toggle), Fit, ATS, its route, its status, the corner button */
+  /* a row: company and role (the row's toggle), Fit, ATS, its route, its status, the corner button; every cell sits
+     on the row's first line (one baseline), what qualifies it on the line under it */
   .card {
-    row-gap: 0; align-items: center; margin: 0 0 var(--space-2); padding: 10px var(--space-3);
+    row-gap: 0; align-items: baseline; margin: 0 0 var(--space-2); padding: 10px var(--space-3);
     background: var(--row); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
     transition: border-color 160ms var(--ease-out);
   }
@@ -607,7 +615,7 @@
   .ats { grid-column: 4; }
   .route { grid-column: 5; }
   .status-cell { grid-column: 6; }
-  .card > .open-detail { grid-column: 7; grid-row: 2 / 4; align-self: center; margin: 0; }
+  .card > .open-detail { grid-column: 7; grid-row: 2 / 4; align-self: start; margin: -6px 0 0; }  /* on line one */
   .urgent { grid-column: 2 / 7; grid-row: 4; margin-top: var(--space-1); }
   .urgent .reason { margin: 0; padding: 0; background: none; color: var(--ink); font-weight: 600; }
   .urgent .due { margin: 0; }
@@ -649,7 +657,7 @@
   .route { display: flex; gap: 3px; margin: 0; padding: 0; list-style: none; }
   .stop {
     flex: 1 1 0; min-width: 0; margin: 0; padding: 4px 1px; border: 1.5px dashed var(--future-line);
-    border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 800; line-height: 1.2;
+    border-radius: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; line-height: 1.2;
     letter-spacing: .02em; text-align: center; text-transform: uppercase; white-space: nowrap;
   }
   .stop.passed { border-style: solid; border-color: var(--past); background: var(--past); color: var(--past-ink); }
@@ -676,10 +684,10 @@
   /* narrow lists (a phone, or a narrow window): each row stacks company and role, the scores and status, the route */
   @container (max-width: 1020px) {
     .list-head { display: none; }
-    .card { grid-template-columns: auto auto minmax(0, 1fr) var(--target); }
+    .card { grid-template-columns: auto auto minmax(0, 1fr) var(--target); align-items: center; }
     .card-toggle { grid-column: 1 / 4; display: block; }
     .card-toggle .title { margin-top: 1px; }
-    .card > .open-detail { grid-column: 4; grid-row: 2; align-self: start; }
+    .card > .open-detail { grid-column: 4; grid-row: 2; align-self: start; margin: 0; }
     .meta, .urgent { grid-column: 1 / -1; }
     .cell { grid-row: 5; margin-top: var(--space-2); }
     .fit { grid-column: 1; }
@@ -746,13 +754,21 @@
       padding: var(--space-1) var(--gutter); background: var(--rail); border-bottom: 1px solid var(--line);
       scrollbar-width: none;
     }
-    .stages-side { display: flex; flex: none; gap: var(--space-2); align-items: center; }
-    .stages-side h2 { margin: 0 0 0 var(--space-2); padding: 0; font-size: 11px; white-space: nowrap; }
+    /* the groups apart by a thin rule, not their names: the names stay for screen readers (each group is labelled by
+       its heading), and the row keeps its room for the stages, Needs you in view */
+    .stages-side {
+      display: flex; flex: none; gap: var(--space-2); align-items: center; padding-left: var(--space-2);
+      border-left: 1px solid var(--field-line);
+    }
+    .stages-side h2 {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
     .stage, .stage:hover {
-      flex: none; width: auto; gap: var(--space-2); padding: 0 var(--space-3); border: 1px solid var(--line);
+      flex: none; width: auto; gap: 6px; padding: 0 var(--space-3); border: 1px solid var(--line);
       border-radius: 999px; white-space: nowrap;
     }
-    .stage[aria-pressed="true"] { border-color: var(--sign); }
+    .stage[aria-pressed="true"], .stage[aria-pressed="true"]:hover { border-color: var(--sign-edge); box-shadow: none; }
     .stage-count { min-width: 0; font-size: var(--step-0); }
     .stage:focus-visible { outline-offset: 2px; }
     #departures { padding-top: var(--space-2); }
@@ -939,7 +955,7 @@
   .latest-pick label { font-weight: 800; }
   .latest-pick .help { margin: 0; font-size: var(--step--1); }
   #latest-page .latest-pick select {
-    min-width: min(420px, 100%); padding: 0 var(--space-3); border-width: 1.5px; font-weight: 600;
+    min-width: min(420px, 100%); padding-left: var(--space-3); border-width: 1.5px; font-weight: 600;
   }
   #latest-jobs > .empty {
     padding: var(--space-4); background: var(--row); border: 1px solid var(--line); border-radius: var(--radius);
@@ -1006,7 +1022,9 @@
   .pref-field input[type="text"], .pref-field select, .pref-field textarea { max-width: 640px; }
   .pref-section legend { font-weight: 700; }
   .answer-group { font-size: var(--step-0); font-weight: 800; color: var(--ink); margin-top: var(--space-5); }
-  #pref-index a[aria-current] { background: var(--sign); color: var(--sign-ink); border-color: var(--sign); font-weight: 700; }
+  #pref-index a[aria-current] {
+    background: var(--sign); color: var(--sign-ink); border-color: var(--sign-edge); font-weight: 700;
+  }
   @media (min-width: 721px) {
     #preferences-page {
       position: relative; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); column-gap: var(--gutter);
@@ -1027,7 +1045,9 @@
       color: var(--rail-ink); font-size: var(--step-0); font-weight: 600; white-space: normal;
     }
     #pref-index a:hover { background: var(--chip); }
-    #pref-index a[aria-current], #pref-index a[aria-current]:hover { background: var(--sign); color: var(--sign-ink); }
+    #pref-index a[aria-current], #pref-index a[aria-current]:hover {
+      background: var(--sign); color: var(--sign-ink); box-shadow: inset 0 0 0 1.5px var(--sign-edge);
+    }
     #pref-index a:focus-visible { outline-offset: -3px; }
   }
 
@@ -1190,6 +1210,35 @@
   }
 </style>
 <!-- /board-design 07 -->
+<!-- board-design finish: one select -->
+<style nonce="{{nonce}}">
+  /* board-design finish review: every select on the page in the board's control style, its own chevron (two strokes
+     drawn in CSS, in the text's colour, so it follows the scheme) in place of the platform's, a 3:1 edge and the
+     page's focus ring, light and dark */
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select {
+    -webkit-appearance: none; appearance: none; min-height: var(--target); padding-right: 34px; color: var(--ink);
+    background-color: var(--row); background-repeat: no-repeat; background-size: 6px 6px;
+    background-image:
+      linear-gradient(45deg, transparent calc(50% - 1.1px), currentColor calc(50% - .9px),
+                      currentColor calc(50% + .9px), transparent calc(50% + 1.1px)),
+      linear-gradient(-45deg, transparent calc(50% - 1.1px), currentColor calc(50% - .9px),
+                      currentColor calc(50% + .9px), transparent calc(50% + 1.1px));
+    background-position: right 18px center, right 12px center; border: 1px solid var(--field-line);
+    border-radius: var(--radius); cursor: pointer; transition: border-color 150ms var(--ease-out);
+  }
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select:hover { border-color: var(--ink); }
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select:focus-visible {
+    outline: 2px solid var(--ink); outline-offset: 2px; border-color: var(--ink);
+  }
+  :is(#departures, #detail, #latest-page, #preferences-page, dialog) select:disabled {
+    color: var(--muted); border-color: var(--line); cursor: default; opacity: 1;
+  }
+  select option { color: var(--ink); background-color: var(--row); }
+  @media (prefers-reduced-motion: reduce) {
+    select { transition-duration: 0s; }
+  }
+</style>
+<!-- /board-design finish -->
 </head>
 <body>
 <header>
@@ -1606,6 +1655,11 @@ function toggleCard(node) {
 const ALL_OPEN = "open";
 let stageShown = ALL_OPEN;
 const SIDES = [["before", "Before submitting"], ["after", "After submitting"]];
+/* finish review: on a phone the stages are a chip row too narrow for every stage, so Needs you leads its group there,
+   as it leads the list, and shows without scrolling the row. The chips are put in that order (not only drawn so), so
+   the keyboard meets them as they show. */
+const PHONE = window.matchMedia("(max-width: 720px)");
+PHONE.addEventListener("change", () => { if (latest) render(latest); });
 
 function stageButton(key, name, count) {
   const button = el("button", "stage");
@@ -1627,6 +1681,7 @@ function renderStages(columns) {
   for (const [side, title] of SIDES) {
     const shown = columns.filter(c => c.side === side);
     if (!shown.length) continue;
+    if (PHONE.matches) shown.sort((a, b) => (b.key === "needs_you") - (a.key === "needs_you"));
     const group = el("div", "stages-side");
     group.setAttribute("role", "group");
     const heading = el("h2", null, title);

@@ -67,7 +67,6 @@
     align-items: start;
   }
   #problem { color: var(--bad); }
-  #notice { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; }
   dialog {
     border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
     width: min(460px, calc(100vw - 32px)); padding: 16px;
@@ -569,7 +568,32 @@
   .stage.drop-target, .stage.drop-target:hover { box-shadow: inset 0 0 0 2px var(--ink); background: var(--chip); }
 
   #departures { container-type: inline-size; min-width: 0; padding: var(--space-4) var(--gutter) 0; }
-  #notice { margin: 0 0 var(--space-3); }
+  /* board-moves 03: the result of a move, in a notice above the page in the corner (along the bottom on a phone), in
+     view wherever the list is scrolled. A layer above the page, so it may cast the dialog's lighter shadow. */
+  #notices {
+    position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 40; display: grid; gap: var(--space-2);
+    width: min(420px, calc(100vw - 2 * var(--space-4))); pointer-events: none;
+  }
+  .notice {
+    pointer-events: auto; display: flex; align-items: center; gap: var(--space-2); margin: 0;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    background: var(--row); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--ink);
+    border-radius: var(--radius); box-shadow: 0 12px 28px rgb(0 0 0 / .18);
+  }
+  .notice.refused { background: var(--warn-bg); border-color: var(--warn); color: var(--ink); }
+  .notice .notice-text { flex: 1; min-width: 0; }
+  .notice button { min-height: var(--target); flex: none; }
+  .notice .notice-close { width: var(--target); padding: 0; border-color: transparent; font-size: 20px; line-height: 1; }
+  .notice .notice-undo { font-weight: 700; padding: 0 var(--space-3); }
+  .card.refused-here { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
+  @media (max-width: 720px) {
+    #notices { right: var(--space-2); left: var(--space-2); bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+      width: auto; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .notice { animation: notice-in 160ms ease-out; }
+    @keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
+  }
   /* the role takes what the fixed columns leave, so it and its meta line read on one line each */
   .list-head, .card {
     display: grid; column-gap: 10px;
@@ -1283,7 +1307,6 @@
   <div class="board">
     <nav id="stages" aria-label="Stages"></nav>
     <div id="departures">
-      <p id="notice" role="alert" hidden></p>
       <div class="list-head" aria-hidden="true">
         <span>Company</span><span>Role</span><span>Fit</span><span>ATS</span><span>Route</span><span>Status</span>
       </div>
@@ -1296,6 +1319,7 @@
     </div>
   </div>
 </main>
+<div id="notices" aria-live="polite"></div>  <!-- board-moves 03: the result of a move, in the corner -->
 <template id="open-arrow">  <!-- board-design 08: the sign's "Open" -->
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11h12.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg>
 </template>
@@ -1632,6 +1656,7 @@ function moveControl(card, where) {
   }
   select.addEventListener("change", () => {
     const to = latest.columns.find(c => c.key === select.value);
+    select.value = "";  // the menu shows where the row is going, never a move that didn't happen
     if (to) move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
   });
   label.append(select);
@@ -2306,21 +2331,72 @@ document.addEventListener("drop", event => {
 const ask = document.getElementById("ask");
 let asking = null;  // the move waiting on the Candidate's answer, and its title
 
-async function move(change, title) {
-  const notice = document.getElementById("notice");
-  notice.hidden = true;  // only once the row is dropped: hiding it mid-drag would shift the list under it
+/* board-moves 03: the result of a move, said in a notice in the corner. A refusal stays until closed (its button, or
+   Esc); a move that went through says so and fades after a few seconds, unless the pointer or the focus is on it.
+   At most three show; the oldest goes first. `undo`, when given, is a reverse move offered on the notice. */
+const NOTICE_FADE_MS = 6000;
+const NOTICES_SHOWN = 3;
+
+function notify(text, {refused = false, undo = null} = {}) {
+  const box = document.getElementById("notices");
+  const notice = el("div", refused ? "notice refused" : "notice");
+  notice.setAttribute("role", refused ? "alert" : "status");
+  notice.append(el("span", "notice-text", text));
+  if (undo) {
+    const again = el("button", "notice-undo", "Undo");
+    again.type = "button";
+    again.addEventListener("click", () => { notice.remove(); undo(); });
+    notice.append(again);
+  }
+  const close = el("button", "notice-close", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close");
+  close.addEventListener("click", () => notice.remove());
+  notice.append(close);
+  box.append(notice);
+  while (box.children.length > NOTICES_SHOWN) box.firstElementChild.remove();
+  if (!refused) {
+    let timer = null;
+    const fade = () => { timer = setTimeout(() => notice.remove(), NOTICE_FADE_MS); };
+    const hold = () => clearTimeout(timer);
+    notice.addEventListener("pointerenter", hold);
+    notice.addEventListener("focusin", hold);
+    notice.addEventListener("pointerleave", () => { if (!notice.contains(document.activeElement)) fade(); });
+    notice.addEventListener("focusout", event => { if (!notice.contains(event.relatedTarget)) fade(); });
+    fade();
+  }
+  return notice;
+}
+
+document.addEventListener("keydown", event => {  // Esc closes the newest notice, unless a dialog takes it
+  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  const notices = document.querySelectorAll("#notices .notice");
+  if (notices.length) notices[notices.length - 1].remove();
+});
+
+function outlineRow(key) {  // the row a refusal is about, outlined for a moment
+  const node = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+  if (!node) return;
+  node.classList.add("refused-here");
+  setTimeout(() => node.classList.remove("refused-here"), 2500);
+}
+
+async function move(change, title, {undo = null} = {}) {
+  const rows = latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
+  const row = rows.find(c => c.key === change.card);
   try {
-    await api("/api/move", {method: "POST", body: JSON.stringify(change)});
+    const moved = await api("/api/move", {method: "POST", body: JSON.stringify(change)});
     asking = null;
     if (ask.open) ask.close();
     await load();
+    notify(`Moved ${row ? row.company : "the Job"} to ${moved.column}`, {undo});
   } catch (error) {
     const said = error.data || {};
     if (said.needs) return askFor(change, title, said);
     asking = null;
     if (ask.open) ask.close();
-    notice.textContent = `Not moved: ${error.message}`;
-    notice.hidden = false;
+    notify(`Not moved: ${error.message}`, {refused: true});
+    outlineRow(change.card);
   }
 }
 

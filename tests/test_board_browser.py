@@ -429,7 +429,7 @@ def test_while_dragging_only_the_stages_a_row_can_go_to_take_it_and_move_to_list
             _stage(page, "Qualified").dispatch_event("drop", {"dataTransfer": drag})
             row.dispatch_event("dragend", {"dataTransfer": drag})
             expect(_stage(page, "Qualified")).not_to_have_class(re.compile("cannot-take"))
-            expect(page.locator("#notice")).to_be_hidden()  # nothing was sent, so nothing was refused
+            expect(page.locator("#notices .notice")).to_have_count(0)  # nothing was sent, so nothing was refused
 
             row.get_by_role("button", name=re.compile("^Acme AI")).first.click()
             options = row.get_by_label("Move to").locator("option")
@@ -444,3 +444,57 @@ def test_while_dragging_only_the_stages_a_row_can_go_to_take_it_and_move_to_list
             browser.close()
 
     assert board.card("Acme AI")[0] == "Submitted"
+
+
+def test_the_result_of_a_move_shows_in_a_notice_in_view_wherever_the_list_is_scrolled(app, sample_jobs, board):
+    """board-moves 03: a refusal stays in a corner notice, in view after a drop at the bottom of a long list, until Esc
+    or its close button; a move that went through says so, and the notice fades on its own."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest(sample_jobs)
+    app.evaluate()
+    for row in app.tracker.jobs():
+        app.tracker.record_application(row["uid"], submission_status="Submitted", current_status="Applied",
+                                       application_date=date.today().isoformat())
+        app.tracker.update_job(row["uid"], stage="applied")
+    refused = "The employer's site said no. Reload the board and try again."
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            for size in ({"width": 1366, "height": 560}, {"width": 390, "height": 700}):
+                page = browser.new_page(viewport=size)
+                page.goto(board.server.url)
+                last = page.get_by_role("region", name="Submitted", exact=True).locator(".card").last
+                last.scroll_into_view_if_needed()
+                company = last.locator(".company").inner_text()
+                last = page.locator(".card").filter(has_text=company)
+                page.route("**/api/move", lambda route: route.fulfill(
+                    status=409, content_type="application/json", body='{"error": "%s"}' % refused))
+                last.locator(".card-toggle").first.click()
+                last.get_by_label("Move to").select_option(label="Offer")
+
+                notice = page.locator("#notices .notice")
+                expect(notice).to_have_count(1)
+                expect(notice).to_contain_text(f"Not moved: {refused}")
+                expect(notice).to_be_in_viewport()
+                expect(notice).to_have_attribute("role", "alert")
+                page.wait_for_timeout(7000)  # a refusal doesn't fade
+                expect(notice).to_have_count(1)
+                page.keyboard.press("Escape")
+                expect(notice).to_have_count(0)
+
+                last.get_by_label("Move to").select_option(label="Offer")
+                expect(notice).to_have_count(1)
+                notice.get_by_role("button", name="Close").click()
+                expect(notice).to_have_count(0)
+
+                page.unroute("**/api/move")
+                page.mouse.move(5, 5)  # away from the corner: a notice under the pointer stays
+                last.get_by_label("Move to").select_option(label="Offer")
+                done = page.locator("#notices .notice")
+                expect(done).to_contain_text(f"Moved {company} to Offer")
+                expect(done).to_be_in_viewport()
+                expect(done).to_have_count(0, timeout=10000)  # a move that went through fades on its own
+                page.close()
+        finally:
+            browser.close()

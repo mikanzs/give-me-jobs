@@ -529,3 +529,57 @@ def test_undo_on_the_notice_puts_a_job_back_where_it_was(app, sample_jobs, board
             browser.close()
 
     assert board.card("Acme AI")[0] == "Qualified"
+
+
+def test_not_interested_asks_first_then_closes_the_job_and_undo_brings_it_back(app, sample_jobs, board):
+    """board-moves 05: the open row and the detail have a "Not interested" button; it asks before closing the Job,
+    Esc or Keep it changes nothing, and the notice's Undo puts the Job back."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
+    app.evaluate()
+    uid = job_of(app, "PayLatam")["uid"]
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            sent = page.locator(".card").filter(has_text="PayLatam")
+            sent.locator(".card-toggle").first.click()
+            expect(sent.get_by_role("button", name="Not interested")).to_have_count(0)  # sent: record Withdrawn
+
+            row = page.locator(".card").filter(has_text="Acme AI")
+            row.locator(".card-toggle").first.click()
+            row.get_by_role("button", name="Not interested").click()
+            asked = page.get_by_role("dialog")
+            expect(asked).to_contain_text("Close Acme AI – Senior Product Manager, AI Platform?")
+            expect(asked).to_contain_text("It won't be applied to. You can undo this from Closed.")
+            page.keyboard.press("Escape")
+            expect(asked).to_be_hidden()
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+
+            row.get_by_role("button", name="Not interested").click()
+            page.get_by_role("dialog").get_by_role("button", name="Keep it").click()
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+
+            row.get_by_role("button", name="Not interested").click()
+            page.get_by_role("dialog").get_by_role("button", name="Close it").click()
+            notice = page.locator("#notices .notice")
+            expect(notice).to_contain_text("Moved Acme AI to Closed")
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_have_count(0)
+            notice.get_by_role("button", name="Undo").click()
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+
+            page.locator(".card").filter(has_text="Acme AI").get_by_role("button", name="Open the full detail").click()
+            detail = page.locator("#detail")
+            detail.get_by_role("button", name="Not interested").click()
+            page.locator("#drop-ask").get_by_role("button", name="Close it").click()
+            expect(detail).to_be_hidden()
+            expect(page.locator("#notices .notice").last).to_contain_text("Moved Acme AI to Closed")
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "Closed"

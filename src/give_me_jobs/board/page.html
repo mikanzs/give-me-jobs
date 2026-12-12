@@ -425,8 +425,12 @@
     grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; text-align: right; font-size: var(--step--1);
     color: var(--bad); text-wrap: pretty;
   }
-  #run-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
-  #run-ask-said { margin: 0 0 var(--space-3); }
+  #run-ask-title, #drop-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
+  #run-ask-said, #drop-ask-said { margin: 0 0 var(--space-3); }
+  #drop-ask-close { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .not-interested { justify-self: start; min-height: var(--target); color: var(--muted); }
+  .not-interested:hover { color: var(--ink); border-color: var(--muted); }
+  .detail-actions { display: flex; margin: var(--space-3) 0 0; }
   #run-ask-start { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
   #run-ask-start:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
   @media (max-width: 600px) {
@@ -1353,6 +1357,14 @@
     <button id="ask-cancel" type="button">Cancel</button>
   </div>
 </dialog>
+<dialog id="drop-ask" aria-labelledby="drop-ask-title" aria-describedby="drop-ask-said">  <!-- board-moves 05 -->
+  <p id="drop-ask-title"></p>
+  <p id="drop-ask-said">It won't be applied to. You can undo this from Closed.</p>
+  <div class="choices">
+    <button id="drop-ask-close" type="button">Close it</button>
+    <button id="drop-ask-keep" type="button">Keep it</button>
+  </div>
+</dialog>
 <dialog id="run-ask" aria-labelledby="run-ask-title" aria-describedby="run-ask-said">  <!-- board-design 02 -->
   <p id="run-ask-title"></p>
   <p id="run-ask-said"></p>
@@ -1590,6 +1602,37 @@ function renderCard(card, where) {
   return node;
 }
 
+/* board-moves 05: "Not interested" closes a Job not applied to, after asking; the same move a drop on Closed makes,
+   with not interested already chosen, and its notice offers Undo. Shown only where the row can close that way. */
+const BEFORE_SUBMITTING = ["qualified", "review", "ready", "needs_you", "hidden"];
+const dropAsk = document.getElementById("drop-ask");
+let dropping = null;  // the row the confirmation asks about
+
+function notInterestedButton(card, where) {
+  if (!BEFORE_SUBMITTING.includes(where) || !(card.moves || []).includes("closed")) return null;
+  const button = el("button", "not-interested", "Not interested");
+  button.type = "button";
+  button.addEventListener("click", event => { event.stopPropagation(); askNotInterested(card); });
+  return button;
+}
+
+function askNotInterested(card) {
+  dropping = card;
+  document.getElementById("drop-ask-title").textContent = `Close ${card.company} – ${card.title}?`;
+  dropAsk.showModal();
+  document.getElementById("drop-ask-keep").focus();
+}
+
+document.getElementById("drop-ask-keep").addEventListener("click", () => dropAsk.close());
+document.getElementById("drop-ask-close").addEventListener("click", () => {
+  const card = dropping;
+  dropAsk.close();
+  const detail = document.getElementById("detail");
+  if (detail.open) detail.close();
+  if (card) move({card: card.key, to: "closed", ended: "not_interested"}, `Close ${card.company}`);
+});
+dropAsk.addEventListener("close", () => { dropping = null; });
+
 /* board-design 04: what an expanded row adds, kept short. First "Move to" with the row's own facts (its Response,
    follow-up, the posting date when the row shows when it was sent, the time in its stage), then why its Fit score is
    what it is (the two strongest strengths and the first lacking item, the rest in the detail), then its ATS match. A
@@ -1606,6 +1649,8 @@ function moreOf(card, where, age, reasonShown) {
   if (card.sent && card.sent !== age) act.append(el("div", "line", card.sent));
   if (card.posted && card.sent && card.sent === age) act.append(posted(card.posted));  /* card-glance 03 */
   if (card.in_column) act.append(el("div", "line", card.in_column));
+  const drop = notInterestedButton(card, where);  /* board-moves 05 */
+  if (drop) act.append(drop);
   if (act.childElementCount) more.append(act);
   const why = reasonsOf(card);
   if (why) more.append(why);
@@ -1923,7 +1968,7 @@ function renderHidden(hidden) {
 
 let latest = null;
 
-const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail"];  // what in a card can hold the focus
+const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail", ".not-interested"];  // what in a card can hold the focus
 
 function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
   const active = document.activeElement;
@@ -2173,6 +2218,15 @@ function renderDetail(detail) {
   const links = renderLinks(detail.links);
   if (detail.confirmed) links.append(el("span", "stamp", "Confirmed"));  /* only where a confirmation was observed */
   summary.push(links);
+  const rows = latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
+  const row = rows.find(c => c.key === detailKey);
+  const where = row && (latest.columns.find(c => c.cards.includes(row)) || {key: "hidden"}).key;
+  const drop = row && notInterestedButton(row, where);  /* board-moves 05 */
+  if (drop) {
+    const actions = el("div", "detail-actions");
+    actions.append(drop);
+    summary.push(actions);
+  }
   document.getElementById("detail-summary").replaceChildren(...summary);
   const parts = [renderEligibility(detail.eligibility)];
   if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
@@ -2247,7 +2301,10 @@ function renderQuestion(card, q) {
   return box;
 }
 
+let detailKey = null;  // the row the detail is open for
+
 async function openDetail(key, at) {  /* at: the id of the part to open it at (06: "N more" opens at "Why N") */
+  detailKey = key;
   const dialog = document.getElementById("detail");
   document.getElementById("detail-title").replaceChildren();
   document.getElementById("detail-summary").replaceChildren();
@@ -2271,7 +2328,7 @@ document.querySelector("main").addEventListener("click", event => {  /* card-gla
   if (!card || !card.dataset.key) return;
   if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
   else if (event.target.closest(".more-in-detail")) openDetail(card.dataset.key, "detail-why");  /* 04, 06 */
-  else if (!event.target.closest(".move-to, a")) toggleCard(card);  // the toggle button's Enter and Space click too
+  else if (!event.target.closest(".move-to, a, .not-interested")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
 

@@ -17,10 +17,21 @@ See spec: Board moves (Solution: A "Not interested" button; Implementation Decis
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Button on the open row and in the detail, only where allowed
-- [ ] Confirmation with Close it / Keep it; Esc keeps it
-- [ ] Seam 1: the button's request closes the Job as not interested; reopen brings it back
-- [ ] Browser test: confirm, then Undo from the notice
-- [ ] Design check done
+- [x] Button on the open row and in the detail, only where allowed
+- [x] Confirmation with Close it / Keep it; Esc keeps it
+- [x] Seam 1: the button's request closes the Job as not interested; reopen brings it back
+- [x] Browser test: confirm, then Undo from the notice
+- [x] Design check done
+
+## Comments
+
+- **Where it shows:** a quiet "Not interested" button closes the Job after the `#drop-ask` confirmation (Close it /
+  Keep it; Esc keeps it). It appears at the end of the open row's Move to block, and under the detail window's links.
+  It shows only where the row's `moves` include Closed before submitting, so sent Jobs (record Withdrawn) have none.
+- **What it sends:** the same move a drop on Closed sends, with `ended: not_interested`. Closing from the detail also
+  closes the detail. The notice offers Undo (ticket 04's put back).
+- **Seam 1** is the move request, already covered by ticket 04's reopen test. The browser test covers asking, Esc,
+  Keep it, Close it, Undo, and the detail's button.
+- **Design check:** done in light and dark, at 1366 and 390 wide. Suite: 1154 passed.

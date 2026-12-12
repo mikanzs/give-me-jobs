@@ -438,3 +438,83 @@ def test_the_page_opens_a_cards_detail_in_the_glossarys_words(board):
     for words in ("/api/cards/", "Eligibility", "In the posting's own words", "Fit score breakdown",
                   "Your Fact bank", "What this score can't know", "Files", "Timeline", "Links"):
         assert words in page, words
+
+
+# ------------------------------------------------- board-design 09: the Job's route, dated like a statement
+def _dated(when: datetime) -> dict:
+    """A stop's date as the detail says it: the day, and the time apart."""
+    return {"when": day_words(when.date()), "time": f"{when:%H:%M}"}
+
+
+def test_the_detail_dates_each_stop_of_the_route_from_what_the_tracker_recorded(app, sample_jobs, board, monkeypatch):
+    found = _happened(monkeypatch, days=10)
+    uid = tracked(app, sample_jobs)
+    _happened(monkeypatch, days=4)
+    app.prepare(uid, check_live=False)
+    blocked = _happened(monkeypatch, days=3)
+    _applied(app, uid, "blocked", "2 question(s) need your answer")
+    app.tracker.add_question(uid, "Notice period?", "text", [], "needs your answer")
+    app.tracker.update_job(uid, stage="blocked")
+    _happened(monkeypatch, days=2, hours=12)
+    app.actions.answer(app.tracker.open_questions(uid)[0]["id"], "Answered by me")
+    sent = _happened(monkeypatch, days=2)
+    _applied(app, uid, "pending_verification", "submit clicked but no confirmation seen")
+    app.tracker.record_application(uid, submission_status="Pending", current_status="Unconfirmed")
+    app.tracker.update_job(uid, stage="applied")
+    _happened(monkeypatch, days=1)
+    app.actions.confirm_submission(uid, "application id ACME-7781 in the confirmation email")
+    replied = _happened(monkeypatch, hours=1)
+    app.actions.record_status(uid, "Interview", "first call booked")
+
+    assert _detail(board)["route"] == [
+        {"stop": "Found", "state": "passed", **_dated(found)},
+        {"stop": "Qualified", "state": "passed", **_dated(found)},
+        {"stop": "Ready", "state": "passed", **_dated(blocked)},
+        {"stop": "Sent", "state": "passed", **_dated(sent)},
+        {"stop": "Reply", "state": "current", **_dated(replied)}]
+
+
+def test_a_stop_the_job_skipped_or_has_not_reached_has_no_date(app, sample_jobs, board, monkeypatch):
+    found = _happened(monkeypatch, days=6)
+    uid = tracked(app, sample_jobs)
+    submitted = _happened(monkeypatch, days=1)
+    app.actions.confirm_submission(uid, "I applied myself on their site")  # straight from Qualified: never Ready
+
+    assert _detail(board)["route"] == [
+        {"stop": "Found", "state": "passed", **_dated(found)},
+        {"stop": "Qualified", "state": "passed", **_dated(found)},
+        {"stop": "Ready", "state": "passed"},
+        {"stop": "Sent", "state": "current", **_dated(submitted)},
+        {"stop": "Offer", "state": "future"}]
+
+
+def test_a_job_closed_before_it_was_sent_ends_its_route_on_the_day_it_closed(app, sample_jobs, board, monkeypatch):
+    found = _happened(monkeypatch, days=3)
+    uid = tracked(app, sample_jobs)
+    closed = _happened(monkeypatch, hours=2)
+    app.actions.dismiss(uid)
+
+    assert _detail(board)["route"] == [
+        {"stop": "Found", "state": "passed", **_dated(found)},
+        {"stop": "Closed", "state": "current", **_dated(closed)}]
+
+
+def test_the_detail_says_when_the_posting_was_published_as_its_card_does(app, sample_jobs, board):
+    tracked(app, sample_jobs)  # board-design 09: the ticket header's Posted box
+
+    detail = _detail(board)
+
+    assert detail["posted"] == board.card("Acme AI")[1]["posted"]
+    assert detail["posted"]["date"].startswith("Posted ")
+
+
+def test_the_detail_stamps_confirmed_only_where_a_confirmation_was_observed(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    _applied(app, uid, "pending_verification", "submit clicked but no confirmation seen")
+    app.tracker.record_application(uid, submission_status="Pending", current_status="Unconfirmed")
+    app.tracker.update_job(uid, stage="applied")
+    assert "confirmed" not in _detail(board)
+
+    app.actions.confirm_submission(uid, "application id ACME-7781 in the confirmation email")
+
+    assert _detail(board)["confirmed"] is True

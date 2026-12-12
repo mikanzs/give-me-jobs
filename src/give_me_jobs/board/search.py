@@ -12,12 +12,13 @@ from ..ats_match import ats_of
 from ..explanation import fit_of
 from . import ats as board_ats
 from . import location
-from .model import _moment, card_key, dropped, fit_summary, posted
+from .model import _moment, card_key, column, dropped, fit_summary, posted, route
 
 
-def _row(row, settings, now: datetime) -> dict:
+def _row(row, settings, now: datetime, application=None) -> dict:
     """One Job as its row shows it: company, title and source; its Fit score with its word; its ATS match, only once
-    one has been calculated; its Eligibility; the posting's age; and its location tags."""
+    one has been calculated; its Eligibility; the posting's age; its location tags; and its route as its card shows
+    it, when it has one (board-design 09)."""
     out = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
            "source": wording.source(row["source"])}
     fit = fit_of(row, settings.thresholds)
@@ -29,6 +30,9 @@ def _row(row, settings, now: datetime) -> dict:
     out["eligibility"] = wording.eligibility(row["eligibility"])
     out["age"] = posted(row["published_at"], now)  # card-glance 03: as its card says it
     out["location_tags"] = location.tags(row)  # card-glance 04: as its card shows them
+    stops = route(column(row, application), row["stage"] == "applied")
+    if stops:
+        out["route"] = stops
     return out
 
 
@@ -73,7 +77,8 @@ def search(tracker, settings, now: datetime, key: str | None = None) -> dict | N
         return None
     new_by_run = tracker.found_counts()
     rows = tracker.found_in(run["id"] if run else None)
-    kept = [_row(row, settings, now) for row in rows if row["stage"] != "filtered_out"]
+    applications = {a["job_uid"]: a for a in tracker.applications()}
+    kept = [_row(row, settings, now, applications.get(row["uid"])) for row in rows if row["stage"] != "filtered_out"]
     kept.sort(key=lambda r: -r["fit"]["score"] if "fit" in r else 1)
     filtered = [{**_row(row, settings, now), "reason": _why(row, settings)}
                 for row in rows if row["stage"] == "filtered_out"]

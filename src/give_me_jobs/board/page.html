@@ -742,6 +742,292 @@
   }
 </style>
 <!-- /board-design 08 -->
+<!-- board-design 09: the other views in the departures world -->
+<style nonce="{{nonce}}">
+  /* board-design 09: the detail window, Latest search and Preferences in ticket 08's world: its tokens and type,
+     yellow only for what to do next and the current stop, light and dark both first-class. Last of the page's
+     styles in the head: it settles what the blocks above leave for these views. */
+  :root { --field-line: #8a8a83; }  /* a field's or an outline control's edge: 3:1 or better on rows and the ground */
+  @media (prefers-color-scheme: dark) { :root { --field-line: #77776f; } }
+
+  /* shared controls of these views: outline buttons in ink; Save in ink; the decision waiting in yellow */
+  #detail button, #latest-page button, #preferences-page button, dialog button {
+    border: 1.5px solid var(--field-line); color: var(--ink); background: transparent; font-weight: 700;
+  }
+  #detail button:hover, #latest-page button:hover, #preferences-page button:hover, dialog button:hover {
+    border-color: var(--ink); background: var(--chip);
+  }
+  #detail button:disabled, #preferences-page button:disabled { color: var(--muted); border-color: var(--line); }
+  #preferences-page .actions button, .question > button {
+    color: var(--row); background: var(--ink); border-color: var(--ink); padding: 0 var(--space-4);
+  }
+  #preferences-page .actions button:hover, .question > button:hover {
+    color: var(--row); background: color-mix(in srgb, var(--ink) 82%, var(--row)); border-color: var(--ink);
+  }
+  #preferences-page .actions button:disabled, .question > button:disabled {
+    color: var(--muted); background: transparent; border-color: var(--line);
+  }
+  #detail button.go, #detail button.go:hover {
+    color: var(--sign-ink); background: var(--sign); border-color: var(--sign); font-weight: 800;
+  }
+  #detail button.go:hover { background: #f2c200; border-color: #f2c200; }
+  #detail select, #detail textarea, #detail input[type="text"], #latest-page select,
+  .pref-field input[type="text"], .pref-field input[type="number"], .pref-field select, .pref-field textarea,
+  .answer-row input, .answer-row select, .answer-row textarea, .companies input, .companies select,
+  fieldset label input[type="number"], #ask-text {
+    font: inherit; font-weight: normal; color: var(--ink); background: var(--row); border: 1px solid var(--field-line);
+    border-radius: var(--radius);
+  }
+  .companies input, .points input { min-height: var(--target); padding: 0 var(--space-2); }
+  .companies th { text-align: left; font-size: var(--step--1); font-weight: 700; color: var(--muted); }
+  .status.good { color: var(--good); font-weight: 600; }
+  .sensitive { color: var(--warn); background: var(--warn-bg); font-weight: 700; }
+  .pref-item.sensitive-answer {
+    border-left: 0; padding: var(--space-2) var(--space-3); margin: var(--space-2) 0;
+    border: 1.5px dashed var(--warn); border-radius: var(--radius);
+  }
+
+  /* ------------------------------------------------ the detail window: a ticket */
+  #detail {
+    width: min(940px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; border: 0;
+    border-radius: 10px; background: var(--row); color: var(--ink); overflow-y: auto; overscroll-behavior: contain;
+    box-shadow: 0 24px 60px rgb(0 0 0 / .32); scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  #detail::backdrop { background: rgb(17 17 17 / .5); }
+  #detail .head {
+    z-index: 2; align-items: flex-start; gap: var(--space-4); padding: var(--space-4) var(--space-5);
+    background: var(--bar); color: var(--bar-ink); border-bottom: 1px solid var(--bar-line);
+  }
+  #detail .head :focus-visible { outline-color: var(--bar-ink); }
+  #detail-title { min-width: 0; }
+  .detail-company { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+  #detail .head .company { font-size: var(--step-1); font-weight: 800; }
+  .detail-company .location-tags { margin: 0; }
+  #detail .head .location-tag { color: var(--bar-ink); background: transparent; border-color: var(--field-line); }
+  #detail h2.detail-role {
+    margin: 2px 0 0; font-size: var(--step-3); font-weight: 800; line-height: 1.18; letter-spacing: -.01em;
+    text-transform: none; color: var(--bar-ink); overflow-wrap: anywhere;
+  }
+  #detail #detail-close {
+    flex: none; gap: var(--space-2); padding: 0 var(--space-3); color: var(--bar-ink); border-color: var(--bar-ink);
+    font-weight: 800;
+  }
+  #detail #detail-close:hover { background: var(--chip); }
+  #detail-close svg { width: 16px; height: 16px; fill: currentColor; }
+
+  #detail-summary { padding: var(--space-4) var(--space-5) 0; }
+  #detail-summary:empty { display: none; }
+  .fare {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .fare-box { min-width: 0; padding: var(--space-2) var(--space-3) var(--space-3); border-left: 1px solid var(--line); }
+  .fare-box:first-child { border-left: 0; }
+  .fare-label { display: block; margin-bottom: 2px; font-size: var(--step--1); color: var(--muted); }
+  .fare-box .num { font-size: 26px; }
+  .fare-box .word { color: var(--muted); font-weight: 600; }
+  .fare-box .chance { white-space: normal; overflow-wrap: anywhere; }
+  .fare-box .chance[data-chance] .word { color: inherit; }
+  .fare-verdict .num, .fare-posted .num { font-size: var(--step-1); line-height: 1.3; padding-top: 4px; }
+  .fare-posted .num { font-size: 19px; }
+
+  /* the route, large: passed stops solid, the current one yellow, those ahead dashed; a date under each stop
+     the Job reached, from what the tracker recorded */
+  .journey {
+    display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin: var(--space-5) 0 var(--space-2);
+    padding: 0; list-style: none;
+  }
+  .leg { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .leg::before {  /* the line from the stop before */
+    content: ""; position: absolute; top: 13px; right: 50%; width: 100%; height: 4px; background: var(--past);
+  }
+  .leg:first-child::before { display: none; }
+  .leg.future::before {
+    height: 0; top: 14px; background: none; border-top: 3px dashed var(--future-line);
+  }
+  .leg-mark {
+    position: relative; z-index: 1; width: 30px; height: 30px; margin-bottom: var(--space-2); border-radius: 50%;
+    border: 3px solid var(--past); background: var(--past);
+  }
+  .leg.current .leg-mark { background: var(--sign); border-color: var(--ink); }
+  .leg.future .leg-mark { border-style: dashed; border-color: var(--future-line); background: var(--row); }
+  .leg-name { font-size: var(--step-0); font-weight: 800; line-height: 1.2; }
+  .leg.future .leg-name { color: var(--muted); font-weight: 700; }
+  .leg-when, .leg-time { font-size: var(--step--1); color: var(--muted); line-height: 1.35; }
+  .leg-when { margin-top: 2px; color: var(--ink); font-weight: 600; }
+  .leg.current .leg-name, .leg.current .leg-when { color: var(--ink); }
+
+  .detail-links {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-4) 0 0;
+    padding-bottom: var(--space-4); border-bottom: 1px dashed var(--field-line);
+  }
+  .detail-links .empty { padding: 0; }
+  .out-link {
+    display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target);
+    padding: 0 var(--space-3); border: 1.5px solid var(--ink); border-radius: var(--radius); color: var(--ink);
+    font-weight: 700; text-decoration: none; transition: background-color 150ms var(--ease-out);
+  }
+  .out-link:hover { background: var(--chip); }
+  .detail-links .stamp { margin-left: auto; font-size: var(--step-0); padding: 2px 10px; }
+  .out-link svg { width: 15px; height: 15px; fill: currentColor; }
+
+  #detail .body { padding: 0 var(--space-5) var(--space-6); }
+  #detail .body > section { padding-top: var(--space-2); }
+  #detail .body > section + section { margin-top: var(--space-5); border-top: 1px solid var(--line); }
+  #detail h4 { margin: var(--space-4) 0 var(--space-2); font-size: var(--step-2); font-weight: 800; letter-spacing: -.01em; }
+  #detail h5 { margin: var(--space-4) 0 var(--space-1); font-size: var(--step-0); font-weight: 800; }
+  #detail .score { font-weight: 700; }
+  #detail .quote {
+    margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: 4px;
+    background: var(--chip); color: var(--ink);
+  }
+  #detail .pair { gap: var(--space-1) var(--space-5); margin: var(--space-2) 0 var(--space-3); font-size: var(--step--1); }
+  #detail .pair .who {
+    font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  }
+  #detail .component { padding: var(--space-3) 0; }
+  #detail .component .row, #detail .requirement .row, #detail .check .row { font-weight: 800; }
+  #detail .component .row span:last-child { flex: none; white-space: nowrap; }
+  #detail li { font-size: var(--step-0); }
+  .timeline li { grid-template-columns: 190px 1fr; }
+  .timeline .when { color: var(--muted); }
+  .question { padding: var(--space-3) 0; }
+  .question > button { margin-top: var(--space-2); }
+  .letter { background: var(--ground); border-color: var(--line); }
+
+  /* ------------------------------------------------ Latest search: the ranked rows as departures */
+  #latest-page { container-type: inline-size; padding-top: var(--space-2); }
+  #latest-title, #preferences-title {
+    margin: var(--space-5) 0 var(--space-1); font-size: var(--step-3); font-weight: 800; letter-spacing: -.01em;
+  }
+  #latest-page > .line, #preferences-page > .line { margin: 0 0 var(--space-3); font-size: var(--step-0); max-width: 75ch; }
+  .latest-pick { gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 var(--space-5); }
+  .latest-pick label { font-weight: 800; }
+  #latest-page .latest-pick select {
+    min-width: min(420px, 100%); padding: 0 var(--space-3); border-width: 1.5px; font-weight: 600;
+  }
+  #latest-jobs > .empty {
+    padding: var(--space-4); background: var(--row); border: 1px solid var(--line); border-radius: var(--radius);
+    font-size: var(--step-0); color: var(--muted);
+  }
+  .dep-head, .dep {
+    display: grid; column-gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 64px 72px minmax(300px, 2.2fr);
+  }
+  .dep-head {
+    padding: 0 var(--space-3) var(--space-2); border: 1px solid transparent; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  }
+  .dep-list { margin: 0; padding: 0; list-style: none; }
+  .dep {
+    align-items: center; margin: 0 0 var(--space-2); padding: 10px var(--space-3); background: var(--row);
+    border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
+    transition: border-color 160ms var(--ease-out);
+  }
+  .dep:hover { border-color: var(--muted); }
+  #latest-page .dep-open, #latest-page .dep-open:hover {
+    grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: subgrid; align-items: baseline;
+    column-gap: var(--space-3); min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none;
+    color: inherit; font-weight: normal; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+  }
+  .dep-open .company { font-size: 16.5px; font-weight: 800; }
+  .dep .meta { grid-column: 2; grid-row: 2; column-gap: var(--space-3); }
+  .dep .cell { grid-row: 1 / 3; }
+  .dep .fit { grid-column: 3; }
+  .dep .ats { grid-column: 4; }
+  .dep .route, .dep .why { grid-column: 5; }
+  .dep .why { font-size: var(--step--1); color: var(--ink); }
+  #latest-filtered { margin-top: var(--space-6); }
+  #latest-filtered summary {
+    display: flex; align-items: baseline; gap: var(--space-3); width: fit-content; margin-bottom: var(--space-3);
+    font-weight: 800; cursor: pointer;
+  }
+  .dep-group { font-size: var(--step-2); letter-spacing: -.01em; }
+  #latest-filtered summary .group-count { font-weight: normal; }
+  @container (max-width: 820px) {
+    .dep-head { display: none; }
+    .dep { grid-template-columns: auto auto minmax(0, 1fr); }
+    #latest-page .dep-open { grid-column: 1 / -1; display: block; }
+    .dep-open > span { display: block; }
+    .dep .meta { grid-column: 1 / -1; grid-row: 2; }
+    .dep .cell { grid-row: 3; margin-top: var(--space-2); }
+    .dep .fit { grid-column: 1; margin-right: var(--space-3); }
+    .dep .ats { grid-column: 2; }
+    .dep .route, .dep .why { grid-column: 1 / -1; grid-row: 4; }
+    .dep .cell-label {
+      position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
+      font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    }
+  }
+
+  /* ------------------------------------------------ Preferences: sections on the ground, the index as a rail */
+  #preferences-page { max-width: none; }
+  .pref-section {
+    max-width: 880px; margin: var(--space-4) 0; padding: var(--space-4) var(--space-5) var(--space-5);
+    background: var(--row); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .pref-section h3 { margin: 0 0 var(--space-2); font-size: var(--step-2); font-weight: 800; letter-spacing: -.01em; }
+  .pref-field { font-weight: 700; }
+  .pref-field input[type="text"], .pref-field select, .pref-field textarea { max-width: 640px; }
+  .pref-section legend { font-weight: 700; }
+  .answer-group { font-size: var(--step-0); font-weight: 800; color: var(--ink); margin-top: var(--space-5); }
+  #pref-index a[aria-current] { background: var(--sign); color: var(--sign-ink); border-color: var(--sign); font-weight: 700; }
+  @media (min-width: 721px) {
+    #preferences-page {
+      position: relative; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); column-gap: var(--gutter);
+      padding: 0 var(--gutter) var(--space-6) 0;
+    }
+    #preferences-page::before {  /* the rail's own ground, as tall as the page */
+      content: ""; position: absolute; inset: 0 auto 0 0; width: var(--rail-w); background: var(--rail);
+      border-right: 1px solid var(--rail-line);
+    }
+    #preferences-page > * { grid-column: 2; }
+    #preferences-page > #pref-index {
+      grid-column: 1; grid-row: 1 / span 6; position: sticky; top: 0; z-index: 1; align-self: start;
+      display: flex; flex-direction: column; gap: 0; max-height: 100vh; overflow-y: auto; margin: 0;
+      padding: var(--space-4) 0 var(--space-5); background: none; border: 0;
+    }
+    #pref-index a, #pref-index a:hover {
+      min-height: var(--target); padding: 4px 20px; border: 0; border-radius: 0; background: none;
+      color: var(--rail-ink); font-size: var(--step-0); font-weight: 600; white-space: normal;
+    }
+    #pref-index a:hover { background: var(--chip); }
+    #pref-index a[aria-current], #pref-index a[aria-current]:hover { background: var(--sign); color: var(--sign-ink); }
+    #pref-index a:focus-visible { outline-offset: -3px; }
+  }
+
+  /* ------------------------------------------------ phones: the detail fills the screen; nothing scrolls sideways */
+  @media (max-width: 720px) {
+    #detail {
+      width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-shadow: none;
+    }
+    #detail .head { padding: var(--space-3) var(--gutter); gap: var(--space-3); }
+    #detail h2.detail-role { font-size: var(--step-2); }
+    #detail #detail-close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    #detail #detail-close { width: var(--target); padding: 0; }
+    #detail-summary { padding: var(--space-3) var(--gutter) 0; }
+    #detail .body { padding: 0 var(--gutter) var(--space-6); }
+    .fare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fare-box:nth-child(3) { border-left: 0; }
+    .fare-box:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .fare-fit .num, .fare-ats .num { font-size: 22px; }
+    .leg-mark { width: 24px; height: 24px; }
+    .leg::before { top: 10px; height: 3px; }
+    .leg.future::before { top: 10px; border-top-width: 2px; }
+    .leg-name { font-size: 12.5px; }
+    .leg-when, .leg-time { font-size: 11.5px; }
+    .detail-links { gap: var(--space-2); }
+    .out-link { flex: 1 1 auto; justify-content: center; }
+    #latest-page .latest-pick select { min-width: 0; width: 100%; }
+    .latest-pick { flex-direction: column; align-items: stretch; }
+    .pref-section { padding: var(--space-3) var(--space-4) var(--space-4); }
+    .pref-field input[type="text"], .pref-field select, .pref-field textarea { max-width: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dep, .out-link { transition-duration: 0s; }
+  }
+</style>
+<!-- /board-design 09 -->
 </head>
 <body>
 <header>
@@ -839,12 +1125,19 @@
   </svg>
 </template>
 <dialog id="detail" aria-labelledby="detail-title">
-  <div class="head">
+  <div class="head">  <!-- board-design 09: a header like a ticket -->
     <div id="detail-title"></div>
-    <button id="detail-close" type="button">Close</button>
+    <button id="detail-close" type="button">
+      <span>Close</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+    </button>
   </div>
+  <div id="detail-summary"></div>  <!-- board-design 09: the scores, the dated route and the links -->
   <div class="body" id="detail-body"></div>
 </dialog>
+<template id="out-icon">  <!-- board-design 09: a link that opens in its own tab -->
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
+</template>
 <section id="preferences-page" aria-labelledby="preferences-title" hidden>
   <h2 id="preferences-title">Preferences</h2>
   <p class="line">Your choices are saved on this computer only, in your own Preferences. The shared defaults never
@@ -1462,27 +1755,85 @@ function renderTimeline(timeline) {
   return node;
 }
 
-function renderLinks(links) {
-  const node = part("Links");
+function renderLinks(links) {  /* board-design 09: the posting and its application page, right under the route */
+  const node = el("div", "detail-links");
+  node.setAttribute("role", "group");
+  node.setAttribute("aria-label", "Links");
   if (!links.length) node.append(el("p", "empty", "No web address was recorded"));
-  const ul = el("ul", "links");
   for (const link of links) {
-    const li = el("li");
-    li.append(opener(link.label, link.url));
-    ul.append(li);
+    const a = opener(link.label, link.url);
+    a.className = "out-link";
+    a.append(document.getElementById("out-icon").content.firstElementChild.cloneNode(true));
+    node.append(a);
   }
-  node.append(ul);
   return node;
+}
+
+/* board-design 09: the detail's ticket. The header names the company with its location tags and the role; under it
+   the Fit score, ATS match, Eligibility and Posted boxes, then the Job's route shown large, each stop it reached with
+   the day and time it reached it (from the tracker's events: a stop with no event behind it has no date). */
+function fareBox(label, value, word, chance, className) {
+  const box = el("div", `fare-box ${className}`);
+  const shown = el("span", value === null ? "chance none" : "chance");
+  if (chance) shown.dataset.chance = chance;
+  const number = el("b", "num", value === null ? "–" : value);
+  if (value === null) number.setAttribute("aria-hidden", "true");
+  shown.append(number);
+  if (word) shown.append(el("span", "word", word));
+  box.append(el("span", "fare-label", label), shown);
+  return box;
+}
+
+function renderFare(detail) {
+  const fare = el("div", "fare");
+  const fit = detail.fit, ats = detail.ats, when = detail.posted;
+  fare.append(
+    fit ? fareBox("Fit score", String(fit.score), fit.word, fit.chance, "fare-fit")
+        : fareBox("Fit score", null, "Not scored", null, "fare-fit"),
+    ats ? fareBox("ATS match", `${ats.percent}%`, ats.tier || "Estimate", ats.chance, "fare-ats")
+        : fareBox("ATS match", null, "Not yet", null, "fare-ats"),
+    fareBox("Eligibility", detail.eligibility.verdict, "", null, "fare-verdict"));
+  if (when) {
+    const given = when.age !== undefined;
+    fare.append(fareBox("Posted", given ? when.date.replace(/^Posted /, "") : "Not given", when.age || "", null,
+                        "fare-posted"));
+  }
+  return fare;
+}
+
+function renderJourney(route) {
+  const journey = el("ol", "journey");
+  journey.setAttribute("aria-label", "Route");
+  for (const stop of route) {
+    const leg = el("li", `leg ${stop.state}`);
+    if (stop.state === "current") leg.setAttribute("aria-current", "step");
+    const name = el("b", "leg-name", stop.stop);
+    if (stop.state === "passed") name.append(el("span", "sr-only", ", passed"));
+    leg.append(el("span", "leg-mark"), name);
+    if (stop.when) leg.append(el("span", "leg-when", stop.when), el("span", "leg-time", stop.time));
+    journey.append(leg);
+  }
+  return journey;
 }
 
 function renderDetail(detail) {
   const title = document.getElementById("detail-title");
-  title.replaceChildren(el("div", "company", detail.company), el("div", "title", detail.title));
+  const company = el("div", "detail-company");
+  company.append(el("span", "company", detail.company));
+  const tags = (detail.eligibility.tags || []).map(t => t.tag).filter((tag, i, all) => all.indexOf(tag) === i);
+  if (tags.length) company.append(locationTags(tags));
+  title.replaceChildren(company, el("h2", "detail-role", detail.title));
+  const summary = [renderFare(detail)];
+  if (detail.route && detail.route.length) summary.push(renderJourney(detail.route));
+  const links = renderLinks(detail.links);
+  if (detail.confirmed) links.append(el("span", "stamp", "Confirmed"));  /* only where a confirmation was observed */
+  summary.push(links);
+  document.getElementById("detail-summary").replaceChildren(...summary);
   const parts = [renderEligibility(detail.eligibility)];
   if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
   parts.push(detail.fit ? renderFit(detail.fit) : el("p", "empty", "No Fit score yet: this Job hasn't been scored."));
   if (detail.ats) parts.push(renderAts(detail.ats));  /* job-board 13: nothing until a match has been calculated */
-  parts.push(renderFiles(detail.files), renderTimeline(detail.timeline), renderLinks(detail.links));
+  parts.push(renderFiles(detail.files), renderTimeline(detail.timeline));
   document.getElementById("detail-body").replaceChildren(...parts);
 }
 
@@ -1553,6 +1904,7 @@ function renderQuestion(card, q) {
 async function openDetail(key) {
   const dialog = document.getElementById("detail");
   document.getElementById("detail-title").replaceChildren();
+  document.getElementById("detail-summary").replaceChildren();
   document.getElementById("detail-body").replaceChildren(el("p", "empty", "Loading…"));
   if (!dialog.open) dialog.showModal();
   try {
@@ -2094,7 +2446,29 @@ window.boardView = (() => {
       return link;
     });
     document.getElementById("pref-index").replaceChildren(...links);
+    markPreferencesIndex();
   }
+
+  /* board-design 09: the index marks the section being read, like the stage list marks the selected stage */
+  function markPreferencesIndex() {
+    const sections = [...document.querySelectorAll("#preferences-page .pref-section")];
+    if (document.getElementById("preferences-page").hidden || !sections.length) return;
+    let reading = sections[0];
+    for (const section of sections) if (section.getBoundingClientRect().top <= 120) reading = section;
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+      reading = sections[sections.length - 1];
+    }
+    for (const link of document.querySelectorAll("#pref-index a")) {
+      if (link.getAttribute("href") === `#${reading.id}`) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+  }
+  let marking = false;
+  window.addEventListener("scroll", () => {
+    if (marking) return;
+    marking = true;
+    requestAnimationFrame(() => { marking = false; markPreferencesIndex(); });
+  }, {passive: true});
 
   async function loadPreferences() {
     const problem = document.getElementById("preferences-problem");
@@ -2490,8 +2864,9 @@ function renderLetter(detail) {
   const actions = el("div", "letter-actions");
   const guidance = el("div", "letter-guidance");
   guidance.hidden = true;
-  if (letter.can.includes("approve")) {
-    actions.append(letterButton("Approve the Cover letter", () => letterChange("approve", detail)));
+  if (letter.can.includes("approve")) {  /* board-design 09: the decision waiting, so it is the yellow one */
+    actions.append(Object.assign(letterButton("Approve the Cover letter", () => letterChange("approve", detail)),
+                                 {className: "go"}));
   }
   if (letter.can.includes("rewrite")) {
     actions.append(letterButton("Ask for a rewrite", () => {
@@ -2529,50 +2904,50 @@ function renderLetter(detail) {
   const problem = document.getElementById("latest-problem");
   let picked = null;  /* the key of an earlier Run picked from the list; null follows the latest Run */
 
-  const COLUMNS = [
-    ["Fit score", row => row.fit ? fitValue(row.fit) : "Not scored yet"],  /* card-glance 02: colored by chance */
-    ["ATS match", row => row.ats ? atsCell(row.ats) : ""],
-    ["Company", row => row.company],
-    ["Title", row => row.title],
-    ["Eligibility", row => eligibilityCell(row)],
-    ["Source", row => row.source],
-    ["Posted", row => posted(row.age, "posted")],  /* card-glance 03: as its card says it */
-  ];
-
-  function eligibilityCell(row) {  /* card-glance 04: the verdict, then the location tags as its card shows them */
-    const cell = el("span", null, row.eligibility);
-    if (row.location_tags && row.location_tags.length) cell.append(locationTags(row.location_tags));
-    return cell;
+  /* board-design 09: each Job a row in the departures-row form, ranked: company and role (a real button opening its
+     card), its Eligibility, source and age, the Fit score and ATS match colored by chance (words kept), then its
+     route as its card shows it, or for a filtered-out Job why it was filtered out. */
+  function head(last) {
+    const node = el("div", "dep-head");
+    node.setAttribute("aria-hidden", "true");
+    for (const title of ["Company", "Role", "Fit", "ATS", last]) node.append(el("span", null, title));
+    return node;
   }
 
-  function atsCell(ats) {  /* job-board 13; card-glance 02: the value colored by chance, then its words */
-    const cell = el("span");
-    const said = [ats.label, ats.native, ats.tailoring].filter(Boolean).join(" · ");
-    cell.append(atsValue(ats), ` · ${said}`);
-    return cell;
+  function about(row) {  /* its Eligibility, where it was found and when it was posted; then its location tags */
+    const meta = el("div", "meta");
+    meta.append(el("span", null, row.eligibility));
+    meta.append(el("span", null, `Found on ${row.source}`), posted(row.age, "posted"));  /* 03: as its card says */
+    if (row.location_tags && row.location_tags.length) meta.append(locationTags(row.location_tags));  /* 04 */
+    return meta;
   }
 
-  function table(rows, columns) {
-    const box = el("div", "latest-table-box");
-    const node = el("table", "latest-table");
-    const head = el("tr");
-    for (const [title] of columns) head.append(el("th", null, title));
-    const thead = el("thead");
-    thead.append(head);
-    const body = el("tbody");
-    for (const row of rows) {
-      const tr = el("tr");
-      tr.dataset.key = row.key;
-      tr.tabIndex = 0;  /* opens its card with Enter, like a click */
-      columns.forEach(([title, value]) => {
-        const shown = value(row), cell = el("td", title === "Fit score" ? "score" : null);
-        if (shown !== undefined && shown !== null) cell.append(shown);  /* text, or a node colored by chance (02) */
-        tr.append(cell);
-      });
-      body.append(tr);
+  function departure(row, filtered) {
+    const node = el("li", "dep");
+    node.dataset.key = row.key;
+    const open = el("button", "dep-open");
+    open.type = "button";
+    open.append(el("span", "company", row.company), el("span", "title", row.title));
+    node.append(open, about(row));
+    node.append(scoreCell("fit", "Fit", row.fit && {value: String(row.fit.score), word: row.fit.word,
+                                                    chance: row.fit.chance}));  /* card-glance 02 */
+    node.append(scoreCell("ats", "ATS", row.ats && {value: `${row.ats.percent}%`, word: row.ats.tier || "Estimate",
+                                                    chance: row.ats.chance}));  /* job-board 13 */
+    if (filtered) {
+      const why = el("div", "cell why");
+      why.append(el("span", "cell-label", "Why"), el("span", null, row.reason));
+      node.append(why);
+    } else {
+      node.append(row.route ? routeOf(row.route) : el("div", "cell route"));
     }
-    node.append(thead, body);
-    box.append(node);
+    return node;
+  }
+
+  function table(rows, filtered) {
+    const box = el("div", "dep-box");
+    const list = el("ol", "dep-list");
+    list.append(...rows.map(row => departure(row, filtered)));
+    box.append(head(filtered ? "Why filtered out" : "Route"), list);
     return box;
   }
 
@@ -2595,13 +2970,14 @@ function renderLetter(detail) {
       jobs.replaceChildren(el("p", "empty", search.filtered.length ? "Every Job this Run found was filtered out."
                                                                     : "This Run found no new Jobs."));
     } else {
-      jobs.replaceChildren(table(search.jobs, COLUMNS));
+      jobs.replaceChildren(table(search.jobs, false));
     }
     const filtered = document.getElementById("latest-filtered");
     filtered.hidden = !search.filtered.length;
-    filtered.querySelector("summary").textContent = `Filtered out (${search.filtered.length})`;
-    document.getElementById("latest-filtered-jobs").replaceChildren(
-      table(search.filtered, [...COLUMNS.slice(2), ["Why", row => row.reason]]));
+    const summary = filtered.querySelector("summary");
+    summary.replaceChildren(el("span", "dep-group", "Filtered out"),
+                            el("span", "group-count", `${search.filtered.length}`));
+    document.getElementById("latest-filtered-jobs").replaceChildren(table(search.filtered, true));
   }
 
   async function loadSearch() {
@@ -2623,16 +2999,9 @@ function renderLetter(detail) {
     loadSearch();
   });
 
-  page.addEventListener("click", event => {
-    const row = event.target.closest("tr[data-key]");
-    if (row) openDetail(row.dataset.key);
-  });
-  page.addEventListener("keydown", event => {
-    const row = event.target.closest("tr[data-key]");
-    if (row && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault();
-      openDetail(row.dataset.key);
-    }
+  page.addEventListener("click", event => {  /* the row's button (Enter, Space) or anywhere on the row */
+    const row = event.target.closest(".dep[data-key]");
+    if (row && !event.target.closest("a")) openDetail(row.dataset.key);
   });
 
   /* While the tab is open on the latest Run, it follows the board's live refresh: a Run in progress fills it. */

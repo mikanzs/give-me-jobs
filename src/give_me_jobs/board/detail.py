@@ -307,10 +307,47 @@ def _links(row) -> list[dict]:
             if url and urlsplit(url.strip()).scheme.lower() in ("http", "https") and urlsplit(url.strip()).netloc]
 
 
+# ------------------------------------------------- the Job's route, dated like a statement (board-design 09)
+def _stop_at(where: str, sent: bool) -> int:
+    """Which stop of the route a Job in this column is at (see `model.route`)."""
+    if where == model.HIDDEN:
+        return 0
+    if where == "closed":
+        return 4 if sent else 1
+    return model.AT[where][0]
+
+
+def _dated(at: str) -> dict:
+    """A stop's date: the day as the board says it, and the time apart."""
+    moment = datetime.fromisoformat(at)
+    return {"when": model.day(moment.date()), "time": f"{moment:%H:%M}"}
+
+
+def route(row, application, events: list) -> list[dict]:
+    """The Job's route as the board shows it, each stop it reached with the day and time it reached it, from the
+    events the tracker recorded. A passed stop is dated by the first event that left the Job at that very stop; the
+    current stop by when the Job entered the column it is in. A stop no event puts the Job at (one it skipped, or one
+    still ahead) has no date: the detail never invents one."""
+    where, sent = model.column(row, application), row["stage"] == "applied"
+    reached: dict[int, str] = {}
+    for event in events:
+        could = model._could_be_in(event)
+        stops = {_stop_at(c, sent) for c in could} if could else set()
+        if len(stops) == 1:
+            reached.setdefault(stops.pop(), event["at"])
+    entered = model.entered(events, where)
+    out = []
+    for i, stop in enumerate(model.route(where, sent)):
+        at = reached.get(i) if stop["state"] == "passed" else (
+            entered.isoformat() if entered and stop["state"] == "current" else None)
+        out.append({**stop, **(_dated(at) if at else {})})
+    return out
+
+
 def detail(tracker, settings, row, now) -> dict:
     """The card detail of one tracked Job."""
     out = {"key": card_key(row["uid"]), "company": row["company"], "title": row["title"],
-           "eligibility": _eligibility(row)}
+           "eligibility": _eligibility(row), "posted": model.posted(row["published_at"], now)}  # board-design 09
     fit = fit_of(row, settings.thresholds)
     if fit:
         out["fit"] = _fit(fit, {b.id: b.text for b in Profile(settings.profile, Taxonomy({})).bullets})
@@ -319,6 +356,11 @@ def detail(tracker, settings, row, now) -> dict:
         out["ats"] = ats
     out["questions"] = questions.pending(tracker, settings, row)  # job-board 07: Pending questions, answered in place
     events = tracker.timeline(row["uid"])
+    application = tracker.application(row["uid"])
+    out["route"] = route(row, application, events)  # board-design 09
+    sent = application is not None and model.column(row, application) in model.SENT
+    if sent and application["submission_status"] == "Submitted":
+        out["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp, as on its row
     out["files"] = files(row, events, settings, now)
     out["timeline"] = timeline(events, now)
     out["links"] = _links(row)

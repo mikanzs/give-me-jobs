@@ -21,7 +21,7 @@ Design check (see spec): the detail window, Latest search (with and without a Ru
 
 **Status:** claimed
 
-- [ ] The detail window with the ticket header and the dated route
-- [ ] Latest search and Preferences in the new world, light and dark
-- [ ] Existing tests pass, updated where the markup changed
-- [ ] Design check done
+- [x] The detail window with the ticket header and the dated route
+- [x] Latest search and Preferences in the new world, light and dark
+- [x] Existing tests pass, updated where the markup changed
+- [x] Design check done

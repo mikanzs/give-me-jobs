@@ -613,7 +613,34 @@
   .urgent .reason { margin: 0; padding: 0; background: none; color: var(--ink); font-weight: 600; }
   .urgent .due { margin: 0; }
   .card .more { grid-column: 1 / -1; grid-row: 5; cursor: auto; margin-top: var(--space-3); padding-top: var(--space-3); }
-  .card .more > * { max-width: 75ch; }
+  /* board-design 04: the expanded row in three short blocks, side by side when they fit: Move to and the row's own
+     facts, why its Fit score is what it is, its ATS match */
+  .card .more:not([hidden], :empty) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--space-6); }
+  .more-act { flex: 1 1 240px; max-width: 320px; display: grid; gap: var(--space-1); }
+  .more .why { flex: 1 1 320px; max-width: 75ch; }
+  .more-ats { flex: 0 1 240px; }
+  .more h4, .card .more .move-to {
+    margin: 0 0 var(--space-1); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .card .more .move-to { display: grid; gap: var(--space-1); margin: 0 0 var(--space-2); }
+  .card .more .move-to select {
+    width: 100%; min-height: var(--target); font: inherit; font-size: var(--step-0); font-weight: normal;
+    letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--row);
+    border: 1px solid var(--field-line); border-radius: var(--radius);
+  }
+  .more .line, .more .reason { margin: 0; }
+  .more .why ul { margin: 0; padding-left: 18px; }
+  .more .why li { font-size: var(--step-0); line-height: 1.45; }
+  .more .why li + li { margin-top: 2px; }
+  .more .why li::marker { font-weight: 800; }
+  .more-in-detail, .more-in-detail:hover {
+    display: inline-flex; align-items: center; min-height: var(--target); margin-top: var(--space-1); padding: 0;
+    border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline;
+    text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+  }
+  .more-in-detail:hover { text-decoration-thickness: 2.5px; }
+  .more-ats .score { font-weight: 600; }
   .num { display: block; font-size: 22px; font-weight: 800; line-height: 1.1; }
   .word { display: block; font-size: 12.5px; font-weight: 600; }
   .chance .num, .chance .word { color: inherit; }
@@ -1343,23 +1370,58 @@ function renderCard(card, where) {
     if (due) lines.append(el("div", "line due", card.follow_up.text));
     node.append(lines);
   }
-  const more = el("div", "more");
-  if (card.fit) more.append(fitScore(card.fit, "div"));
-  if (card.ats) more.append(atsScore(card.ats, "div"));
-  if (card.ats && card.ats.native) more.append(el("div", "line", card.ats.native));  /* job-board 13 */
-  if (card.ats && card.ats.tailoring) more.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
-  if (card.posted) more.append(posted(card.posted));  /* card-glance 03 */
-  if (card.reason && !urgent && !why) more.append(el("div", "reason", card.reason));
-  if (card.response) more.append(el("div", "line", `Response: ${card.response}`));
-  if (card.sent) more.append(el("div", "line", card.sent));
-  if (card.follow_up && !due) more.append(el("div", "line", card.follow_up.text));
-  if (card.strengths && card.strengths.length) more.append(list(card.strengths, "strength"));
-  if (card.lacking && card.lacking.length) more.append(list(card.lacking, "lacking"));
-  if (card.in_column) more.append(el("div", "line", card.in_column));
-  if (where !== "hidden") more.append(moveControl(card, where));
-  node.append(more);
+  node.append(moreOf(card, where, age, urgent || why));
   showExpanded(node, expandedCards.has(card.key));
   return node;
+}
+
+/* board-design 04: what an expanded row adds, kept short. First "Move to" with the row's own facts (its Response,
+   follow-up, the posting date when the row shows when it was sent, the time in its stage), then why its Fit score is
+   what it is (the two strongest strengths and the first lacking item, the rest in the detail), then its ATS match. A
+   date the row already shows is not repeated; a row with no Fit score explanation has no reasons block. */
+const REASONS_SHOWN = {strengths: 2, lacking: 1};
+
+function moreOf(card, where, age, reasonShown) {
+  const more = el("div", "more");
+  const act = el("div", "more-act");
+  if (where !== "hidden") act.append(moveControl(card, where));
+  if (card.reason && !reasonShown) act.append(el("div", "reason", card.reason));
+  if (card.response) act.append(el("div", "line", `Response: ${card.response}`));
+  if (card.follow_up && !card.follow_up.due) act.append(el("div", "line", card.follow_up.text));
+  if (card.sent && card.sent !== age) act.append(el("div", "line", card.sent));
+  if (card.posted && card.sent && card.sent === age) act.append(posted(card.posted));  /* card-glance 03 */
+  if (card.in_column) act.append(el("div", "line", card.in_column));
+  if (act.childElementCount) more.append(act);
+  const why = reasonsOf(card);
+  if (why) more.append(why);
+  if (card.ats) {
+    const ats = el("section", "more-ats");
+    const value = el("div", "score");
+    value.append(atsValue(card.ats), " ", el("span", "estimate", card.ats.label));
+    ats.append(el("h4", null, "ATS match"), value);
+    if (card.ats.native) ats.append(el("div", "line", card.ats.native));  /* job-board 13 */
+    if (card.ats.tailoring) ats.append(el("div", "line", `ATS match ${card.ats.tailoring}`));
+    more.append(ats);
+  }
+  return more;
+}
+
+function reasonsOf(card) {  /* "Why 91": + two strengths, − one lacking item, then "N more in the detail" */
+  const strengths = card.strengths || [], lacking = card.lacking || [];
+  if (!card.fit || !(strengths.length || lacking.length)) return null;
+  const shown = {strengths: strengths.slice(0, REASONS_SHOWN.strengths), lacking: lacking.slice(0, REASONS_SHOWN.lacking)};
+  const box = el("section", "why");
+  const items = el("ul");
+  for (const text of shown.strengths) items.append(el("li", "strength", text));
+  for (const text of shown.lacking) items.append(el("li", "lacking", text));
+  box.append(el("h4", null, `Why ${card.fit.score}`), items);
+  const left = strengths.length + lacking.length - shown.strengths.length - shown.lacking.length;
+  if (left > 0) {
+    const rest = el("button", "more-in-detail", `${left} more in the detail`);
+    rest.type = "button";
+    box.append(rest);
+  }
+  return box;
 }
 
 /* board-design: "Move to", the way to move a row without dragging it (keyboard, touch screen): the same move a drop
@@ -1621,7 +1683,7 @@ function renderHidden(hidden) {
 
 let latest = null;
 
-const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select"];  // what in a card can hold the focus
+const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail"];  // what in a card can hold the focus
 
 function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
   const active = document.activeElement;
@@ -1917,7 +1979,7 @@ async function openDetail(key) {
 document.querySelector("main").addEventListener("click", event => {  /* card-glance 01 */
   const card = event.target.closest(".card");
   if (!card || !card.dataset.key) return;
-  if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
+  if (event.target.closest(".open-detail, .more-in-detail")) openDetail(card.dataset.key);  /* 04: or "N more" */
   else if (!event.target.closest(".move-to, a")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());

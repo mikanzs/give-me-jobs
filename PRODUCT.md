@@ -19,7 +19,7 @@ for them (answers, approvals, applications needing their own account), and follo
 give-me-jobs is a local, guard-railed job-search agent: it searches job boards daily, checks real Brazil/LATAM
 eligibility, scores each Job against the Candidate's own Fact bank, tailors CVs and cover letters only from that Fact
 bank, fills application forms in a real browser, and monitors responses. The Job board (`gmj ui`) shows all of it: every
-Job in a column before or after submitting, its scores and why, what it needs from the Candidate, and the agent's Runs.
+Job as a row under its stage, before or after submitting, its scores and why, what it needs from the Candidate, and the agent's Runs.
 Success: the Candidate understands the state of their search at a glance and spends their time only where the agent
 needs them.
 

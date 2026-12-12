@@ -14,7 +14,7 @@ See spec: Board design (Cards and detail; Implementation Decisions).
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] "Move to" comes before the reasons
 - [ ] Two strengths and one lacking item at most, with "N more in the detail" opening the detail

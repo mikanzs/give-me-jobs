@@ -17,10 +17,19 @@ rules).
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] One rules function; POST and the board's data both use it
-- [ ] Seam 1 tests: the board's data lists exactly the stages POST accepts, for a row in every stage
-- [ ] Dimmed stages during a drag; a drop on one sends nothing (browser test)
-- [ ] Move to lists only allowed stages, or the reason (browser test)
-- [ ] Design check done
+- [x] One rules function; POST and the board's data both use it
+- [x] Seam 1 tests: the board's data lists exactly the stages POST accepts, for a row in every stage
+- [x] Dimmed stages during a drag; a drop on one sends nothing (browser test)
+- [x] Move to lists only allowed stages, or the reason (browser test)
+- [x] Design check done
+
+## Comments
+
+- **Rules:** `moves.where_to(row, where)` tries every stage against the same rules that refuse a POST, so the list
+  and the refusals can't disagree. A parametrized seam-1 test checks every stage for seven kinds of row (63 moves).
+- **The page:** while dragging, stages the row can go to are outlined and the rest dimmed (`can-take` /
+  `cannot-take`). A drop on a dimmed stage sends nothing. A live refresh mid-drag keeps the marks.
+- **Move to:** lists only allowed stages. A row with none shows the reason in place of the menu.
+- **Design check:** done in light and dark, at 1366 and 390 wide, on the fictional demo. Suite: 1095 passed in 68 s.

@@ -397,3 +397,50 @@ def test_run_now_asks_first_in_assisted_mode_then_shows_the_run_running_and_fini
             expect(run_now).to_be_enabled()
         finally:
             browser.close()
+
+
+def test_while_dragging_only_the_stages_a_row_can_go_to_take_it_and_move_to_lists_only_those(app, sample_jobs, board):
+    """board-moves 02: the stages a dragged row can't go to are dimmed and take no drop; Move to lists only the stages
+    the row can go to, and a row that can't move says why."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied")
+    app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="closed", notes="not interested")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            row = page.get_by_role("region", name="Submitted", exact=True).locator(".card").filter(has_text="Acme AI")
+            expect(row).to_be_visible()
+
+            drag = page.evaluate_handle("() => new DataTransfer()")
+            row.dispatch_event("dragstart", {"dataTransfer": drag})
+            for name in ("In process", "Offer", "Closed"):
+                expect(_stage(page, name)).not_to_have_class(re.compile("cannot-take"))
+            for name in ("Qualified", "Review", "Ready", "Needs you", "Unconfirmed"):
+                expect(_stage(page, name)).to_have_class(re.compile("cannot-take"))
+            _stage(page, "Qualified").dispatch_event("dragover", {"dataTransfer": drag})
+            _stage(page, "Qualified").dispatch_event("drop", {"dataTransfer": drag})
+            row.dispatch_event("dragend", {"dataTransfer": drag})
+            expect(_stage(page, "Qualified")).not_to_have_class(re.compile("cannot-take"))
+            expect(page.locator("#notice")).to_be_hidden()  # nothing was sent, so nothing was refused
+
+            row.get_by_role("button", name=re.compile("^Acme AI")).first.click()
+            options = row.get_by_label("Move to").locator("option")
+            expect(options).to_have_text(["Choose a stage", "In process", "Offer", "Closed"])
+
+            _stage(page, "Closed").click()
+            closed = page.locator(".card").filter(has_text="PayLatam")
+            closed.get_by_role("button", name=re.compile("^PayLatam")).first.click()
+            expect(closed.locator(".move-to")).to_contain_text("closed without an Application")
+            expect(closed.get_by_label("Move to")).to_have_count(0)
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "Submitted"

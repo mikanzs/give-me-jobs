@@ -370,3 +370,51 @@ def test_a_move_the_page_could_not_have_sent_is_refused_with_a_reason(app, sampl
         409, "The board has no such column. Reload the board and try again.")
     assert (no_response.status_code, no_response.json()["needs"]) == (409, "response")
     assert board.card("Acme AI")[0] == "Submitted"
+
+
+# board-moves 02: each row says where it can go, and the board accepts exactly those moves
+LOW_FIT = "Low-fit and filtered-out Jobs are never applied to: their cards can't be moved."
+STAGES = ["qualified", "review", "ready", "needs_you", "unconfirmed", "submitted", "in_process", "offer", "closed"]
+WHERE_IT_CAN_GO = {  # a row in a stage -> (how it got there, the stages it can move to, why it can't move at all)
+    "a Qualified Job": (({"stage": "qualified"}, None), ["closed"], None),
+    "a Manual Job": (({"stage": "manual", "notes": "site requires an account login — apply manually"}, None),
+                     ["submitted", "closed"], None),
+    "an Unconfirmed one": (({}, ("Pending", "Unconfirmed")), ["submitted"], None),
+    "a Submitted one": (({}, ("Submitted", "Applied")), ["in_process", "offer", "closed"], None),
+    "an In process one": (({}, ("Submitted", "Interview")), ["submitted", "offer", "closed"], None),
+    "one you weren't interested in": (({"stage": "closed", "notes": "not interested"}, None), [], NEVER_SENT),
+    "a low-fit one": (({"stage": "low_fit"}, None), [], LOW_FIT),
+}
+
+
+def _placed(app, sample_jobs, how) -> str:
+    job, sent = how
+    uid = tracked(app, sample_jobs)
+    if job:
+        app.tracker.update_job(uid, **job)
+    if sent:
+        _sent(app, uid, *sent)
+    return uid
+
+
+@pytest.mark.parametrize("what", WHERE_IT_CAN_GO)
+def test_each_row_lists_the_stages_it_can_move_to_or_why_it_cant_move(app, sample_jobs, board, what):
+    how, stages, why = WHERE_IT_CAN_GO[what]
+    _placed(app, sample_jobs, how)
+
+    card = board.card("Acme AI")[1]
+
+    assert card["moves"] == stages
+    assert card.get("unmovable") == why
+
+
+@pytest.mark.parametrize("what,to", [(w, t) for w in WHERE_IT_CAN_GO for t in STAGES])
+def test_the_board_accepts_a_move_exactly_when_the_row_lists_its_stage(app, sample_jobs, board, what, to):
+    how, stages, _ = WHERE_IT_CAN_GO[what]
+    _placed(app, sample_jobs, how)
+    ended = "rejected" if how[1] else "not_interested"
+
+    moved = _move(board, "Acme AI", to, evidence="I applied myself on their site", response="interview", ended=ended)
+
+    accepted = moved.status_code == 200 or "needs" in moved.json()
+    assert accepted == (to in stages), moved.json()

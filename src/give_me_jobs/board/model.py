@@ -334,7 +334,9 @@ def next_decision(needs_you: list[dict]) -> dict | None:
 
 
 def board(tracker, settings, now: datetime) -> dict:
-    """The whole board: its columns with their cards, the Jobs behind the toggle, the header, and the next decision."""
+    """The whole board: its columns with their cards, the Jobs behind the toggle, the header, and the next decision.
+    Each card lists the stages it can be moved to (and, when none, why it can't move)."""
+    from . import moves  # moves reads this module's columns: imported here, not at the top
     applications = {a["job_uid"]: a for a in tracker.applications()}
     questions, timelines = tracker.open_question_counts(), tracker.timelines()
     columns = {key: [] for key, _, _ in [*COLUMNS, (HIDDEN, None, None)]}
@@ -357,6 +359,9 @@ def board(tracker, settings, now: datetime) -> dict:
                 card["status"] = shown
             if confirmed(where, application):
                 card["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp
+        card["moves"], unmovable = moves.where_to(row, where)  # board-moves 02
+        if unmovable:
+            card["unmovable"] = unmovable
         columns[where].append(card)
     return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),
             "columns": [{"key": key, "name": name, "side": side, "cards": columns[key]} for key, name, side in COLUMNS],

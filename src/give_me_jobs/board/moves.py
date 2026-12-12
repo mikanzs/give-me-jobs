@@ -82,6 +82,23 @@ def _allowed(row, where: str, to) -> None:
         raise Refused("This Job was closed without an Application: there is nothing sent to update.")
 
 
+def where_to(row, where: str) -> tuple[list[str], str | None]:
+    """The stages a row in `where` can be moved to, in the board's order, and when there are none, why it can't move:
+    worked out from the same rules that refuse a move, so the page never offers one the board would refuse."""
+    stages, why = [], None
+    for to in NAMES:
+        if to == where:
+            continue
+        try:
+            _allowed(row, where, to)
+        except Refused as refused:
+            if to not in AGENT_MANAGED and why is None:
+                why = str(refused)  # the row's own reason, not a stage's
+            continue
+        stages.append(to)
+    return stages, (None if stages else why)
+
+
 def move(tracker, actions: Actions, key, to, details: dict) -> str:
     """Moves the Job whose card key is `key` to the column `to`, recording what the move means. Returns the name of
     the column the Job is in now. Raises Refused (NeedsDetail, when the move only lacks a detail) with a plain

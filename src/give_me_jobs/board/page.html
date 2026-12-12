@@ -563,7 +563,9 @@
     background: var(--sign); color: var(--sign-ink); box-shadow: inset 0 0 0 1.5px var(--sign-edge);
   }
   .stage:focus-visible { outline-offset: -3px; }
-  body.dragging .stage[data-stage]:not([data-stage="open"]) { box-shadow: inset 0 0 0 1px var(--future-line); }
+  /* board-moves 02: while a row is dragged, the stages it can go to are hinted, the others dimmed (they take no drop) */
+  body.dragging .stage.can-take { box-shadow: inset 0 0 0 1px var(--future-line); }
+  body.dragging .stage.cannot-take { opacity: .4; cursor: no-drop; }
   .stage.drop-target, .stage.drop-target:hover { box-shadow: inset 0 0 0 2px var(--ink); background: var(--chip); }
 
   #departures { container-type: inline-size; min-width: 0; padding: var(--space-4) var(--gutter) 0; }
@@ -631,6 +633,10 @@
     color: var(--muted);
   }
   .card .more .move-to { display: grid; gap: var(--space-1); margin: 0 0 var(--space-2); }
+  .card .more .move-to .unmovable {
+    margin: 0; font-size: var(--step--1); font-weight: normal; letter-spacing: 0; text-transform: none;
+    color: var(--muted);
+  }
   .card .more .move-to select {
     width: 100%; min-height: var(--target); font: inherit; font-size: var(--step-0); font-weight: normal;
     letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--row);
@@ -1612,10 +1618,16 @@ function reasonsOf(card) {  /* "Why 91": + two strengths, − one lacking item, 
 /* board-design: "Move to", the way to move a row without dragging it (keyboard, touch screen): the same move a drop
    asks for, so a move that needs one more thing still asks for it. */
 function moveControl(card, where) {
+  const can = card.moves || [];
+  if (!can.length) {  // board-moves 02: a row that can't move says why, in place of the menu
+    const box = el("div", "move-to", "Move to");
+    box.append(el("p", "unmovable", card.unmovable || "This row can't be moved."));
+    return box;
+  }
   const label = el("label", "move-to", "Move to");
   const select = el("select");
   select.append(Object.assign(el("option", null, "Choose a stage"), {value: ""}));
-  for (const column of (latest ? latest.columns : []).filter(c => c.key !== where)) {
+  for (const column of (latest ? latest.columns : []).filter(c => can.includes(c.key))) {
     select.append(Object.assign(el("option", null, column.name), {value: column.key}));
   }
   select.addEventListener("change", () => {
@@ -1691,6 +1703,7 @@ function renderStages(columns) {
     items.push(group);
   }
   nav.replaceChildren(...items);
+  if (dragged) markStages(dragged.moves);  // a live refresh mid-drag keeps the marks
   const again = focused && nav.querySelector(`[data-stage="${CSS.escape(focused.dataset.stage)}"]`);
   if (again) again.focus({preventScroll: true});
 }
@@ -2237,7 +2250,16 @@ let dragged = null;  // the row being dragged: its key and the stage it came fro
 
 function dropStage(event) {
   const stage = event.target.closest && event.target.closest("#stages .stage");
-  return dragged && stage && stage.dataset.stage !== ALL_OPEN && stage.dataset.stage !== dragged.from ? stage : null;
+  return dragged && stage && dragged.moves.includes(stage.dataset.stage) ? stage : null;
+}
+
+function markStages(moves) {  // board-moves 02: hint the stages the dragged row can go to, dim the others
+  for (const stage of document.querySelectorAll("#stages .stage[data-stage]")) {
+    const key = stage.dataset.stage;
+    if (key === ALL_OPEN) continue;
+    stage.classList.toggle("can-take", !!moves && moves.includes(key));
+    stage.classList.toggle("cannot-take", !!moves && !moves.includes(key));
+  }
 }
 
 function clearTargets() {
@@ -2248,13 +2270,16 @@ function dragDone() {
   dragged = null;
   document.body.classList.remove("dragging");
   clearTargets();
+  markStages(null);
 }
 
 document.addEventListener("dragstart", event => {
   const card = event.target.closest && event.target.closest('#groups .card[draggable="true"]');
   if (!card) return;
-  dragged = {key: card.dataset.key, from: card.dataset.column};
+  const row = latest && latest.columns.flatMap(c => c.cards).find(c => c.key === card.dataset.key);
+  dragged = {key: card.dataset.key, from: card.dataset.column, moves: (row && row.moves) || []};
   document.body.classList.add("dragging");
+  markStages(dragged.moves);
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData("text/plain", card.querySelector(".company").textContent);
 });

@@ -4,6 +4,7 @@
 
 identity:
   preferred_name: null
+  pronouns: null
   country: Brazil
   state: Paraná
   city: Curitiba
@@ -25,10 +26,16 @@ work_eligibility:
   nationality: null
   willing_to_relocate: null
   open_to_contractor_pj: null
+  has_cnpj: null
+  open_to_eor: null
+  willing_to_travel: null
 
 compensation:
   expected_text: null
   brl_expected_text: null
+  expected_min: null      # whole amounts per year, in the currency below
+  expected_target: null
+  currency: null          # three-letter code
 
 availability:
   notice_period: null

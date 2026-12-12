@@ -1,7 +1,9 @@
 """The Application answers on the Preferences page: the Candidate reads and sets every answer, sensitive ones are
 marked and never suggested, and saving writes only the Candidate's personal answers file.
 Seam 2: the board's JSON interface, in-process, against a throwaway workspace with the fictional example candidate."""
+import ast
 import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -23,7 +25,7 @@ def _values(board) -> dict:
 
 
 EXAMPLE = {  # the fictional example candidate's Application answers, as profile.example holds them
-    "identity.preferred_name": None, "identity.country": "Brazil", "identity.state": "Paraná",
+    "identity.preferred_name": None, "identity.pronouns": None, "identity.country": "Brazil", "identity.state": "Paraná",
     "identity.city": "Curitiba", "identity.timezone": "America/Sao_Paulo (UTC-3)",
     "identity.current_company": "Arara Pagamentos", "identity.current_title": "Senior Product Manager",
     "identity.years_pm_experience": None, "identity.english_level": "Fluent", "identity.portuguese_level": "Native",
@@ -32,7 +34,9 @@ EXAMPLE = {  # the fictional example candidate's Application answers, as profile
     "work_eligibility.authorized_to_work_in_brazil": None, "work_eligibility.requires_sponsorship_for_brazil": None,
     "work_eligibility.requires_sponsorship_us_uk_eu": None, "work_eligibility.nationality": None,
     "work_eligibility.willing_to_relocate": None, "work_eligibility.open_to_contractor_pj": None,
-    "compensation.expected_text": None, "compensation.brl_expected_text": None,
+    "work_eligibility.has_cnpj": None, "work_eligibility.open_to_eor": None, "work_eligibility.willing_to_travel": None,
+    "compensation.expected_text": None, "compensation.brl_expected_text": None, "compensation.currency": None,
+    "compensation.expected_min": None, "compensation.expected_target": None,
     "availability.notice_period": None, "availability.earliest_start": None, "availability.hours_overlap": None,
     "consents.accept_privacy_policy_to_apply": None,
     "licences_and_certifications": [], "approved_answers": [],
@@ -100,7 +104,8 @@ def test_saving_answers_writes_only_the_personal_answers_file(workspace, board):
 
 
 TYPED = {  # an answer typed for every one-line Application answer
-    "identity.preferred_name": "Bia", "identity.country": "Brazil", "identity.state": "Santa Catarina",
+    "identity.preferred_name": "Bia", "identity.pronouns": "she/her", "identity.country": "Brazil",
+    "identity.state": "Santa Catarina",
     "identity.city": "Florianópolis", "identity.timezone": "America/Sao_Paulo (UTC-3)",
     "identity.current_company": "Arara Pagamentos", "identity.current_title": "Senior Product Manager",
     "identity.years_pm_experience": 9, "identity.english_level": "Advanced", "identity.portuguese_level": "Native",
@@ -110,7 +115,9 @@ TYPED = {  # an answer typed for every one-line Application answer
     "work_eligibility.authorized_to_work_in_brazil": True, "work_eligibility.requires_sponsorship_for_brazil": False,
     "work_eligibility.requires_sponsorship_us_uk_eu": True, "work_eligibility.nationality": "Brazilian",
     "work_eligibility.willing_to_relocate": False, "work_eligibility.open_to_contractor_pj": True,
+    "work_eligibility.has_cnpj": False, "work_eligibility.open_to_eor": True, "work_eligibility.willing_to_travel": True,
     "compensation.expected_text": "USD 6,000 a month", "compensation.brl_expected_text": "R$ 25.000 por mês",
+    "compensation.currency": "USD", "compensation.expected_min": 60000, "compensation.expected_target": 75000,
     "availability.notice_period": "30 days", "availability.earliest_start": "2027-01-10",
     "availability.hours_overlap": "Yes, 4 hours with US Eastern", "consents.accept_privacy_policy_to_apply": True,
 }
@@ -184,7 +191,9 @@ def test_licences_and_answers_to_specific_questions_can_be_set_and_sensitive_que
 SENSITIVE = {"work_eligibility.authorized_to_work_in_brazil", "work_eligibility.requires_sponsorship_for_brazil",
              "work_eligibility.requires_sponsorship_us_uk_eu", "work_eligibility.nationality",
              "work_eligibility.willing_to_relocate", "work_eligibility.open_to_contractor_pj",
-             "compensation.expected_text", "compensation.brl_expected_text",
+             "work_eligibility.has_cnpj", "work_eligibility.open_to_eor", "work_eligibility.willing_to_travel",
+             "compensation.expected_text", "compensation.brl_expected_text", "compensation.currency",
+             "compensation.expected_min", "compensation.expected_target",
              "consents.accept_privacy_policy_to_apply"}
 SUGGESTION = re.compile(r"such as|for example|e\.g\.|like |default|usually|most people|typical", re.IGNORECASE)
 
@@ -196,7 +205,7 @@ def test_sensitive_answers_are_marked_and_have_no_default_or_suggestion(workspac
     for key in SENSITIVE:
         field = shown[key]
         assert field["value"] is None, key  # unknown in the example: nothing filled in for the Candidate
-        assert set(field) <= {"key", "label", "kind", "value", "help", "group", "sensitive", "required"}, key
+        assert set(field) <= {"key", "label", "kind", "value", "help", "group", "sensitive", "required", "short"}, key
         assert field["required"] is False, key  # left unknown, a form asking it waits for the Candidate
         assert not SUGGESTION.search(field.get("help", "")), key  # and no value hinted at in its words
 
@@ -247,6 +256,14 @@ REFUSED = {  # an answer the Preferences page refuses -> the plain reason it giv
                                              "you hold it."),
     "a question without its answer": ({"approved_answers": [{"question": "Why us?", "answer": "  "}]},
                                       "Answers to specific questions: give each question its answer, or remove it."),
+    "an amount in words": ({"compensation.expected_min": "sixty thousand"},
+                           "Minimum expected compensation: enter a whole number per year, without dots or commas, or "
+                           "leave it empty."),
+    "a currency in words": ({"compensation.currency": "dollars"},
+                            "Currency: enter its three-letter code, or leave it empty."),
+    "a web address without its start": ({"identity.github_url": "github.com/example-candidate"},
+                                        "GitHub address: enter the whole address as your browser shows it (it starts "
+                                        "with https), or leave it empty."),
     "an answer the agent doesn't have": ({"identity.shoe_size": "38"}, "The Preferences page can't change this."),
     "a part of the file at once": ({"identity": {"city": "Curitiba"}}, "The Preferences page can't change this."),
 }
@@ -299,3 +316,71 @@ def test_an_answer_to_a_specific_question_saved_here_is_offered_on_a_blocked_car
         False, "30 days")
     assert shown["What are your salary expectations?"]["sensitive"] is True
     assert "suggested" not in shown["What are your salary expectations?"]  # sensitive: decided again, deliberately
+
+
+# ---------------------------------------------------------------- board-design 07: every answer offered is used
+def _read_by_form_filling() -> set[str]:
+    """Every Application answer form filling reads, by dotted key: each `_a(ctx, "<section>.<name>")` in its rules,
+    the only way a rule reads an answer."""
+    from give_me_jobs.apply import fields
+    tree = ast.parse(Path(fields.__file__).read_text(encoding="utf-8"))
+    reads = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_a"]
+    assert reads and all(isinstance(n.args[1], ast.Constant) for n in reads)  # each read names its answer
+    outside = [n for f in tree.body if isinstance(f, ast.FunctionDef) and f.name != "_a" for n in ast.walk(f)
+               if isinstance(n, ast.Attribute) and n.attr == "answers"]
+    assert not outside  # no rule reads the answers but through `_a`
+    return {n.args[1].value for n in reads}
+
+
+READ_ELSEWHERE = {  # answers offered on the page that forms get another way
+    "approved_answers": "every form asking the same question (Context.approved)",
+    "licences_and_certifications": "the Knockout check (checks.py)",
+}
+
+
+def test_form_filling_reads_exactly_the_answers_the_preferences_page_offers(board):
+    offered = set(_answers(board))
+
+    assert _read_by_form_filling() == offered - set(READ_ELSEWHERE)
+    from give_me_jobs import checks
+    assert '"licences_and_certifications"' in Path(checks.__file__).read_text(encoding="utf-8")
+
+
+def test_the_six_answers_nothing_read_before_are_offered_optional_and_the_sensitive_ones_marked(board):
+    shown = _answers(board)
+
+    new = {"identity.pronouns": ("About you", False), "work_eligibility.has_cnpj": ("Work eligibility", True),
+           "work_eligibility.open_to_eor": ("Work eligibility", True),
+           "work_eligibility.willing_to_travel": ("Work eligibility", True),
+           "compensation.expected_min": ("Compensation", True), "compensation.expected_target": ("Compensation", True),
+           "compensation.currency": ("Compensation", True)}
+    assert {key: (shown[key]["group"], shown[key]["sensitive"]) for key in new} == new
+    assert not [key for key in new if shown[key]["required"]]  # none keeps setup from being finished
+    assert {key: shown[key]["kind"] for key in new} == {
+        "identity.pronouns": "answer", "work_eligibility.has_cnpj": "yes_no", "work_eligibility.open_to_eor": "yes_no",
+        "work_eligibility.willing_to_travel": "yes_no", "compensation.expected_min": "amount",
+        "compensation.expected_target": "amount", "compensation.currency": "currency"}
+
+
+def test_each_answer_has_the_control_for_its_kind(board):
+    shown = _answers(board)
+
+    levels = ["Basic", "Intermediate", "Advanced", "Fluent", "Native"]
+    for key in ("identity.english_level", "identity.portuguese_level", "identity.spanish_level"):
+        assert (shown[key]["kind"], [o["label"] for o in shown[key]["options"]]) == ("level", levels), key
+    for key in ("identity.linkedin_url", "identity.github_url", "identity.portfolio_url"):
+        assert shown[key]["kind"] == "web_address", key
+    assert shown["identity.years_pm_experience"]["kind"] == "years"
+    short = {key for key, f in shown.items() if f.get("short")}
+    assert {"identity.country", "identity.state", "identity.city", "identity.timezone", "identity.english_level",
+            "identity.portuguese_level", "identity.spanish_level", "identity.years_pm_experience"} <= short
+    assert "approved_answers" not in short and "availability.hours_overlap" not in short
+
+
+def test_a_language_level_written_outside_the_list_is_kept(workspace, board):
+    from helpers import answering
+    answering(workspace, "identity", spanish_level="Conversational (B2)")
+
+    assert _values(board)["identity.spanish_level"] == "Conversational (B2)"
+    assert _save(board, {"identity.city": "Londrina"}).status_code == 200
+    assert _file(workspace)["identity"]["spanish_level"] == "Conversational (B2)"

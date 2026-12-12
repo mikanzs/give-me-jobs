@@ -47,10 +47,37 @@ See spec: Board design (Application answers).
 
 **Status:** claimed
 
-- [ ] Pronouns, CNPJ, EOR, travel, min/target compensation and currency are on the page and used by form filling
-- [ ] Sensitive new answers are never guessed; empty, the form waits as a Pending question (tests)
-- [ ] Doctor and Finish setup count only used answers; unused keys named once by the doctor (tests)
-- [ ] A test ties the page's answers to the ones form filling reads
-- [ ] Groups with counts, "Show only empty", the right control per kind, one sensitive note per group
-- [ ] The Save bar with unsaved changes and its result; the setup link lands on the first needed empty answer
-- [ ] Design check done
+- [x] Pronouns, CNPJ, EOR, travel, min/target compensation and currency are on the page and used by form filling
+- [x] Sensitive new answers are never guessed; empty, the form waits as a Pending question (tests)
+- [x] Doctor and Finish setup count only used answers; unused keys named once by the doctor (tests)
+- [x] A test ties the page's answers to the ones form filling reads
+- [x] Groups with counts, "Show only empty", the right control per kind, one sensitive note per group
+- [x] The Save bar with unsaved changes and its result; the setup link lands on the first needed empty answer
+- [x] Design check done
+
+## Comments
+
+- 2026-12-12 (implementer): built on `ticket/board-design-07`.
+  - Form filling: Pronouns fills a question asking for pronouns once given (not sensitive); empty, it stays a
+    demographic question (optional: skipped; required: "prefer not to say" when offered, else a Pending question).
+    "Do you have/hold a CNPJ" reads `has_cnpj`; "employer of record"/"EOR" reads `open_to_eor`; "willing/able/open
+    to travel" or "travel required/up to" reads `willing_to_travel`; other contractor/PJ/CNPJ questions still read
+    `open_to_contractor_pj`. A salary question asking a number (number field), a range, a minimum or a target reads
+    `expected_min`/`expected_target` with `currency`; "Salary currency" reads the currency. All sensitive.
+  - Decision: min and target are whole amounts per year. A number or range question is answered only when the
+    currency is set and matches any currency the form names, and the form doesn't ask per month/hour/day/week;
+    otherwise it waits for the Candidate (never converted or guessed). Range in a text box: "USD 60,000 to 75,000
+    per year". Questions in words keep "Expected compensation" (or the reais one).
+  - Years of experience in product: a form now gets the Candidate's answer when given, else the CV's dates (so the
+    page's answer is used, as the Knockout check already did).
+  - Tie test (`test_form_filling_reads_exactly_the_answers_the_preferences_page_offers`): every `_a(ctx, "...")`
+    in `apply/fields.py` equals the page's answers, apart from approved answers (every form, by question) and
+    licences (the Knockout check); it also fails if a rule reads `ctx.answers` any other way.
+  - Doctor/Finish setup: only answers the agent uses count (page answers, entries of approved answers and licences).
+    Others are named once by `gmj doctor`: "In your answers file, but not used by the agent (nothing reads them):
+    …". Fixed "most forms asks is" → "ask is".
+  - Page: kinds `level` (list + "As you wrote it"), `yes_no` as radios, `years`/`amount` number fields (text when
+    the file holds words), `web_address` (checked as typed and by the server), `currency` (three-letter code).
+    Short fields pair through a subgrid so boxes line up when a label wraps. Save bar: sticky while changed or just
+    saved; "Show only empty" is kept for the page's life and hides by saved state.
+  - Detector: 0 anti-patterns; the same 3 advisory dialog notes as 06 (justified there).

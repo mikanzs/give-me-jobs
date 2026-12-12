@@ -262,6 +262,42 @@ def _years(f: Field, value: Any) -> int | None:
     return value
 
 
+MOST_PER_YEAR = 100_000_000
+CURRENCY = re.compile(r"[A-Za-z]{3}")
+
+
+def _amount(f: Field, value: Any) -> int | None:
+    """A whole amount per year, or None for unknown."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MOST_PER_YEAR:
+        raise Problem(f"{f.label}: enter a whole number per year, without dots or commas, or leave it empty.")
+    return value
+
+
+def _currency(f: Field, value: Any) -> str | None:
+    """A currency's three-letter code (USD, BRL), or None for unknown."""
+    typed = _typed(value)
+    if typed is None and (value is None or isinstance(value, str)):
+        return None
+    if not isinstance(typed, str) or not CURRENCY.fullmatch(typed):
+        raise Problem(f"{f.label}: enter its three-letter code, or leave it empty.")
+    return typed.upper()
+
+
+WEB_ADDRESS = re.compile(r"https?://[^\s/?#.]+\.[^\s/?#]+[^\s]*", re.IGNORECASE)
+
+
+def _web_address(f: Field, value: Any) -> str | None:
+    """A full web address, or None for none."""
+    typed = _answer(f, value)
+    if typed is not None and not WEB_ADDRESS.fullmatch(typed):
+        raise Problem(f"{f.label}: enter the whole address as your browser shows it (it starts with https), or leave it empty.")
+    return typed
+
+
 def _licences(f: Field, value: Any) -> dict[str, bool]:
     """Licences and certifications, by name, and whether the Candidate holds each one."""
     incomplete = Problem(f"{f.label}: give each one its name, and say whether you hold it.")
@@ -303,7 +339,8 @@ def _approved(f: Field, value: Any) -> dict[str, str]:
 CHECKS = {"lines": _lines, "number": _number, "choice": _choice, "toggle": _toggle, "days": _days, "time": _time,
           "zone": _zone, "companies": _companies, "address": _address,
           "answer": _answer, "yes_no": _yes_no, "years": _years, "licences": _licences,
-          "approved": _approved}  # job-board 11: Application answers
+          "approved": _approved,  # job-board 11: Application answers
+          "level": _answer, "amount": _amount, "currency": _currency, "web_address": _web_address}  # board-design 07
 
 
 def _switches(f: Field, value: Any, current: dict) -> dict[str, bool]:
@@ -432,6 +469,7 @@ class Answer(Field):
     group: str = ""  # the part of the answers file it belongs to, as the Candidate reads it
     sensitive: bool = False
     required: bool = False  # most forms ask it: setup isn't finished while it is unknown (never a sensitive one)
+    short: bool = False  # a short answer: two sit side by side on a wide screen
 
     def read(self, settings: Settings) -> Any:
         section, _, name = self.setting.partition(".")
@@ -445,12 +483,13 @@ class Answer(Field):
                     for k, v in (value.items() if isinstance(value, dict) else [])]
         if self.kind == "yes_no" and isinstance(value, bool):
             return value
-        if self.kind == "years" and isinstance(value, int) and not isinstance(value, bool):
+        if self.kind in ("years", "amount") and isinstance(value, int) and not isinstance(value, bool):
             return value
         return _as_written(value)
 
     def shown(self, settings: Settings) -> dict:
-        out = {**super().shown(settings), "group": self.group, "sensitive": self.sensitive, "required": self.required}
+        out = {**super().shown(settings), "group": self.group, "sensitive": self.sensitive, "required": self.required,
+               **({"short": True} if self.short else {})}
         if self.kind == "approved":  # each question is sensitive or not by the classification that fills forms
             out["sensitive_questions"] = [a["question"] for a in out["value"] if form_fields.sensitive(a["question"])]
         return out
@@ -467,10 +506,20 @@ FROM_THE_CV = {"identity.linkedin_url": "linkedin"}
 answer isn't unknown when the CV holds it."""
 
 
+SHORT_ANSWERS = {*(f"identity.{name}" for name in ("preferred_name", "pronouns", "country", "state", "city", "timezone",
+                                                   "years_pm_experience", "english_level", "portuguese_level",
+                                                   "spanish_level")),
+                 "compensation.currency", "compensation.expected_min", "compensation.expected_target"}
+"""Answers short enough to sit two to a row on a wide screen."""
+LEVELS = tuple((level, level) for level in ("Basic", "Intermediate", "Advanced", "Fluent", "Native"))
+"""A language level as forms list it; one written otherwise in the answers file is kept as it is."""
+
+
 def _answers(group: str, section: str, *fields: tuple, sensitive: bool = False) -> list[Answer]:
     """One part of the answers file: (name, label, kind, help) per answer."""
     return [Answer(f"{section}.{name}", f"{section}.{name}", label, kind, help=help, group=group,
-                   sensitive=sensitive, required=not sensitive and f"{section}.{name}" in REQUIRED_ANSWERS)
+                   sensitive=sensitive, required=not sensitive and f"{section}.{name}" in REQUIRED_ANSWERS,
+                   short=f"{section}.{name}" in SHORT_ANSWERS, options=LEVELS if kind == "level" else ())
             for name, label, kind, help in fields]
 
 
@@ -478,6 +527,7 @@ ANSWERS = [
     *_answers("About you", "identity",
               ("preferred_name", "Preferred name", "answer", "Only if forms should call you something other than "
                                                              "the name on your CV."),
+              ("pronouns", "Pronouns", "answer", "As forms should give them."),
               ("country", "Country you live in", "answer", ""), ("state", "State or province", "answer", ""),
               ("city", "City", "answer", ""),
               ("timezone", "Time zone", "answer", "With its UTC offset, such as America/Sao_Paulo (UTC-3)."),
@@ -485,13 +535,13 @@ ANSWERS = [
               ("current_title", "Current title", "answer", "Exactly as in your CV."),
               ("years_pm_experience", "Years of experience in product", "years",
                "As you would answer a form asking it."),
-              ("english_level", "English level", "answer", "Basic, intermediate, advanced, fluent or native."),
-              ("portuguese_level", "Portuguese level", "answer", "Basic, intermediate, advanced, fluent or native."),
-              ("spanish_level", "Spanish level", "answer", "Basic, intermediate, advanced, fluent or native."),
-              ("linkedin_url", "LinkedIn profile address", "answer",
+              ("english_level", "English level", "level", ""),
+              ("portuguese_level", "Portuguese level", "level", ""),
+              ("spanish_level", "Spanish level", "level", ""),
+              ("linkedin_url", "LinkedIn profile address", "web_address",
                "Leave it empty to use the LinkedIn address on your CV."),
-              ("github_url", "GitHub address", "answer", ""),
-              ("portfolio_url", "Portfolio or personal website", "answer", "")),
+              ("github_url", "GitHub address", "web_address", ""),
+              ("portfolio_url", "Portfolio or personal website", "web_address", "")),
     *_answers("Work eligibility", "work_eligibility",
               ("authorized_to_work_in_brazil", "Are you authorized to work in Brazil?", "yes_no", ""),
               ("requires_sponsorship_for_brazil", "Do you need visa sponsorship to work in Brazil?", "yes_no", ""),
@@ -500,10 +550,18 @@ ANSWERS = [
               ("nationality", "Nationality", "answer", ""),
               ("willing_to_relocate", "Are you willing to relocate?", "yes_no", ""),
               ("open_to_contractor_pj", "Are you open to working as a contractor (PJ)?", "yes_no", ""),
+              ("has_cnpj", "Do you have a CNPJ?", "yes_no", ""),
+              ("open_to_eor", "Are you open to an employer of record (EOR)?", "yes_no", ""),
+              ("willing_to_travel", "Are you willing to travel?", "yes_no", ""),
               sensitive=True),
     *_answers("Compensation", "compensation",
               ("expected_text", "Expected compensation", "answer", "Exactly as a form should read it."),
               ("brl_expected_text", "Expected compensation in reais (BRL)", "answer", "For forms that ask in reais."),
+              ("expected_min", "Minimum expected compensation", "amount",
+               "A whole number per year, for forms that ask for a number or a range."),
+              ("expected_target", "Target expected compensation", "amount",
+               "A whole number per year, for forms that ask for a number or a range."),
+              ("currency", "Currency", "currency", "Of the minimum and target, as its three-letter code."),
               sensitive=True),
     *_answers("Availability", "availability",
               ("notice_period", "Notice period", "answer", ""), ("earliest_start", "Earliest start date", "answer", ""),

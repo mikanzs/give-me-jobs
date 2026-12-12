@@ -108,20 +108,41 @@ def label(place: tuple[str, ...]) -> str:
     return place[-1].replace("_", " ").capitalize()
 
 
-def unanswered(settings: Settings) -> list[tuple[str, ...]]:
-    """Every unknown answer, as the parts of its place in the answers file: each null in the file, then each answer
-    the Preferences page asks that the file doesn't hold yet; but for one that forms take from the CV, which holds
-    it (preferences.FROM_THE_CV)."""
-    found: list[tuple[str, ...]] = []
+LISTS = ("approved_answers", "licences_and_certifications")  # parts of the file used whatever their entries are
+
+
+def used(place: tuple[str, ...]) -> bool:
+    """Whether the agent reads the answer at this place in the answers file: one the Preferences page asks (form
+    filling reads exactly those, see the test tying the two), or an entry of a list it reads whole."""
+    return place in ASKED or place[0] in LISTS
+
+
+def _places(settings: Settings) -> list[tuple[tuple[str, ...], Any]]:
+    """Every answer in the answers file, with its value, by the parts of its place in the file."""
+    found: list[tuple[tuple[str, ...], Any]] = []
 
     def walk(node: Any, path: tuple[str, ...]) -> None:
-        if isinstance(node, dict):
+        if isinstance(node, dict) and (node or not path):
             for key, value in node.items():
                 walk(value, (*path, str(key)))
-        elif node is None and path:
-            found.append(path)
+        elif path:
+            found.append((path, node))
 
     walk(settings.answers, ())
+    return found
+
+
+def unused(settings: Settings) -> list[tuple[str, ...]]:
+    """Every answer in the answers file the agent never reads (written by hand, or kept from an older file): never
+    missing, whatever it holds."""
+    return [place for place, _ in _places(settings) if not used(place)]
+
+
+def unanswered(settings: Settings) -> list[tuple[str, ...]]:
+    """Every unknown answer the agent uses, as the parts of its place in the answers file: each null in the file,
+    then each answer the Preferences page asks that the file doesn't hold yet; but for one that forms take from the
+    CV, which holds it (preferences.FROM_THE_CV)."""
+    found = [place for place, value in _places(settings) if value is None and used(place)]
     for asked in preferences.ANSWERS:
         place = tuple(asked.setting.split(".", 1))
         if asked.kind not in ("licences", "approved") and place not in found and asked.read(settings) is None:

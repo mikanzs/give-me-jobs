@@ -372,3 +372,32 @@ def test_an_optional_step_is_never_left_nor_the_next(board, workspace, scheduler
 
     assert (found["left"], found["next"]) == (1, "Browser automation")
     assert marks(found) == {"Done": 4, "To do": 1, "Optional": 1}
+
+
+# board-design 07: only answers the agent uses count
+def test_an_answer_nothing_reads_is_never_listed_as_empty(board, workspace, no_browser):
+    answering(workspace, "identity", shoe_size=None, city=None)
+    answering(workspace, "hobbies", chess=None)
+
+    answers = item(checklist(board), "Application answers")
+
+    assert "Shoe size" not in answers["empty"] and "Chess" not in answers["empty"]
+    assert "City" in answers["empty"] and answers["required_empty"] == ["City"]
+    assert answers["says"].startswith("1 Application answer most forms ask is empty (City)")
+
+
+def test_the_doctor_names_each_answer_nothing_reads_once_as_not_used(workspace):
+    answering(workspace, "identity", shoe_size=None)
+    answering(workspace, "hobbies", chess="Yes", piano=None)
+
+    doctor = gmj_in_process("doctor")
+
+    lines = doctor.output.splitlines()
+    listed = [line.strip() for line in lines if line.startswith("     - ")]
+    assert not any("Shoe size" in line or "Chess" in line or "Piano" in line for line in listed)  # never missing
+    [unused] = [line.strip() for line in lines if "not used by the agent" in line]
+    assert unused == "In your answers file, but not used by the agent (nothing reads them): Chess, Piano, Shoe size"
+    assert doctor.output.count("Shoe size") == 1
+    line = next(line for line in lines if line.strip().startswith("Application answers:"))
+    count = int(line.split("ok, ")[1].split(" others")[0]) if "ok, " in line else None
+    assert count == len(listed)  # the doctor's count is the answers it lists: only answers in use

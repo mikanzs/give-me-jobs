@@ -111,3 +111,34 @@ def test_account_portals_go_to_manual_queue(app, sample_jobs):
     r = app.apply(uid, mode="auto")
     assert r["status"] == "manual"
     assert app.tracker.job(uid)["stage"] == "manual"
+
+
+# board-design 07: the answers forms ask that nothing read before
+MORE = dict(JOB, apply_url=(Path(__file__).parent / "fixtures" / "form_more.html").resolve().as_uri())
+SENSITIVE_NEW = ["Do you have a CNPJ? *", "Are you open to being hired through an employer of record (EOR)? *",
+                 "Are you willing to travel? *", "Minimum expected annual salary (USD) *",
+                 "Target expected annual salary (USD) *"]
+
+
+def test_cnpj_eor_travel_and_salary_amounts_left_empty_wait_for_the_candidate(app, tmp_path):
+    from give_me_jobs.apply.fields import sensitive
+    res = engine.apply_to_job(MORE, _ctx(app, tmp_path, consents__accept_privacy_policy_to_apply=True), "auto", app.s)
+
+    assert res.status == "blocked"
+    assert [b["question"] for b in res.blocks] == SENSITIVE_NEW  # each one a Pending question; pronouns left alone
+    assert all(sensitive(q, b["field_type"], b["options"]) for q, b in zip(SENSITIVE_NEW, res.blocks))
+    assert not any("Pronouns" in f["label"] for f in res.filled)
+
+
+def test_cnpj_eor_travel_salary_amounts_and_pronouns_answered_are_filled_in(app, tmp_path):
+    c = _ctx(app, tmp_path, consents__accept_privacy_policy_to_apply=True, identity__pronouns="she/her",
+             work_eligibility__has_cnpj=True, work_eligibility__open_to_eor=False,
+             work_eligibility__willing_to_travel=True, compensation__currency="USD",
+             compensation__expected_min=60000, compensation__expected_target=75000)
+
+    res = engine.apply_to_job(MORE, c, "dry_run", app.s)
+
+    assert res.status == "prepared", res.detail
+    labels = {f["label"]: f["value"] for f in res.filled}
+    assert [labels[q] for q in SENSITIVE_NEW] == ["Yes", "No", "Yes", "60000", "75000"]
+    assert labels["Pronouns"] == "she/her"

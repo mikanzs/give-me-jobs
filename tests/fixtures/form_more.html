@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><title>Senior Product Manager, AI Platform - Acme AI</title></head>
+<body>
+<h1>Senior Product Manager, AI Platform</h1>
+<p>Acme AI · Remote - LATAM</p>
+<form id="application_form" onsubmit="event.preventDefault(); document.body.innerHTML='<h2>Thank you for applying!</h2><p>Application ID: GH-48214</p>';">
+  <label for="first_name">First Name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" type="email" name="email" required>
+  <label for="resume">Resume/CV *</label><input id="resume" type="file" name="resume" required>
+  <label for="pronouns">Pronouns</label><input id="pronouns" name="pronouns">
+  <label for="cnpj">Do you have a CNPJ? *</label>
+  <select id="cnpj" name="cnpj" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+  <label for="eor">Are you open to being hired through an employer of record (EOR)? *</label>
+  <select id="eor" name="eor" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+  <label for="travel">Are you willing to travel? *</label>
+  <select id="travel" name="travel" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+  <label for="min_salary">Minimum expected annual salary (USD) *</label><input id="min_salary" type="number" name="min_salary" required>
+  <label for="target_salary">Target expected annual salary (USD) *</label><input id="target_salary" type="number" name="target_salary" required>
+  <label for="privacy">I agree to the privacy policy *</label><input id="privacy" type="checkbox" name="privacy" required>
+  <button type="submit">Submit application</button>
+</form>
+</body></html>

@@ -476,9 +476,9 @@ def sources_field(board: BoardClient) -> dict:
     return next(f for f in search["fields"] if f["key"] == "sources")
 
 
-def texts(node, skip: tuple[str, ...] = ("key",)) -> list[str]:
+def texts(node, skip: tuple[str, ...] = ("key", "moves")) -> list[str]:
     """Every text a response holds, as the Candidate could read it: its values, but those under the `skip` keys
-    (the page's opaque handles)."""
+    (the page's opaque handles: a card's key, and the stage keys it can move to)."""
     if isinstance(node, dict):
         return [t for k, v in node.items() if k not in skip for t in texts(v, skip)]
     if isinstance(node, list):

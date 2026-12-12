@@ -146,6 +146,8 @@ def could_be_in(event) -> set[str] | None:
     if event["kind"] == "status":
         status = records.read_status_event(detail, STATUS_COLUMNS)
         return STATUS_COLUMNS[status[0]] if status else None
+    if event["kind"] in ("moved_by_you", "put_back"):  # board-moves 04: the detail is the stage it went to
+        return STAGE_COLUMNS.get(detail.strip())
     return EVENT_COLUMNS.get(event["kind"])
 
 

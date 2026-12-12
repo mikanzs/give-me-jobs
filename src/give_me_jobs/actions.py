@@ -3,13 +3,16 @@ question they answer, a Job they're not interested in. The CLI and the board cal
 make the same tracker changes and timeline events and can never disagree."""
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
 from . import answers
+from .db import CHOSEN_STAGES
 from .textutil import add_business_days, today
 
-STATUSES = ("Applied", "In Review", "Assessment", "Interview", "Info Requested", "Offer", "Rejected", "Withdrawn")
+STATUSES = ("Applied", "In Review", "Assessment", "Interview", "Info Requested", "Offer", "Rejected", "Withdrawn",
+            "Offer Accepted", "Offer Declined")
 """The statuses the Candidate can record on an Application. Unconfirmed isn't one: only an observed submission
 attempt is Unconfirmed, and confirming it takes evidence (`confirm_submission`)."""
 
@@ -19,6 +22,38 @@ an application id, an email)."""
 
 NOT_INTERESTED = "not interested"
 """Why a Job the Candidate dismissed is Closed."""
+
+YOU_APPLY = "you apply on the employer's site yourself"
+"""The notes of a Job the Candidate chose to apply to themselves (Manual)."""
+
+CHOSEN = CHOSEN_STAGES
+"""The stages the Candidate can put a Job in themselves. A Job they put there stays when its scores are worked out
+again; the agent never prepares it or applies to it."""
+
+
+def _json(text: str | None) -> dict | None:
+    try:
+        value = json.loads(text or "null")
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) and value.get("stage") else None
+
+
+def placement(row) -> dict | None:
+    """Where a Job the Candidate moved came from ({stage, notes}), while it is in the stage they chose; else None."""
+    return _json(row["placed"]) if row["stage"] in CHOSEN else None
+
+
+def reopening(row) -> dict | None:
+    """What reopening a Closed Job restores ({stage, notes, placed}): kept when the Candidate closed it, or when it
+    expired; None for any other closing (a posting taken down stays Closed)."""
+    return _json(row["reopen"]) if row["stage"] == "closed" else None
+
+
+def way_back(row) -> str | None:
+    """The stage putting a Job back returns it to: where it was before the Candidate moved or closed it."""
+    was = placement(row) or reopening(row)
+    return was["stage"] if was else None
 
 
 class Refused(Exception):
@@ -102,15 +137,53 @@ class Actions:
 
     def dismiss(self, uid: str) -> None:
         """A Job the Candidate isn't interested in: Closed, with that reason, without ever being applied to. A Job
-        already sent (Submitted or Unconfirmed) is withdrawn instead, and a Closed one stays as it is."""
+        already sent (Submitted or Unconfirmed) is withdrawn instead, and a Closed one stays as it is. Putting it
+        back (`put_back`) returns it to where it was."""
+        self.close(uid, NOT_INTERESTED)
+
+    def close(self, uid: str, reason: str) -> None:
+        """Closes a Job not applied to, for this reason, keeping where it was so it can be put back."""
         j = self._job(uid)
         sent = self.tracker.application(j["uid"])
         if j["stage"] == "applied" or (sent and sent["submission_status"] in ("Submitted", "Pending")):
             raise Refused("This Job has an Application: record it as Withdrawn instead.")
         if j["stage"] == "closed":
             raise Refused("This Job is already Closed.")
-        self.tracker.update_job(j["uid"], stage="closed", notes=NOT_INTERESTED)
-        self.tracker.event(j["uid"], "closed", NOT_INTERESTED)
+        was = {"stage": j["stage"], "notes": j["notes"], "placed": placement(j)}
+        self.tracker.update_job(j["uid"], stage="closed", notes=reason, reopen=was, placed=None)
+        self.tracker.event(j["uid"], "closed", reason)
+
+    def place(self, uid: str, stage: str) -> None:
+        """The Candidate puts a Job not applied to in Review (to look at it first) or Manual (to apply on the
+        employer's site themselves). It stays there when its scores are worked out again, and putting it back
+        returns it to where the agent had it."""
+        if stage not in CHOSEN:
+            raise Refused("A Job can be put in Review or Manual.")
+        j = self._job(uid)
+        if j["stage"] in ("applied", "closed", "filtered_out", "new"):
+            raise Refused("Only a scored Job that isn't Closed or applied to can be moved there.")
+        was = placement(j) or {"stage": j["stage"], "notes": j["notes"]}  # where the agent had it, kept on a 2nd move
+        notes = YOU_APPLY if stage == "manual" else j["notes"]
+        self.tracker.update_job(j["uid"], stage=stage, notes=notes, placed=was)
+        self.tracker.event(j["uid"], "moved_by_you", stage)
+
+    def put_back(self, uid: str) -> str:
+        """A Job the Candidate moved or closed goes back to where it was before. Returns that stage."""
+        j = self._job(uid)
+        if j["stage"] == "closed":
+            was = reopening(j)
+            if was is None:
+                raise Refused("This Job was closed because its posting was taken down, or before the board kept "
+                              "where it was: it stays in Closed.")
+            self.tracker.update_job(j["uid"], stage=was["stage"], notes=was.get("notes"), placed=was.get("placed"),
+                                    reopen=None)
+        else:
+            was = placement(j)
+            if was is None:
+                raise Refused("This Job is where the agent put it: there is nowhere to put it back to.")
+            self.tracker.update_job(j["uid"], stage=was["stage"], notes=was.get("notes"), placed=None)
+        self.tracker.event(j["uid"], "put_back", was["stage"])
+        return was["stage"]
 
     def _job(self, uid: str):
         return job(self.tracker, uid)

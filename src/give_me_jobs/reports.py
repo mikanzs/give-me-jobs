@@ -135,7 +135,8 @@ def weekly(app) -> Path:
     since = (date.today() - timedelta(days=7)).isoformat()
     apps = t.applications("a.application_date>=?", (since,))
     by_status = Counter(a["current_status"] for a in t.applications())
-    responded = [a for a in apps if a["current_status"] in ("Interview", "Assessment", "Rejected", "Offer", "Info Requested")]
+    responded = [a for a in apps if a["current_status"] in ("Interview", "Assessment", "Rejected", "Offer", "Info Requested",
+                                                                  "Offer Accepted", "Offer Declined")]
     by_cv = Counter((decision_words(a["cv_assessment"]), a["current_status"]) for a in t.applications())
     gaps, addable = Counter(), Counter()
     for r in t.jobs(where="cv_report IS NOT NULL AND discovered_at>=?", params=((date.today() - timedelta(days=30)).isoformat(),)):

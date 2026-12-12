@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from . import answers, ats_match, cover_letter, freshness, records, wording
-from .actions import Actions
+from .actions import Actions, placement
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -126,6 +126,8 @@ class App:
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
             if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got
+                stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
+            elif placement(j) and stage != "filtered_out":  # board-moves 04: the Candidate chose its stage
                 stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
             ats = self.assessment.match(self.llm, j) if past_prefilter and el.status != "INELIGIBLE" else None
             if ats:

@@ -1599,7 +1599,7 @@ const REASONS_SHOWN = {strengths: 2, lacking: 1};
 function moreOf(card, where, age, reasonShown) {
   const more = el("div", "more");
   const act = el("div", "more-act");
-  if (where !== "hidden") act.append(moveControl(card, where));
+  act.append(moveControl(card, where));  /* board-moves 04: Low fit rows can move too (or say why they can't) */
   if (card.reason && !reasonShown) act.append(el("div", "reason", card.reason));
   if (card.response) act.append(el("div", "line", `Response: ${card.response}`));
   if (card.follow_up && !card.follow_up.due) act.append(el("div", "line", card.follow_up.text));
@@ -1641,6 +1641,16 @@ function reasonsOf(card) {  /* "Why 91": + two strengths, − one lacking item, 
 
 /* board-design: "Move to", the way to move a row without dragging it (keyboard, touch screen): the same move a drop
    asks for, so a move that needs one more thing still asks for it. */
+/* board-moves 04: where a move can go: the stages, then back behind the toggle (only a Job moved out of Low fit). */
+function moveTargets() {
+  return [...(latest ? latest.columns : []), {key: "hidden", name: "Low fit"}];
+}
+
+function targetLabel(target, where) {  // Needs you, from before submitting, means applying yourself
+  const before = ["qualified", "review", "ready", "hidden"].includes(where);
+  return target.key === "needs_you" && before ? "Needs you: I'll apply on their site" : target.name;
+}
+
 function moveControl(card, where) {
   const can = card.moves || [];
   if (!can.length) {  // board-moves 02: a row that can't move says why, in place of the menu
@@ -1651,11 +1661,11 @@ function moveControl(card, where) {
   const label = el("label", "move-to", "Move to");
   const select = el("select");
   select.append(Object.assign(el("option", null, "Choose a stage"), {value: ""}));
-  for (const column of (latest ? latest.columns : []).filter(c => can.includes(c.key))) {
-    select.append(Object.assign(el("option", null, column.name), {value: column.key}));
+  for (const target of moveTargets().filter(t => can.includes(t.key))) {
+    select.append(Object.assign(el("option", null, targetLabel(target, where)), {value: target.key}));
   }
   select.addEventListener("change", () => {
-    const to = latest.columns.find(c => c.key === select.value);
+    const to = moveTargets().find(c => c.key === select.value);
     select.value = "";  // the menu shows where the row is going, never a move that didn't happen
     if (to) move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
   });
@@ -1907,7 +1917,8 @@ function renderHidden(hidden) {
   toggle.textContent = `${showHidden ? "Hide" : "Show"} ${hidden.name.toLowerCase()} (${hidden.cards.length})`;
   toggle.setAttribute("aria-expanded", String(showHidden));
   box.hidden = !showHidden;
-  box.replaceChildren(...hidden.cards.map(card => renderCard(card, "hidden")));
+  box.replaceChildren(...hidden.cards.map(card => Object.assign(renderCard(card, "hidden"),
+                                                                {draggable: Boolean(card.moves && card.moves.length)})));
 }
 
 let latest = null;
@@ -2299,9 +2310,9 @@ function dragDone() {
 }
 
 document.addEventListener("dragstart", event => {
-  const card = event.target.closest && event.target.closest('#groups .card[draggable="true"]');
+  const card = event.target.closest && event.target.closest('#groups .card[draggable="true"], #hidden-cards .card[draggable="true"]');
   if (!card) return;
-  const row = latest && latest.columns.flatMap(c => c.cards).find(c => c.key === card.dataset.key);
+  const row = latest && [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards].find(c => c.key === card.dataset.key);
   dragged = {key: card.dataset.key, from: card.dataset.column, moves: (row && row.moves) || []};
   document.body.classList.add("dragging");
   markStages(dragged.moves);
@@ -2321,7 +2332,7 @@ document.addEventListener("drop", event => {
   const stage = dropStage(event);
   if (!stage) return;
   event.preventDefault();
-  const card = latest.columns.flatMap(c => c.cards).find(c => c.key === dragged.key);
+  const card = [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards].find(c => c.key === dragged.key);
   const to = latest.columns.find(c => c.key === stage.dataset.stage);
   dragDone();
   if (!card || !to) return load();  // the board changed under the drag: show it as it is now
@@ -2381,7 +2392,7 @@ function outlineRow(key) {  // the row a refusal is about, outlined for a moment
   setTimeout(() => node.classList.remove("refused-here"), 2500);
 }
 
-async function move(change, title, {undo = null} = {}) {
+async function move(change, title, {undoing = false} = {}) {
   const rows = latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
   const row = rows.find(c => c.key === change.card);
   try {
@@ -2389,7 +2400,10 @@ async function move(change, title, {undo = null} = {}) {
     asking = null;
     if (ask.open) ask.close();
     await load();
-    notify(`Moved ${row ? row.company : "the Job"} to ${moved.column}`, {undo});
+    const name = row ? row.company : "the Job";
+    const undo = moved.back && !undoing
+      ? () => move({card: change.card, to: moved.back}, `Put ${name} back`, {undoing: true}) : null;
+    notify(undoing ? `Put ${name} back in ${moved.column}` : `Moved ${name} to ${moved.column}`, {undo});
   } catch (error) {
     const said = error.data || {};
     if (said.needs) return askFor(change, title, said);

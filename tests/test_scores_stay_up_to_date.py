@@ -321,3 +321,30 @@ def test_gmj_rescore_with_a_job_id_rescores_that_job_unless_it_is_past_applying_
     assert applied.output.strip() == "Not rescored: an Application was made for this Job, so it keeps the scores it had then."
     assert filtered.output.strip() == (f"Not rescored: this Job was filtered out, so its scores aren't kept up to "
                                        f"date (`gmj evaluate {old['uid'][:8]}` evaluates it from the start).")
+
+
+# board-moves 04: a stage the Candidate chose stays when the scores are worked out again; the scores still update
+def test_a_job_you_held_in_review_stays_there_while_its_score_changes(workspace, app, sample_jobs):
+    app.ingest(sample_jobs)
+    app.evaluate()
+    app.actions.place(job_of(app, "Acme AI")["uid"], "review")
+
+    app = _prefer(workspace, fit={"weights": {"pm_responsibilities": 35, "company_strategy": 0}})
+    app.rescore()
+
+    acme = job_of(app, "Acme AI")
+    assert (acme["stage"], fit_of(acme)["total"]) == ("review", 97)
+
+
+def test_a_job_you_chose_to_apply_to_yourself_stays_yours_when_it_would_now_be_a_low_fit(workspace, app, sample_jobs):
+    app.ingest(sample_jobs)
+    app.evaluate()
+    app.actions.place(job_of(app, "Acme AI")["uid"], "manual")
+
+    app = _prefer(workspace, apply_threshold=98, review_threshold=95)
+    app.rescore()
+
+    assert job_of(app, "Acme AI")["stage"] == "manual"
+    app.actions.put_back(job_of(app, "Acme AI")["uid"])
+    app.rescore(force=True)
+    assert job_of(app, "Acme AI")["stage"] == "low_fit"  # back with the agent, it earns the stage its score earns

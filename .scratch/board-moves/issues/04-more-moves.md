@@ -32,12 +32,30 @@ Candidate actions, Moves that stay refused, Two new endings).
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Seam 1: each new move, its event, and the rows' allowed stages afterwards
-- [ ] Seam 1: refusals (Qualified from plain Review, Filtered out, back from Submitted, reopen of a taken-down posting)
-- [ ] Seam 1: Offer accepted / declined, then `gmj show`, `gmj status` and the weekly report
-- [ ] Seam 2: rescoring and the Eligibility recheck keep a placed Job's stage (and filter it if INELIGIBLE)
-- [ ] Undo in the notice (browser test)
-- [ ] GLOSSARY and README board section updated
-- [ ] Design check done
+- [x] Seam 1: each new move, its event, and the rows' allowed stages afterwards
+- [x] Seam 1: refusals (Qualified from plain Review, Filtered out, back from Submitted, reopen of a taken-down posting)
+- [x] Seam 1: Offer accepted / declined, then `gmj show`, `gmj status` and the weekly report
+- [x] Seam 2: rescoring and the Eligibility recheck keep a placed Job's stage (and filter it if INELIGIBLE)
+- [x] Undo in the notice (browser test)
+- [x] GLOSSARY and README board section updated
+- [x] Design check done
+
+## Comments
+
+- **One way back for every move.** Release, reopen and Undo are the same Candidate action, `put_back`.
+  - A Job the Candidate placed (Review, Manual) keeps `placed`, a JSON record of where the agent had it (stage and
+    notes).
+  - A Job they closed (Not interested, and Expired in ticket 06) keeps `reopen`, its stage, notes and placement.
+  - The board's move to that column is accepted. "Low fit" (`hidden`) is a target only for putting a rescued Job
+    back.
+- **Where the rule lives.** The tracker forgets `placed` whenever a Job moves out of Review or Manual (`update_job`),
+  so a stale placement can never pin a later stage. Evaluation keeps a placed Job's stage unless it is filtered out.
+- **A second move keeps the first origin.** Qualified → Review → Manual still puts back to Qualified.
+- **Undo.** A move that can be undone returns `back` (the column key putting it back goes to), and the page offers
+  Undo on its notice. An Undo is not itself undoable.
+- **Move to labels.** Needs you, from before submitting, reads "Needs you: I'll apply on their site".
+- **Endings.** The codes are "Offer Accepted" and "Offer Declined", offered only from Offer.
+- **Tests.** `texts()` now treats a card's `moves` as page handles, like `key`.
+- **Design check:** done in light and dark, at 1366 and 390 wide. Suite: 1153 passed.

@@ -16,8 +16,18 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 `gmj ui` opens the Job board in your browser, laid out like a departures list: every Job is a row with its scores, its
 route of stages (Found, Qualified, Ready, Sent, then an outcome), what it needs from you and how long ago things
 happened. A yellow band on top names the next Job that Needs you, and the list of stages, before and after submitting,
-filters the rows. It runs on your computer only (http://127.0.0.1:5627/, or the next
-free port), loads nothing from the internet, and opens the board already running instead of starting another.
+filters the rows. Drag a row onto a stage, or use Move to on an opened row, to record what happened. While you drag,
+the stages the row can't go to are dimmed, and Move to lists only the stages it can go to. You can:
+- hold a Qualified Job in Review, so the agent doesn't apply yet;
+- rescue a Low fit Job into Review;
+- take any Job you haven't applied to as yours to apply on the employer's site (Needs you);
+- close it as not interested;
+- record a Response, an Offer, or how it ended, including an Offer accepted or declined.
+
+A stage you chose stays when the scores are worked out again. The result shows in a notice in the corner, whose
+**Undo** puts the Job back where it was. A Job you closed can also be moved back later.
+It runs on your computer only (http://127.0.0.1:5627/, or the next free port), loads nothing from the internet, and
+opens the board already running instead of starting another.
 Its **Run now** button starts the same Run as `gmj run-daily`, in your Apply mode (Assisted and Auto ask first); the
 header says how the latest Run is going or how it ended. Only one Run runs at a time, whoever started it: a second
 one is refused, and a Run whose program was cut off (killed, the computer turned off) shows as interrupted.

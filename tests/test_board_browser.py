@@ -498,3 +498,34 @@ def test_the_result_of_a_move_shows_in_a_notice_in_view_wherever_the_list_is_scr
                 page.close()
         finally:
             browser.close()
+
+
+def test_undo_on_the_notice_puts_a_job_back_where_it_was(app, sample_jobs, board):
+    """board-moves 04: a move before submitting can be undone from its notice; the Undo itself can't."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            row = page.locator(".card").filter(has_text="Acme AI")
+            row.locator(".card-toggle").first.click()
+            options = row.get_by_label("Move to").locator("option")
+            expect(options).to_have_text(["Choose a stage", "Review", "Needs you: I'll apply on their site", "Closed"])
+            row.get_by_label("Move to").select_option(label="Review")
+
+            notice = page.locator("#notices .notice")
+            expect(notice).to_contain_text("Moved Acme AI to Review")
+            expect(page.get_by_role("region", name="Review", exact=True)).to_contain_text("Acme AI")
+            notice.get_by_role("button", name="Undo").click()
+
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+            expect(notice).to_contain_text("Put Acme AI back in Qualified")
+            expect(notice.get_by_role("button", name="Undo")).to_have_count(0)
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "Qualified"

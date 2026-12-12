@@ -88,7 +88,7 @@ def test_a_status_is_one_the_tracker_knows_whatever_its_case(app, sample_jobs):
 
     assert _application(app, uid)["current_status"] == "In Review"
     assert str(refused.value) == ("'Ghosted' is not a status: use one of Applied, In Review, Assessment, Interview, "
-                                  "Info Requested, Offer, Rejected, Withdrawn.")
+                                  "Info Requested, Offer, Rejected, Withdrawn, Offer Accepted, Offer Declined.")
     assert ("status", "Ghosted") not in _timeline(app, uid)
 
 

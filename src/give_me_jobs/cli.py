@@ -401,7 +401,7 @@ def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Keep 
 
 
 @app.command()
-def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Assessment|Interview|Info Requested|Offer|Rejected|Withdrawn"),
+def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Assessment|Interview|Info Requested|Offer|Rejected|Withdrawn|Offer Accepted|Offer Declined"),
            note: str = "", submitted: bool = typer.Option(False, help="Mark an Unconfirmed Application, or a Manual "
                                                                       "Job you applied to yourself, as Submitted "
                                                                       "(--note says what confirms it)")):

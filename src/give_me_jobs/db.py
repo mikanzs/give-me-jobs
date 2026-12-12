@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS applications (
   submission_status TEXT,            -- Submitted | Pending | Failed
   employer_app_id TEXT,
   current_status TEXT,               -- Applied | In Review | Interview | Assessment | Rejected | Offer | Withdrawn
+                                     -- | Offer Accepted | Offer Declined
   follow_up_date TEXT,
   confirmation_evidence TEXT,
   mode TEXT, notes TEXT, updated_at TEXT
@@ -76,12 +77,18 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 ADDED_COLUMNS = {"jobs": {"fit_explanation": "TEXT", "ats_explanation": "TEXT", "found_in_run": "INTEGER",
-                          "cover_letter_state": "TEXT", "cover_letter_required": "INTEGER"},
+                          "cover_letter_state": "TEXT", "cover_letter_required": "INTEGER",
+                          "placed": "TEXT",   # json {stage, notes}: where a Job the Candidate moved came from
+                          "reopen": "TEXT"},  # json {stage, notes, placed}: what reopening a Closed Job restores
                  "runs": {"pid": "INTEGER"}}
 """Columns added after a tracker may already exist: created on open when missing, and nothing else changes."""
 
 SOURCE_PRIORITY = {s: 0 for s in ATS_SOURCES}  # ATS boards beat aggregators (they carry the real apply URL)
 
+
+CHOSEN_STAGES = ("review", "manual")
+"""The stages the Candidate can put a Job in themselves (board-moves 04). A Job's `placed` (where it came from) only
+describes a Job in one of these: moving it anywhere else forgets it, unless the move restores one."""
 
 LOCK_WAIT_SECONDS = 10.0
 """How long a write waits for another writer to finish (SQLite retries the lock in short steps until then)."""
@@ -163,6 +170,8 @@ class Tracker:
     def update_job(self, uid: str, **fields) -> None:
         if not fields:
             return
+        if fields.get("stage") not in (None, *CHOSEN_STAGES) and "placed" not in fields:
+            fields["placed"] = None  # out of a stage the Candidate chose: where it came from no longer applies
         for k, v in list(fields.items()):
             if isinstance(v, (dict, list)):
                 fields[k] = json.dumps(v, ensure_ascii=False)

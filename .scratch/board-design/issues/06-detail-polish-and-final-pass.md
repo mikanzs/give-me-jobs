@@ -14,7 +14,7 @@ See spec: Board design (Cards and detail; Testing Decisions).
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] No posting quote shown twice in the detail
 - [ ] Detector clean or each finding justified in the ticket's Comments

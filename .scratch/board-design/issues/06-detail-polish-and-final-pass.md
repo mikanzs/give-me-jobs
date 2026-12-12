@@ -19,3 +19,12 @@ See spec: Board design (Cards and detail; Testing Decisions).
 - [ ] No posting quote shown twice in the detail
 - [ ] Detector clean or each finding justified in the ticket's Comments
 - [ ] Design check done on all five views
+
+## Comments
+
+- 2026-12-11 (from the 04 and 09 reviews), also do:
+  - "N more in the detail" counts the hidden top items (the explanation keeps the top 3 strengths and 3 lacking), but
+    the detail lists a breakdown by component, so those items cannot be found there by name. Make the two agree: list
+    the top strengths and lacking items in the detail, or word the link as the breakdown it opens, with no number.
+  - A Closed Job's current stop shows in yellow, which reads as "act now". Use a neutral solid stop for Closed (on rows,
+    Latest search and the detail), keeping yellow for what to do next.

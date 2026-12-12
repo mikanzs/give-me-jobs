@@ -8,8 +8,7 @@ from __future__ import annotations
 import os
 import sys
 
-from .. import processes, runs, wording
-from ..db import Tracker
+from .. import processes, wording
 
 LOG = ("logs", "run-now.log")  # in the data folder: what Runs started from the board printed
 
@@ -33,13 +32,10 @@ def start(server, body: dict) -> tuple[int, dict]:
     if body.get("mode") != mode:
         return 409, {"error": f"Your Apply mode is now {wording.apply_mode(mode)}. Look at it again, then press "
                               "Run now."}
-    tracker = Tracker(settings.data_dir / "tracker.db")
-    try:
+    with server.tracker() as tracker:
         running = tracker.running_run()
-    finally:
-        tracker.close()
     if running is not None:
-        return 409, {"error": runs.refusal(running, server.clock())}
+        return 409, {"error": wording.run_refused(running, server.clock())}
     try:
         server.launcher(settings, mode)
     except OSError as e:

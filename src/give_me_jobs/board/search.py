@@ -12,7 +12,7 @@ from ..ats_match import ats_of
 from ..explanation import fit_of
 from . import ats as board_ats
 from . import location
-from .model import _moment, card_key, column, dropped, fit_summary, posted, route
+from .model import _moment, card_key, dropped, fit_summary, placed, posted, route
 
 
 def _row(row, settings, now: datetime, application=None) -> dict:
@@ -30,7 +30,7 @@ def _row(row, settings, now: datetime, application=None) -> dict:
     out["eligibility"] = wording.eligibility(row["eligibility"])
     out["age"] = posted(row["published_at"], now)  # card-glance 03: as its card says it
     out["location_tags"] = location.tags(row)  # card-glance 04: as its card shows them
-    stops = route(column(row, application), row["stage"] == "applied")
+    stops = route(*placed(row, application))
     if stops:
         out["route"] = stops
     return out

@@ -73,6 +73,17 @@ def test_a_failed_run_says_so_with_why(app, board, monkeypatch):
                            "why": "PermissionError: the export is open in another program"}
 
 
+def test_how_a_run_ended_is_said_in_words_never_as_its_code(app, board, monkeypatch):
+    today = date.today()
+    _at(monkeypatch, today, "09:00")
+    run = app.tracker.start_run("dry_run")
+    _at(monkeypatch, today, "09:05")
+    app.tracker.end_run(run, "stopped_early", {})  # a status the board has no word of its own for
+    _clock(board, today, "10:30")
+
+    assert _run(board)["said"] == "Last Run today at 09:00, stopped early at 09:05 · Dry run"
+
+
 def test_a_run_in_progress_says_since_when_and_in_which_apply_mode(workspace, board):
     with another_run(workspace, "dry_run"):
         started = datetime.fromisoformat(_latest(workspace)["started_at"])

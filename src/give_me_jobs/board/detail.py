@@ -308,15 +308,6 @@ def _links(row) -> list[dict]:
 
 
 # ------------------------------------------------- the Job's route, dated like a statement (board-design 09)
-def _stop_at(where: str, sent: bool) -> int:
-    """Which stop of the route a Job in this column is at (see `model.route`)."""
-    if where == model.HIDDEN:
-        return 0
-    if where == "closed":
-        return 4 if sent else 1
-    return model.AT[where][0]
-
-
 def _dated(at: str) -> dict:
     """A stop's date: the day as the board says it, and the time apart."""
     moment = datetime.fromisoformat(at)
@@ -328,11 +319,11 @@ def route(row, application, events: list) -> list[dict]:
     events the tracker recorded. A passed stop is dated by the first event that left the Job at that very stop; the
     current stop by when the Job entered the column it is in. A stop no event puts the Job at (one it skipped, or one
     still ahead) has no date: the detail never invents one."""
-    where, sent = model.column(row, application), row["stage"] == "applied"
+    where, sent = model.placed(row, application)
     reached: dict[int, str] = {}
     for event in events:
-        could = model._could_be_in(event)
-        stops = {_stop_at(c, sent) for c in could} if could else set()
+        could = model.could_be_in(event)
+        stops = {model.stop_at(c, sent) for c in could} if could else set()
         if len(stops) == 1:
             reached.setdefault(stops.pop(), event["at"])
     entered = model.entered(events, where)
@@ -358,8 +349,7 @@ def detail(tracker, settings, row, now) -> dict:
     events = tracker.timeline(row["uid"])
     application = tracker.application(row["uid"])
     out["route"] = route(row, application, events)  # board-design 09
-    sent = application is not None and model.column(row, application) in model.SENT
-    if sent and application["submission_status"] == "Submitted":
+    if model.confirmed(model.column(row, application), application):
         out["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp, as on its row
     out["files"] = files(row, events, settings, now)
     out["timeline"] = timeline(events, now)

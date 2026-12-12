@@ -2,7 +2,7 @@ from pathlib import Path
 
 import yaml
 
-from give_me_jobs.apply.fields import BLOCK, CHECK, FILL, SELECT, SKIP, UPLOAD, Context, Field, resolve
+from give_me_jobs.apply.fields import BLOCK, CHECK, FILL, SELECT, SKIP, UPLOAD, Context, Field, resolve, sensitive
 from give_me_jobs.monitor.email_monitor import classify, linkedin_leads, match_application
 
 EXAMPLE_ANSWERS = Path(__file__).resolve().parents[1] / "profile.example" / "application_answers.yaml"
@@ -110,6 +110,17 @@ def test_pronouns_are_filled_in_once_given_and_otherwise_never_guessed():
     assert resolve(required, given).value == "she/her"
 
 
+def test_pronouns_are_never_sensitive_answered_or_not_and_demographics_always_are():
+    for question in ("Pronouns", "Your pronouns", "What are your pronouns?"):
+        assert not sensitive(question), question
+        for answers in (None, {"identity.pronouns": "she/her"}):
+            for field in (F(question), F(question, required=False),
+                          F(question, tag="select", options=["she/her", "he/him", "Prefer not to say"])):
+                assert not resolve(field, ctx(answers)).sensitive, (question, answers, field)
+    for question in ("Gender", "Race/Ethnicity", "Veteran status", "Do you identify as transgender?"):
+        assert sensitive(question), question
+
+
 YES_NO = {  # a form question -> the answer it reads
     "Do you have a CNPJ?": "work_eligibility.has_cnpj",
     "Do you have an active CNPJ (registered company in Brazil)?": "work_eligibility.has_cnpj",
@@ -140,32 +151,57 @@ def pay(**answers):
     return ctx({f"compensation.{k}": v for k, v in answers.items()})
 
 
-def test_a_salary_number_or_range_uses_the_minimum_and_target_in_their_currency():
+def test_a_salary_number_or_range_uses_the_minimum_and_target_in_their_currency_per_year():
     given = pay(currency="USD", expected_min=60000, expected_target=75000, expected_text="USD 6,000 a month")
 
     assert resolve(F("Minimum expected annual salary (USD)", type="number"), given).value == "60000"
-    assert resolve(F("Desired annual salary", type="number"), given).value == "75000"
-    assert resolve(F("Target salary (USD)", type="number"), given).value == "75000"
-    r = resolve(F("Salary range expectation (per year)"), given)
+    assert resolve(F("Desired annual salary in USD", type="number"), given).value == "75000"
+    assert resolve(F("Target salary (USD per year)", type="number"), given).value == "75000"
+    assert resolve(F("Target yearly compensation, US$", type="number"), given).value == "75000"
+    assert resolve(F("Salary per annum (USD)", type="number"), given).value == "75000"
+    r = resolve(F("Salary range expectation (USD, per year)"), given)
     assert (r.action, r.value, r.sensitive) == (FILL, "USD 60,000 to 75,000 per year", True)
-    assert resolve(F("What is your minimum salary expectation?"), given).value == "USD 60,000 per year"
+    assert resolve(F("What is your minimum yearly salary expectation in dollars?"), given).value == (
+        "USD 60,000 per year")
     assert resolve(F("What are your salary expectations?"), given).value == "USD 6,000 a month"  # asked in words
     assert resolve(F("Salary currency", tag="select", options=["BRL", "EUR", "USD"]), given).value == "USD"
+
+
+def test_a_salary_number_in_portuguese_names_the_year_its_own_way():
+    given = pay(currency="BRL", expected_min=180000, expected_target=220000)
+    assert resolve(F("Pretensão salarial anual (R$)", type="number"), given).value == "220000"
+    assert resolve(F("Pretensão salarial mínima em reais, ao ano", type="number"), given).value == "180000"
+    assert resolve(F("Pretensão salarial máxima anual (R$)", type="number"), given).action == BLOCK
 
 
 def test_a_salary_number_is_never_guessed():
     for answers in ({}, {"currency": "USD"}, {"expected_min": 60000, "expected_target": 75000},
                     {"currency": "USD", "expected_min": 60000}):
-        r = resolve(F("Salary range expectation (per year)"), pay(**answers))
+        r = resolve(F("Salary range expectation (USD, per year)"), pay(**answers))
         assert (r.action, r.sensitive) == (BLOCK, True), answers
-    given = pay(currency="USD", expected_min=60000, expected_target=75000)
-    for question in ("Expected annual salary in BRL", "Desired monthly salary", "Hourly rate expectation"):
-        r = resolve(F(question, type="number"), given)  # another currency, or not per year: not these amounts
+    given = pay(currency="USD", expected_min=60000, expected_target=75000, expected_text="USD 6,000 a month")
+    for question in ("Expected annual salary in BRL", "Desired monthly salary in USD", "Hourly rate expectation (USD)",
+                     "Desired annual salary",  # no currency named
+                     "Target salary (USD)",  # no period named
+                     "Salary range expectation (per year)", "What is your minimum salary expectation?",
+                     "Maximum annual salary (USD)", "What is the max yearly salary you expect, in USD?",
+                     "Expected salary per year in Canadian dollars"):  # USD and CAD both read: not sure which
+        r = resolve(F(question, type="number"), given)
+        assert (r.action, r.sensitive) == (BLOCK, True), question
+    for question in ("Salary range expectation (per year)", "What is your minimum salary expectation?",
+                     "Target salary (USD)", "Maximum annual salary (USD)"):  # a range or an amount, in a text field
+        r = resolve(F(question), given)
         assert (r.action, r.sensitive) == (BLOCK, True), question
     assert resolve(F("Salary currency"), pay()).action == BLOCK
 
 
-def test_years_of_product_experience_come_from_the_answer_and_else_from_the_cv_dates():
+def test_years_of_product_experience_come_from_the_cv_dates_and_else_from_the_answer():
     asked = F("How many years of product management experience do you have?")
-    assert resolve(asked, ctx()).value == "6"  # unanswered: the CV's dates
-    assert resolve(asked, ctx({"identity.years_pm_experience": 9})).value == "9"
+    assert resolve(asked, ctx()).value == "6"  # the CV's dates
+    assert resolve(asked, ctx({"identity.years_pm_experience": 9})).value == "6"  # the CV wins over the answer
+    no_dates = ctx({"identity.years_pm_experience": 9})
+    no_dates.years_pm = 0  # the CV gives no figure
+    assert resolve(asked, no_dates).value == "9"
+    neither = ctx()
+    neither.years_pm = 0
+    assert resolve(asked, neither).action == BLOCK  # never "0 years": the form waits

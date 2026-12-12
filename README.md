@@ -7,23 +7,25 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 |---|---|---|
 | 1. Is my CV good enough? | Checks 3 things separately: parsing (layout), the ATS match (an estimate, ±10), qualifications. From that same ATS match it decides to **use your CV as it is, lightly optimise it, write a custom CV or ask for your review**, builds a tailored DOCX only when it helps, and shows the match before → after | `gmj cv check [job]` · `gmj cv tailor <job>` |
 | 2. Daily international jobs | Greenhouse/Lever/Ashby/Workable/SmartRecruiters boards + Remotive, RemoteOK, Himalayas, Jobicy (LATAM), Get on Board, Jobspresso, Product Jobs Anywhere, and Working Nomads (off by default: few LATAM jobs). Filters by title, freshness and **real Brazil/LATAM eligibility**, then scores 0-100 with your weights | `gmj discover` |
-| 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template. Each letter is a **draft until you approve it** (in the Job's card on the board, or the terminal): only an approved letter is ever sent; a dry run may preview a draft | automatic · `gmj cover-letter show\|approve\|rewrite\|drop <job>` |
+| 3. Cover letters | Only when the form requires one, fit ≥ 85, or there's a strong product link. Follows your cover-letter template. Each letter is a **draft until you approve it** (in the Job's detail on the board, or the terminal): only an approved letter is ever sent; a dry run may preview a draft | automatic · `gmj cover-letter show\|approve\|rewrite\|drop <job>` |
 | 4. Apply | Fills the form in a real browser; stops on CAPTCHAs, logins and unknown/sensitive questions; "submitted" only with a confirmation | `gmj apply <job> --mode dry_run\|assisted\|auto` |
 | 5. Monitor | Read-only email (confirmations, rejections, interviews, assessments), closed postings, follow-up dates, XLSX tracker | `gmj monitor` · `gmj export` |
 | 6. Interviews | Prep pack (requirements, honest gaps, STAR story map, likely questions), interactive mock interviews with rubric feedback, take-home/presentation scaffolds | `gmj interview prep\|mock\|case <job>` |
 
 `gmj run-daily` chains everything; `gmj schedule install` runs it on weekdays at 09:00 (Brazil time) plus a Monday weekly review.
-`gmj ui` opens the Job board in your browser: every Job in a column before or after submitting, with its scores, what
-it needs from you and how long ago things happened. It runs on your computer only (http://127.0.0.1:5627/, or the next
+`gmj ui` opens the Job board in your browser, laid out like a departures list: every Job is a row with its scores, its
+route of stages (Found, Qualified, Ready, Sent, then an outcome), what it needs from you and how long ago things
+happened. A yellow band on top names the next Job that Needs you, and the list of stages, before and after submitting,
+filters the rows. It runs on your computer only (http://127.0.0.1:5627/, or the next
 free port), loads nothing from the internet, and opens the board already running instead of starting another.
 Its **Run now** button starts the same Run as `gmj run-daily`, in your Apply mode (Assisted and Auto ask first); the
 header says how the latest Run is going or how it ended. Only one Run runs at a time, whoever started it: a second
 one is refused, and a Run whose program was cut off (killed, the computer turned off) shows as interrupted.
 Its Latest search tab ranks the Jobs the most recent Run found first by Fit score, with the filtered-out ones and why
-at the bottom; pick an earlier Run to compare, and open any row to see its card.
+at the bottom; pick an earlier Run to compare, and open any row to see its detail.
 Its Preferences page edits how the agent searches, applies and schedules, the AI option and the Fit weights, saving
 only to `config/settings.local.yaml` (a schedule change re-installs the scheduled tasks); secrets show only as set or
-missing. Hidden columns and the sort order are remembered in your browser. Your Application answers are edited there
+missing. Hidden stages and the sort order are remembered in your browser. Your Application answers are edited there
 too and saved only to your own `profile/application_answers.yaml`: an empty one stays unknown, and sensitive ones (work
 authorization, sponsorship, nationality, relocation, contract type, compensation, consents) are marked and never
 suggested.

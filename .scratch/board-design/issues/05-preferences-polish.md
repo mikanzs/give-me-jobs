@@ -16,7 +16,7 @@ See spec: Board design (Preferences).
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] One control style for every field, light and dark
 - [ ] Companies to watch usable at 390 wide

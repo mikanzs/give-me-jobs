@@ -11,6 +11,7 @@ from typing import Optional
 import typer
 
 from . import __version__
+from .actions import STATUSES
 from .config import load_settings
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Autonomous, guard-railed job search for remote Product roles open to Brazil/LATAM.")
@@ -401,7 +402,7 @@ def answer(qid: int, text: str, remember: bool = typer.Option(False, help="Keep 
 
 
 @app.command()
-def status(uid: str, new_status: str = typer.Argument(..., help="Applied|In Review|Assessment|Interview|Info Requested|Offer|Rejected|Withdrawn"),
+def status(uid: str, new_status: str = typer.Argument(..., help="|".join(STATUSES)),
            note: str = "", submitted: bool = typer.Option(False, help="Mark an Unconfirmed Application, or a Manual "
                                                                       "Job you applied to yourself, as Submitted "
                                                                       "(--note says what confirms it)")):

@@ -765,6 +765,16 @@
         "purpose": "A row that just moved stage during a live refresh."
       },
       {
+        "name": "refused-ring",
+        "value": "0 0 0 1px var(--warn)",
+        "purpose": "For 2.5 s, the row whose move was refused."
+      },
+      {
+        "name": "notice",
+        "value": "0 12px 28px rgb(0 0 0 / .18)",
+        "purpose": "A notice in the corner: the result of a move."
+      },
+      {
         "name": "selected-inset",
         "value": "inset 0 0 0 1.5px var(--sign-edge)",
         "purpose": "The selected stage or Preferences section: ink edge on yellow in light, yellow in dark."
@@ -953,7 +963,7 @@
       },
       {
         "name": "The Flat Rows Rule",
-        "body": "Rows, sections, the band and the rail never cast shadows. Only layers above the page (dialogs, the detail window, the stuck Save bar) do.",
+        "body": "Rows, sections, the band and the rail never cast shadows. Only layers above the page (dialogs, the detail window, the stuck Save bar, a notice) do.",
         "section": "elevation"
       }
     ],

@@ -12,6 +12,8 @@ import pytest
 from give_me_jobs.llm import UNTRUSTED_NOTE
 from helpers import NOT_SIGNED_IN, ROOT, USAGE_LIMIT, FakeClaude, gmj, jobs_file, result
 
+pytestmark = pytest.mark.slow  # runs `gmj` as a program
+
 HIGH_SCORE = json.dumps({"scores": {"pm_responsibilities": 24, "experience_seniority": 19, "technical_domain": 18,
                                     "ai_data_software": 14, "company_strategy": 9, "language_collaboration": 9},
                          "top_reasons": ["owns an AI agent platform"], "risks": [], "unmet_mandatory": [],

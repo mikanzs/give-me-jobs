@@ -40,9 +40,12 @@ def load_env(path: Path) -> None:
 EXAMPLE_PROFILE_DIR = "profile.example"  # the fictional example candidate: documentation and tests only
 
 
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml's safe reader when installed: much faster
+
+
 def _load_yaml(path: Path) -> Any:
     with open(path, encoding="utf-8") as fh:
-        return yaml.safe_load(fh) or {}
+        return yaml.load(fh, Loader=_SAFE_LOADER) or {}
 
 
 def _load_optional_yaml(path: Path) -> Any:
@@ -73,6 +76,7 @@ class Schedule:
 
 
 MAX_AGE_DAYS = 14  # search.max_age_days: an older posting is filtered out, unless it has no date
+EXPIRE_AFTER_DAYS = 30  # search.expire_after_days: a tracked Job not applied to closes as Expired past this age
 MAX_PER_DAY = 5  # apply.max_per_day: the most applications auto mode submits in a day
 FOLLOW_UP_DAYS = 10  # monitor.follow_up_business_days: when to follow up on an Application with no Response
 
@@ -113,6 +117,11 @@ class Settings:
                         weekly_day=str(self.get("schedule.weekly_day", default.weekly_day)),
                         weekly_time=str(self.get("schedule.weekly_time", default.weekly_time)),
                         timezone=str(self.get("schedule.timezone", default.timezone)))
+
+    @property
+    def expire_after_days(self) -> int:
+        """How old a tracked Job's posting gets, in days, before a Run closes it as Expired (if not applied to)."""
+        return int(self.get("search.expire_after_days", EXPIRE_AFTER_DAYS))
 
     @property
     def max_age_days(self) -> int:

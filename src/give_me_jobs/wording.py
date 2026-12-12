@@ -79,11 +79,12 @@ SUBMISSIONS = {"Submitted": "Submitted", "Pending": "Unconfirmed", "Failed": "No
 APPLICATION_STATUSES = {"Applied": "No Response yet", "Unconfirmed": "Unconfirmed", "In Review": "In review",
                         "Assessment": "Assessment", "Interview": "Interview",
                         "Info Requested": "Information requested", "Offer": "Offer", "Rejected": "Rejected",
-                        "Withdrawn": "Withdrawn by you"}
+                        "Withdrawn": "Withdrawn by you", "Offer Accepted": "Offer accepted",
+                        "Offer Declined": "Offer declined"}
 """Where an Application stands (its current status, as the tracker stores it), in the glossary's words: the one map
 every Candidate-facing line words a status from."""
 RESPONSES = ("In Review", "Assessment", "Interview", "Info Requested")  # a Response neither an Offer nor an ending
-ENDINGS = ("Rejected", "Withdrawn")  # how a sent Application ended (Closed)
+ENDINGS = ("Rejected", "Withdrawn", "Offer Accepted", "Offer Declined")  # how a sent Application ended (Closed)
 
 
 def status(code: str | None) -> str:

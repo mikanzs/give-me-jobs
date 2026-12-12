@@ -1,3 +1,4 @@
+import functools
 import ipaddress
 import json
 import os
@@ -205,6 +206,13 @@ def scheduler(tmp_path_factory):
     return FakeScheduler(tmp_path_factory.mktemp("scheduler") / "bin")
 
 
+@functools.cache
+def _path_without_claude(path: str) -> list[str]:
+    """The PATH folders that hold no `claude`, worked out once per PATH: looking in every folder for every test cost
+    a few hundred stat calls each time."""
+    return [d for d in path.split(os.pathsep) if not (d and shutil.which("claude", path=d))]
+
+
 @pytest.fixture()
 def workspace(tmp_path, monkeypatch, scheduler):
     """A throwaway project: shared config, the example candidate as its profile, and an empty data dir.
@@ -222,8 +230,7 @@ def workspace(tmp_path, monkeypatch, scheduler):
     monkeypatch.setenv("GMJ_HOME", str(tmp_path))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     # No real Claude Code in tests: drop every PATH folder holding a `claude`; tests that need one add a fake
-    path = os.environ.get("PATH", "").split(os.pathsep)
-    path = [d for d in path if not (d and shutil.which("claude", path=d))]
+    path = _path_without_claude(os.environ.get("PATH", ""))
     # No real Task Scheduler or crontab either: the fake scheduler comes first on PATH
     monkeypatch.setenv("PATH", os.pathsep.join([str(scheduler.folder), *path]))
     return tmp_path

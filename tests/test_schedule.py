@@ -13,6 +13,8 @@ import pytest
 
 from helpers import fake_executable, gmj, offline
 
+pytestmark = pytest.mark.slow  # runs `gmj` as a program
+
 windows_only = pytest.mark.skipif(platform.system() != "Windows", reason="Task Scheduler exists only on Windows")
 
 

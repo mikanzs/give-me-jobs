@@ -24,7 +24,7 @@ Candidate.
 Run `gmj` through uv: `uv run gmj doctor` · `uv run gmj run-daily` · `uv run gmj jobs` · `uv run gmj show <id>` ·
 `uv run gmj cv check <id>` · `uv run gmj cv tailor <id>` · `uv run gmj apply <id> --mode assisted` ·
 `uv run gmj pending` · `uv run gmj answer <qid> "…" --remember` · `uv run gmj report --weekly` ·
-`uv run gmj interview prep|mock|case <id>` · `uv run gmj ui` (the Job board, loopback only). Tests: `uv sync --extra dev` once, then `uv run pytest -q`.
+`uv run gmj interview prep|mock|case <id>` · `uv run gmj ui` (the Job board, loopback only). Tests: `uv sync --extra dev` once, then `uv run pytest -q -n auto` (all, in parallel, about a minute); `-m "not browser and not slow"` skips the browser and subprocess tests.
 
 ## Agent skills
 

@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from . import answers, ats_match, cover_letter, freshness, records, wording
-from .actions import Actions
+from .actions import EXPIRED, Actions, placement
 from .apply import engine
 from .apply.fields import Context
 from .cover_letter import generate as gen_cover, needed as cover_needed
@@ -28,6 +28,13 @@ from .textutil import add_business_days, days_old, fold, today
 log = logging.getLogger("gmj")
 
 LETTER_WAITS = "materials ready, not sent: the Cover letter is a draft waiting for your approval"
+
+
+def _brought_back(events) -> bool:
+    """Whether the Candidate put a Job back after a Run closed it as Expired (board-moves 06)."""
+    expired_at = max((i for i, e in enumerate(events)
+                      if e["kind"] == "closed" and (e["detail"] or "").startswith(EXPIRED)), default=None)
+    return expired_at is not None and any(e["kind"] == "put_back" for e in events[expired_at + 1:])
 
 
 class App:
@@ -125,7 +132,9 @@ class App:
                     notes.append(records.VERIFY_HIRING.write(eligibility=wording.eligibility(el.status)))
                 if fit.unmet_mandatory:
                     notes.append("unmet mandatory: " + "; ".join(fit.unmet_mandatory[:3]))
-            if stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED:  # it stays as far as it got
+            got_further = stage == "qualified" and j["stage"] in freshness.PAST_QUALIFIED  # it stays as far as it got
+            chosen = placement(j) is not None and stage != "filtered_out"  # board-moves 04: the Candidate chose it
+            if got_further or chosen:
                 stage, notes = j["stage"], [j["notes"]] if j["notes"] else []
             ats = self.assessment.match(self.llm, j) if past_prefilter and el.status != "INELIGIBLE" else None
             if ats:
@@ -407,6 +416,28 @@ class App:
             self.tracker.update_job(uid, stage="manual", notes=res.detail)
         self.tracker.commit()
 
+    # ----------------------------------------------------------------- expiry (board-moves 06)
+    NOT_APPLIED = ("low_fit", "review", "qualified", "prepared", "blocked", "manual")  # stages an old Job closes from
+
+    def expire(self) -> list[str]:
+        """Closes, as Expired, every tracked Job not applied to whose posting is older than the Candidate's limit
+        (`search.expire_after_days`); a Job with no posting date is aged from when it was found. It can be put back
+        from Closed. Returns the uids it closed."""
+        limit, closed = self.s.expire_after_days, []
+        timelines = self.tracker.timelines()
+        for j in self.tracker.jobs(stage=list(self.NOT_APPLIED)):
+            if _brought_back(timelines.get(j["uid"], [])):
+                continue  # the Candidate put it back after it expired: it stays until they close it
+            posted = days_old(j["published_at"])
+            age = posted if posted is not None else days_old(j["discovered_at"])
+            if age is None or age <= limit:
+                continue
+            said = f"{EXPIRED}, {'posted' if posted is not None else 'found'} {age} days ago"
+            self.actions.close(j["uid"], EXPIRED, said)
+            closed.append(j["uid"])
+        self.tracker.commit()
+        return closed
+
     # ----------------------------------------------------------------- monitor
     def monitor(self) -> dict:
         out = {"email": email_monitor.run(self.s, self.tracker, self.llm)}
@@ -419,7 +450,7 @@ class App:
                     if not any(url in k for k in known):
                         fh.write(f"{today()},{url}\n")
         if self.s.get("monitor.liveness_check", True):
-            tracked = self.tracker.jobs(stage=["qualified", "review", "prepared", "blocked"])
+            tracked = self.tracker.jobs(stage=["qualified", "review", "prepared", "blocked", "manual"])
             out["closed"] = liveness.refresh(self.tracker, tracked)
         self.tracker.commit()
         return out

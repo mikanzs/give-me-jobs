@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
 from .. import cover_letter, records, wording
-from ..actions import BY_YOU, NOT_INTERESTED
+from ..actions import BY_YOU, EXPIRED, NOT_INTERESTED
 from ..cv import ats as cv_ats
 from ..cv.ats import decision_words
 from ..explanation import GAP_WORDS, METHOD_WORDS, fit_of
@@ -143,6 +143,8 @@ def _status(detail: str) -> str:
 def _closed(detail: str) -> str:
     if detail.strip() == NOT_INTERESTED:
         return "Closed: you're not interested"
+    if detail.startswith(EXPIRED):  # "expired, posted 31 days ago"
+        return f"Closed: {detail.strip()}"
     return f"Closed: the posting was taken down ({detail})" if detail else "Closed: the posting was taken down"
 
 
@@ -153,6 +155,15 @@ def _drafted(detail: str) -> str:
         return "The AI drafted an answer, checked against your Fact bank"
     return f'The AI drafted an answer to "{question}", checked against your Fact bank'
 
+
+PLACES = {"qualified": "Qualified", "review": "Review", "prepared": "Ready", "blocked": "Blocked",
+          "manual": "Manual: you apply on the employer's site yourself", "low_fit": "Low fit"}
+"""A stage the Candidate moved a Job to, or put it back in, as its timeline says it."""
+
+
+def _place(stage: str) -> str:
+    """Where the Candidate moved a Job, in plain words: never the stored stage code."""
+    return PLACES.get(stage.strip()) or wording.stage(stage.strip())
 
 EVENTS = {  # each kind of timeline event, in plain words, from its stored detail
     "discovered": lambda detail: f"Found on {_found_on(detail)}",
@@ -166,6 +177,8 @@ EVENTS = {  # each kind of timeline event, in plain words, from its stored detai
     "answered": lambda detail: f'You answered a Pending question: "{detail}"',
     "unblocked": lambda detail: "Every Pending question answered: back to Qualified",
     "closed": _closed,
+    "moved_by_you": lambda detail: f"You moved it to {_place(detail)}",  # board-moves 04
+    "put_back": lambda detail: f"You put it back in {_place(detail)}",
     # Cover letter approval (job-board 08)
     "letter_held": lambda detail: "Not sent: the Cover letter is a draft waiting for your approval",
     "letter_approved": lambda detail: "You approved the Cover letter",

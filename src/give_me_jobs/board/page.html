@@ -67,7 +67,6 @@
     align-items: start;
   }
   #problem { color: var(--bad); }
-  #notice { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; }
   dialog {
     border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
     width: min(460px, calc(100vw - 32px)); padding: 16px;
@@ -426,8 +425,12 @@
     grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; text-align: right; font-size: var(--step--1);
     color: var(--bad); text-wrap: pretty;
   }
-  #run-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
-  #run-ask-said { margin: 0 0 var(--space-3); }
+  #run-ask-title, #not-interested-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
+  #run-ask-said, #not-interested-ask-said { margin: 0 0 var(--space-3); }
+  #not-interested-ask-close { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .not-interested, .apply-yourself { justify-self: start; min-height: var(--target); color: var(--muted); }
+  .not-interested:hover, .apply-yourself:hover { color: var(--ink); border-color: var(--muted); }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
   #run-ask-start { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
   #run-ask-start:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
   @media (max-width: 600px) {
@@ -563,11 +566,40 @@
     background: var(--sign); color: var(--sign-ink); box-shadow: inset 0 0 0 1.5px var(--sign-edge);
   }
   .stage:focus-visible { outline-offset: -3px; }
-  body.dragging .stage[data-stage]:not([data-stage="open"]) { box-shadow: inset 0 0 0 1px var(--future-line); }
+  /* board-moves 02: while a row is dragged, the stages it can go to are hinted, the others dimmed (they take no drop) */
+  body.dragging .stage.can-take { box-shadow: inset 0 0 0 1px var(--future-line); }
+  body.dragging .stage.cannot-take { color: var(--rail-muted); cursor: no-drop; }
+  body.dragging .stage.cannot-take .stage-count { color: var(--rail-muted); background: none; }
   .stage.drop-target, .stage.drop-target:hover { box-shadow: inset 0 0 0 2px var(--ink); background: var(--chip); }
 
   #departures { container-type: inline-size; min-width: 0; padding: var(--space-4) var(--gutter) 0; }
-  #notice { margin: 0 0 var(--space-3); }
+  /* board-moves 03: the result of a move, in a notice above the page in the corner (along the bottom on a phone), in
+     view wherever the list is scrolled. A layer above the page: DESIGN.md's Notice shadow. */
+  #notices {
+    position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 40; display: grid; gap: var(--space-2);
+    width: min(420px, calc(100vw - 2 * var(--space-4))); pointer-events: none;
+  }
+  .notice {
+    pointer-events: auto; display: flex; align-items: center; gap: var(--space-2); margin: 0;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    background: var(--row); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--ink);
+    border-radius: var(--radius); box-shadow: 0 12px 28px rgb(0 0 0 / .18);
+  }
+  .notice.refused { background: var(--warn-bg); border-color: var(--warn); color: var(--ink); }
+  .notice .notice-text { flex: 1; min-width: 0; }
+  .notice button { min-height: var(--target); flex: none; }
+  .notice .notice-close { width: var(--target); padding: 0; border-color: transparent; }
+  .notice .notice-close svg { width: 16px; height: 16px; fill: currentColor; }
+  .notice .notice-undo { font-weight: 700; padding: 0 var(--space-3); }
+  .card.refused-here { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }  /* DESIGN.md: Refused row ring */
+  @media (max-width: 720px) {
+    #notices { right: var(--space-2); left: var(--space-2); bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+      width: auto; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .notice { animation: notice-in 160ms var(--ease-out); }
+    @keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
+  }
   /* the role takes what the fixed columns leave, so it and its meta line read on one line each */
   .list-head, .card {
     display: grid; column-gap: 10px;
@@ -631,6 +663,10 @@
     color: var(--muted);
   }
   .card .more .move-to { display: grid; gap: var(--space-1); margin: 0 0 var(--space-2); }
+  .card .more .move-to .unmovable {
+    margin: 0; font-size: var(--step--1); font-weight: normal; letter-spacing: 0; text-transform: none;
+    color: var(--muted);
+  }
   .card .more .move-to select {
     width: 100%; min-height: var(--target); font: inherit; font-size: var(--step-0); font-weight: normal;
     letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--row);
@@ -1277,7 +1313,6 @@
   <div class="board">
     <nav id="stages" aria-label="Stages"></nav>
     <div id="departures">
-      <p id="notice" role="alert" hidden></p>
       <div class="list-head" aria-hidden="true">
         <span>Company</span><span>Role</span><span>Fit</span><span>ATS</span><span>Route</span><span>Status</span>
       </div>
@@ -1290,6 +1325,10 @@
     </div>
   </div>
 </main>
+<div id="notices" aria-live="polite"></div>  <!-- board-moves 03: the result of a move, in the corner -->
+<template id="close-icon">  <!-- board-moves 03: a notice's close button, the detail's cross -->
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+</template>
 <template id="open-arrow">  <!-- board-design 08: the sign's "Open" -->
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11h12.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg>
 </template>
@@ -1321,6 +1360,14 @@
   <div class="choices">
     <button id="ask-send" type="button">Move</button>
     <button id="ask-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
+<dialog id="not-interested-ask" aria-labelledby="not-interested-ask-title" aria-describedby="not-interested-ask-said">  <!-- board-moves 05 -->
+  <p id="not-interested-ask-title"></p>
+  <p id="not-interested-ask-said">It won't be applied to. You can undo this from Closed.</p>
+  <div class="choices">
+    <button id="not-interested-ask-close" type="button">Close it</button>
+    <button id="not-interested-ask-keep" type="button">Keep it</button>
   </div>
 </dialog>
 <dialog id="run-ask" aria-labelledby="run-ask-title" aria-describedby="run-ask-said">  <!-- board-design 02 -->
@@ -1560,6 +1607,52 @@ function renderCard(card, where) {
   return node;
 }
 
+/* board-moves 05: "Not interested" closes a Job not applied to, after asking; the same move a drop on Closed makes,
+   with not interested already chosen, and its notice offers Undo. Shown only where the row can close that way. */
+const BEFORE_SUBMITTING = ["qualified", "review", "ready", "needs_you", "hidden"];
+const notInterestedAsk = document.getElementById("not-interested-ask");
+let askedAbout = null;  // the row the confirmation asks about
+
+function notInterestedButton(card, where) {
+  if (!BEFORE_SUBMITTING.includes(where) || !(card.moves || []).includes("closed")) return null;
+  const button = el("button", "not-interested", "Not interested");
+  button.type = "button";
+  button.addEventListener("click", event => { event.stopPropagation(); askNotInterested(card); });
+  return button;
+}
+
+/* board-moves 07: "I'll apply myself" makes a Job already waiting in Needs you (Blocked, or its Cover letter a draft)
+   the Candidate's to apply to on the employer's site. Undoable from its notice, so nothing is asked first. */
+function applyYourselfButton(card) {
+  if (!card.apply_yourself) return null;
+  const button = el("button", "apply-yourself", "I'll apply myself");
+  button.type = "button";
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    const detail = document.getElementById("detail");
+    if (detail.open) detail.close();
+    move({card: card.key, apply_yourself: true}, `Apply to ${card.company} yourself`);
+  });
+  return button;
+}
+
+function askNotInterested(card) {
+  askedAbout = card;
+  document.getElementById("not-interested-ask-title").textContent = `Close ${card.company} – ${card.title}?`;
+  notInterestedAsk.showModal();
+  document.getElementById("not-interested-ask-keep").focus();
+}
+
+document.getElementById("not-interested-ask-keep").addEventListener("click", () => notInterestedAsk.close());
+document.getElementById("not-interested-ask-close").addEventListener("click", () => {
+  const card = askedAbout;
+  notInterestedAsk.close();
+  const detail = document.getElementById("detail");
+  if (detail.open) detail.close();
+  if (card) move({card: card.key, to: "closed", ended: "not_interested"}, `Close ${card.company}`);
+});
+notInterestedAsk.addEventListener("close", () => { askedAbout = null; });
+
 /* board-design 04: what an expanded row adds, kept short. First "Move to" with the row's own facts (its Response,
    follow-up, the posting date when the row shows when it was sent, the time in its stage), then why its Fit score is
    what it is (the two strongest strengths and the first lacking item, the rest in the detail), then its ATS match. A
@@ -1569,13 +1662,17 @@ const REASONS_SHOWN = {strengths: 2, lacking: 1};
 function moreOf(card, where, age, reasonShown) {
   const more = el("div", "more");
   const act = el("div", "more-act");
-  if (where !== "hidden") act.append(moveControl(card, where));
+  act.append(moveControl(card, where));  /* board-moves 04: Low fit rows can move too (or say why they can't) */
   if (card.reason && !reasonShown) act.append(el("div", "reason", card.reason));
   if (card.response) act.append(el("div", "line", `Response: ${card.response}`));
   if (card.follow_up && !card.follow_up.due) act.append(el("div", "line", card.follow_up.text));
   if (card.sent && card.sent !== age) act.append(el("div", "line", card.sent));
   if (card.posted && card.sent && card.sent === age) act.append(posted(card.posted));  /* card-glance 03 */
   if (card.in_column) act.append(el("div", "line", card.in_column));
+  const yours = applyYourselfButton(card);  /* board-moves 07 */
+  if (yours) act.append(yours);
+  const notInterested = notInterestedButton(card, where);  /* board-moves 05 */
+  if (notInterested) act.append(notInterested);
   if (act.childElementCount) more.append(act);
   const why = reasonsOf(card);
   if (why) more.append(why);
@@ -1611,15 +1708,32 @@ function reasonsOf(card) {  /* "Why 91": + two strengths, − one lacking item, 
 
 /* board-design: "Move to", the way to move a row without dragging it (keyboard, touch screen): the same move a drop
    asks for, so a move that needs one more thing still asks for it. */
+/* board-moves 04: where a move can go: the stages, then back behind the toggle (only a Job moved out of Low fit). */
+function moveTargets() {
+  return [...(latest ? latest.columns : []), {key: "hidden", name: "Low fit"}];
+}
+
+function targetLabel(target, where) {  // Needs you, from before submitting, means applying yourself
+  const before = BEFORE_SUBMITTING.includes(where) && where !== "needs_you";
+  return target.key === "needs_you" && before ? "Needs you: I'll apply on the employer's site" : target.name;
+}
+
 function moveControl(card, where) {
+  const can = card.moves || [];
+  if (!can.length) {  // board-moves 02: a row that can't move says why, in place of the menu
+    const box = el("div", "move-to", "Move to");
+    box.append(el("p", "unmovable", card.unmovable || "This row can't be moved."));
+    return box;
+  }
   const label = el("label", "move-to", "Move to");
   const select = el("select");
   select.append(Object.assign(el("option", null, "Choose a stage"), {value: ""}));
-  for (const column of (latest ? latest.columns : []).filter(c => c.key !== where)) {
-    select.append(Object.assign(el("option", null, column.name), {value: column.key}));
+  for (const target of moveTargets().filter(t => can.includes(t.key))) {
+    select.append(Object.assign(el("option", null, targetLabel(target, where)), {value: target.key}));
   }
   select.addEventListener("change", () => {
-    const to = latest.columns.find(c => c.key === select.value);
+    const to = moveTargets().find(c => c.key === select.value);
+    select.value = "";  // the menu shows where the row is going, never a move that didn't happen
     if (to) move({card: card.key, to: to.key}, `Move ${card.company} to ${to.name}`);
   });
   label.append(select);
@@ -1691,6 +1805,7 @@ function renderStages(columns) {
     items.push(group);
   }
   nav.replaceChildren(...items);
+  if (dragged) markStages(dragged.moves);  // a live refresh mid-drag keeps the marks
   const again = focused && nav.querySelector(`[data-stage="${CSS.escape(focused.dataset.stage)}"]`);
   if (again) again.focus({preventScroll: true});
 }
@@ -1869,12 +1984,17 @@ function renderHidden(hidden) {
   toggle.textContent = `${showHidden ? "Hide" : "Show"} ${hidden.name.toLowerCase()} (${hidden.cards.length})`;
   toggle.setAttribute("aria-expanded", String(showHidden));
   box.hidden = !showHidden;
-  box.replaceChildren(...hidden.cards.map(card => renderCard(card, "hidden")));
+  box.replaceChildren(...hidden.cards.map(card => Object.assign(renderCard(card, "hidden"),
+                                                                {draggable: Boolean(card.moves && card.moves.length)})));
 }
 
 let latest = null;
 
-const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail"];  // what in a card can hold the focus
+function allRows() {  /* every row the board drew: in the stages, and behind the toggle */
+  return latest ? [...latest.columns.flatMap(c => c.cards), ...latest.hidden.cards] : [];
+}
+
+const CARD_CONTROLS = [".card-toggle", ".open-detail", ".move-to select", ".more-in-detail", ".not-interested", ".apply-yourself"];  // what in a card can hold the focus
 
 function focusedCard() {  /* card-glance 01: the card whose control has the focus, and which control, if any */
   const active = document.activeElement;
@@ -2124,6 +2244,14 @@ function renderDetail(detail) {
   const links = renderLinks(detail.links);
   if (detail.confirmed) links.append(el("span", "stamp", "Confirmed"));  /* only where a confirmation was observed */
   summary.push(links);
+  const row = allRows().find(c => c.key === detailKey);
+  const where = row && (latest.columns.find(c => c.cards.includes(row)) || {key: "hidden"}).key;
+  const buttons = row ? [applyYourselfButton(row), notInterestedButton(row, where)].filter(Boolean) : [];
+  if (buttons.length) {  /* board-moves 05 and 07 */
+    const actions = el("div", "detail-actions");
+    actions.append(...buttons);
+    summary.push(actions);
+  }
   document.getElementById("detail-summary").replaceChildren(...summary);
   const parts = [renderEligibility(detail.eligibility)];
   if (detail.questions && detail.questions.length) parts.unshift(renderQuestions(detail));  /* job-board 07 */
@@ -2198,7 +2326,10 @@ function renderQuestion(card, q) {
   return box;
 }
 
+let detailKey = null;  // the row the detail is open for
+
 async function openDetail(key, at) {  /* at: the id of the part to open it at (06: "N more" opens at "Why N") */
+  detailKey = key;
   const dialog = document.getElementById("detail");
   document.getElementById("detail-title").replaceChildren();
   document.getElementById("detail-summary").replaceChildren();
@@ -2222,7 +2353,7 @@ document.querySelector("main").addEventListener("click", event => {  /* card-gla
   if (!card || !card.dataset.key) return;
   if (event.target.closest(".open-detail")) openDetail(card.dataset.key);
   else if (event.target.closest(".more-in-detail")) openDetail(card.dataset.key, "detail-why");  /* 04, 06 */
-  else if (!event.target.closest(".move-to, a")) toggleCard(card);  // the toggle button's Enter and Space click too
+  else if (!event.target.closest(".move-to, a, .not-interested, .apply-yourself")) toggleCard(card);  // the toggle button's Enter and Space click too
 });
 document.getElementById("detail-close").addEventListener("click", () => document.getElementById("detail").close());
 
@@ -2237,7 +2368,16 @@ let dragged = null;  // the row being dragged: its key and the stage it came fro
 
 function dropStage(event) {
   const stage = event.target.closest && event.target.closest("#stages .stage");
-  return dragged && stage && stage.dataset.stage !== ALL_OPEN && stage.dataset.stage !== dragged.from ? stage : null;
+  return dragged && stage && dragged.moves.includes(stage.dataset.stage) ? stage : null;
+}
+
+function markStages(moves) {  // board-moves 02: hint the stages the dragged row can go to, dim the others
+  for (const stage of document.querySelectorAll("#stages .stage[data-stage]")) {
+    const key = stage.dataset.stage;
+    if (key === ALL_OPEN) continue;
+    stage.classList.toggle("can-take", !!moves && moves.includes(key));
+    stage.classList.toggle("cannot-take", !!moves && !moves.includes(key));
+  }
 }
 
 function clearTargets() {
@@ -2248,13 +2388,16 @@ function dragDone() {
   dragged = null;
   document.body.classList.remove("dragging");
   clearTargets();
+  markStages(null);
 }
 
 document.addEventListener("dragstart", event => {
-  const card = event.target.closest && event.target.closest('#groups .card[draggable="true"]');
+  const card = event.target.closest && event.target.closest('#groups .card[draggable="true"], #hidden-cards .card[draggable="true"]');
   if (!card) return;
-  dragged = {key: card.dataset.key, from: card.dataset.column};
+  const row = allRows().find(c => c.key === card.dataset.key);
+  dragged = {key: card.dataset.key, from: card.dataset.column, moves: (row && row.moves) || []};
   document.body.classList.add("dragging");
+  markStages(dragged.moves);
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData("text/plain", card.querySelector(".company").textContent);
 });
@@ -2271,7 +2414,7 @@ document.addEventListener("drop", event => {
   const stage = dropStage(event);
   if (!stage) return;
   event.preventDefault();
-  const card = latest.columns.flatMap(c => c.cards).find(c => c.key === dragged.key);
+  const card = allRows().find(c => c.key === dragged.key);
   const to = latest.columns.find(c => c.key === stage.dataset.stage);
   dragDone();
   if (!card || !to) return load();  // the board changed under the drag: show it as it is now
@@ -2281,21 +2424,77 @@ document.addEventListener("drop", event => {
 const ask = document.getElementById("ask");
 let asking = null;  // the move waiting on the Candidate's answer, and its title
 
-async function move(change, title) {
-  const notice = document.getElementById("notice");
-  notice.hidden = true;  // only once the row is dropped: hiding it mid-drag would shift the list under it
+/* board-moves 03: the result of a move, said in a notice in the corner. A refusal stays until closed (its button, or
+   Esc); a move that went through says so and fades after a few seconds, unless the pointer or the focus is on it.
+   At most three show; the oldest goes first. `undo`, when given, is a reverse move offered on the notice. */
+const NOTICE_FADE_MS = 6000;
+const NOTICES_SHOWN = 3;
+
+function notify(text, {refused = false, undo = null} = {}) {
+  const box = document.getElementById("notices");
+  const notice = el("div", refused ? "notice refused" : "notice");
+  notice.setAttribute("role", refused ? "alert" : "status");
+  notice.append(el("span", "notice-text", text));
+  if (undo) {
+    const undoButton = el("button", "notice-undo", "Undo");
+    undoButton.type = "button";
+    undoButton.addEventListener("click", () => { notice.remove(); undo(); });
+    notice.append(undoButton);
+  }
+  const close = el("button", "notice-close");
+  close.type = "button";
+  close.append(document.getElementById("close-icon").content.firstElementChild.cloneNode(true));
+  close.setAttribute("aria-label", "Close");
+  close.addEventListener("click", () => notice.remove());
+  notice.append(close);
+  box.append(notice);
+  while (box.children.length > NOTICES_SHOWN) box.firstElementChild.remove();
+  if (!refused) {
+    let timer = null;
+    const fade = () => { timer = setTimeout(() => notice.remove(), NOTICE_FADE_MS); };
+    const hold = () => clearTimeout(timer);
+    notice.addEventListener("pointerenter", hold);
+    notice.addEventListener("focusin", hold);
+    notice.addEventListener("pointerleave", () => { if (!notice.contains(document.activeElement)) fade(); });
+    notice.addEventListener("focusout", event => { if (!notice.contains(event.relatedTarget)) fade(); });
+    fade();
+  }
+  return notice;
+}
+
+document.addEventListener("keydown", event => {  // Esc closes the newest notice, unless a dialog takes it
+  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  const notices = document.querySelectorAll("#notices .notice");
+  if (notices.length) notices[notices.length - 1].remove();
+});
+
+function outlineRow(key) {  // the row a refusal is about, outlined for a moment
+  const node = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+  if (!node) return;
+  node.classList.add("refused-here");
+  setTimeout(() => node.classList.remove("refused-here"), 2500);
+}
+
+async function move(change, title, {undoing = false} = {}) {
+  const row = allRows().find(c => c.key === change.card);
   try {
-    await api("/api/move", {method: "POST", body: JSON.stringify(change)});
+    const moved = await api("/api/move", {method: "POST", body: JSON.stringify(change)});
     asking = null;
     if (ask.open) ask.close();
     await load();
+    const name = row ? row.company : "the Job";
+    const undo = moved.back && !undoing  /* board-moves 07: Undo is the only way back for a Job you moved */
+      ? () => move({card: change.card, undo: true}, `Put ${name} back`, {undoing: true}) : null;
+    const said = undoing ? `Put ${name} back in ${moved.column}`
+      : change.apply_yourself ? `${name} is yours to apply to on the employer's site` : `Moved ${name} to ${moved.column}`;
+    notify(said, {undo});
   } catch (error) {
     const said = error.data || {};
     if (said.needs) return askFor(change, title, said);
     asking = null;
     if (ask.open) ask.close();
-    notice.textContent = `Not moved: ${error.message}`;
-    notice.hidden = false;
+    notify(`Not moved: ${error.message}`, {refused: true});
+    outlineRow(change.card);
   }
 }
 

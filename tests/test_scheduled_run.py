@@ -12,7 +12,8 @@ from helpers import ROOT, boards_answering, chromium_ok, gmj_in_process, watch_o
 FORM = (ROOT / "tests" / "fixtures" / "form.html").resolve().as_uri()
 
 
-pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")]
 
 
 @pytest.fixture()

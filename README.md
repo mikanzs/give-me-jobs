@@ -16,8 +16,22 @@ Runs on Windows, macOS, Linux or Docker. Your data stays on your machine and out
 `gmj ui` opens the Job board in your browser, laid out like a departures list: every Job is a row with its scores, its
 route of stages (Found, Qualified, Ready, Sent, then an outcome), what it needs from you and how long ago things
 happened. A yellow band on top names the next Job that Needs you, and the list of stages, before and after submitting,
-filters the rows. It runs on your computer only (http://127.0.0.1:5627/, or the next
-free port), loads nothing from the internet, and opens the board already running instead of starting another.
+filters the rows. Drag a row onto a stage, or use Move to on an opened row, to record what happened. While you drag,
+the stages the row can't go to are dimmed, and Move to lists only the stages it can go to. You can:
+- hold a Qualified Job in Review, so the agent doesn't apply yet;
+- rescue a Low fit Job into Review;
+- take any Job you haven't applied to as yours to apply on the employer's site (Needs you); a Job already waiting
+  in Needs you (Blocked, or its Cover letter a draft) has an **I'll apply myself** button for that;
+- close it as not interested;
+- record a Response, an Offer, or how it ended, including an Offer accepted or declined.
+
+A stage you chose stays when the scores are worked out again. The result shows in a notice in the corner, whose
+**Undo** puts the Job back where it was: for a Job you moved, Undo is the only way back. A Job you closed (or that
+expired) can also be moved back from Closed later.
+Each Run closes a Job you haven't applied to once its posting is older than your limit, as Expired (Preferences:
+"Close Jobs not applied to after", 30 days by default); the header says how many, and you can move one back.
+It runs on your computer only (http://127.0.0.1:5627/, or the next free port), loads nothing from the internet, and
+opens the board already running instead of starting another.
 Its **Run now** button starts the same Run as `gmj run-daily`, in your Apply mode (Assisted and Auto ask first); the
 header says how the latest Run is going or how it ended. Only one Run runs at a time, whoever started it: a second
 one is refused, and a Run whose program was cut off (killed, the computer turned off) shows as interrupted.
@@ -163,4 +177,4 @@ data/      tracker.db · applications_tracker.xlsx · applications/<Company>/ ·
 The AI is Claude Code on your Claude subscription by default (`llm.provider: claude_code`; every Claude Code tool is switched off, and `gmj doctor` checks the sign-in). To use an API key, a local model or no AI, change `llm.provider` in `config/settings.local.yaml`.
 You can also work interactively: open the folder in Claude Code and use `/daily-run`, `/tailor <id>`, `/interview <id>` (see `CLAUDE.md`; your personal rules go in `CLAUDE.local.md`).
 
-Tests: `uv sync --extra dev`, then `uv run pytest -q` (they run on the fictional example candidate, incl. a real browser run against a local Greenhouse-style form).
+Tests: `uv sync --extra dev` once, then `uv run pytest -q -n auto`. That command runs every test in parallel, about a minute on a laptop, and should pass before a merge. Tests run on the fictional example candidate, including a real browser run against a local Greenhouse-style form. Without parallel workers, or without Chromium, `uv run pytest -q -m "not browser and not slow"` skips the tests that drive a browser or start `gmj` as a separate program. Each run ends with its 15 slowest tests.

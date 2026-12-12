@@ -1,6 +1,8 @@
 """Read a CV the way a simple ATS parser would, and collect layout facts for the compatibility checks."""
 from __future__ import annotations
 
+import copy
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,7 +22,26 @@ class ParsedDoc:
     errors: list[str] = field(default_factory=list)
 
 
+_PARSED: dict[tuple[str, str], ParsedDoc] = {}  # (format, content hash) -> the file as parsed: parsing a PDF is slow
+
+
 def parse(path: Path) -> ParsedDoc:
+    """The file as parsed, worked out once per content: the same bytes always parse the same, wherever they are."""
+    try:
+        key = (path.suffix.lower(), hashlib.sha256(path.read_bytes()).hexdigest())
+    except OSError:
+        return _parse(path)  # unreadable: parsing says why
+    if key not in _PARSED:
+        doc = _parse(path)
+        if doc.errors:  # a failure's words can name this very file: never reuse them for another
+            return doc
+        _PARSED[key] = doc
+    doc = copy.deepcopy(_PARSED[key])
+    doc.path = path
+    return doc
+
+
+def _parse(path: Path) -> ParsedDoc:
     ext = path.suffix.lower()
     if ext == ".pdf":
         return _parse_pdf(path)

@@ -14,6 +14,7 @@ from helpers import gmj
 UNREACHABLE = "http://192.0.2.1/careers/42"  # a documentation address: a broken guard still reaches nothing real
 
 
+@pytest.mark.slow
 def test_gmj_run_as_a_program_fails_fast_on_a_real_network_request(workspace):
     started = time.monotonic()
     done = gmj("add", UNREACHABLE, "--company", "Nowhere Co")
@@ -36,6 +37,7 @@ class _JobPage(BaseHTTPRequestHandler):
         pass
 
 
+@pytest.mark.slow
 def test_gmj_run_as_a_program_still_reaches_the_loopback_address(workspace):
     server = HTTPServer(("127.0.0.1", 0), _JobPage)
     threading.Thread(target=server.serve_forever, daemon=True).start()

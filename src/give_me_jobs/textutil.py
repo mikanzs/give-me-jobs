@@ -1,6 +1,7 @@
 """Small text helpers shared across modules."""
 from __future__ import annotations
 
+import functools
 import html
 import re
 import unicodedata
@@ -25,6 +26,7 @@ def html_to_text(s: str | None) -> str:
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
 
+@functools.lru_cache(maxsize=2048)  # the same Fact bank bullets and postings are folded over and over
 def fold(s: str | None) -> str:
     """lowercase + strip accents, for matching."""
     s = unicodedata.normalize("NFKD", s or "")
@@ -65,6 +67,7 @@ def points(n: float) -> str:
     return f"{n:g}"
 
 
+@functools.lru_cache(maxsize=4096)
 def term_regex(term: str) -> re.Pattern:
     t = re.escape(fold(term)).replace(r"\ ", r"[\s\-]+")
     return re.compile(rf"(?<![a-z0-9]){t}(?![a-z0-9])")

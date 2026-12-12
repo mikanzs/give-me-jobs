@@ -422,7 +422,8 @@ class BoardClient:
 
     def __init__(self, server):
         self.server = server
-        self.http = httpx.Client(base_url=server.url, trust_env=False, timeout=10)
+        self.http = httpx.Client(base_url=server.url, trust_env=False, timeout=10,
+                                 verify=False)  # plain http on loopback: no certificate store to load
 
     def get(self, path: str, **kw) -> httpx.Response:
         return self.http.get(path, **kw)
@@ -475,14 +476,17 @@ def sources_field(board: BoardClient) -> dict:
     return next(f for f in search["fields"] if f["key"] == "sources")
 
 
-def texts(node, skip: tuple[str, ...] = ("key",)) -> list[str]:
+def texts(node, skip: tuple[str, ...] = ("key", "moves")) -> list[str]:
     """Every text a response holds, as the Candidate could read it: its values, but those under the `skip` keys
-    (the page's opaque handles)."""
+    (the page's opaque handles: a card's key, and the stage keys it can move to)."""
     if isinstance(node, dict):
         return [t for k, v in node.items() if k not in skip for t in texts(v, skip)]
     if isinstance(node, list):
         return [t for v in node for t in texts(v, skip)]
     return [str(node)]
+
+
+SHUTDOWN_POLL = 0.02  # how often the served board checks for shutdown: the default 0.5 s made every teardown wait
 
 
 @contextmanager
@@ -492,7 +496,7 @@ def serving(workspace: Path, ports: tuple[int, ...] = (0,)):
     from give_me_jobs.board import server
     from give_me_jobs.config import load_settings
     served = server.start(load_settings(workspace), ports=list(ports))
-    threading.Thread(target=served.serve_forever, daemon=True).start()
+    threading.Thread(target=served.serve_forever, kwargs={"poll_interval": SHUTDOWN_POLL}, daemon=True).start()
     client = BoardClient(served)
     try:
         yield client

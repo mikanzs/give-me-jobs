@@ -102,3 +102,18 @@ def test_a_verdict_the_ai_gave_is_kept(app):
     assert not any(done.values())
     assert app.tracker.job(lowered)["stage"] == "filtered_out"
     assert (app.tracker.job(raised)["stage"], app.tracker.job(raised)["eligibility"]) == ("qualified", "ELIGIBLE")
+
+
+def test_a_job_you_moved_is_still_filtered_out_when_the_rules_find_it_doesnt_hire_where_you_live(app):
+    """board-moves 04: a stage the Candidate chose stays, except that a role they can't take is filtered out."""
+    us, latam = _added(app, _job("us", "Remote - USA\nOwn the roadmap."),
+                       _job("latam", "Remote - USA\nOwn the roadmap. We hire across Latin America too."))
+    for uid in (us, latam):
+        app.tracker.update_job(uid, stage="qualified", eligibility="ELIGIBLE",
+                               eligibility_evidence="ELIGIBLE: Location on the posting: Anywhere in the World")
+        app.actions.place(uid, "manual")
+
+    app.recheck_eligibility()
+
+    assert app.tracker.job(us)["stage"] == "filtered_out"
+    assert app.tracker.job(latam)["stage"] == "manual"

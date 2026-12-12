@@ -7,7 +7,7 @@ import hashlib
 from datetime import date, datetime
 
 from .. import cover_letter, records, wording
-from ..actions import NOT_INTERESTED
+from ..actions import EXPIRED, NOT_INTERESTED
 from ..ats_match import ats_of
 from ..explanation import BANDS, fit_of
 from . import ats as board_ats
@@ -96,6 +96,8 @@ def ended(row, application) -> str:
         return wording.status(status)
     if (row["notes"] or "").strip() == NOT_INTERESTED:
         return "Not interested"
+    if (row["notes"] or "").strip() == EXPIRED:
+        return "Expired"
     return "The posting was taken down"
 
 
@@ -146,6 +148,8 @@ def could_be_in(event) -> set[str] | None:
     if event["kind"] == "status":
         status = records.read_status_event(detail, STATUS_COLUMNS)
         return STATUS_COLUMNS[status[0]] if status else None
+    if event["kind"] in ("moved_by_you", "put_back"):  # board-moves 04: the detail is the stage it went to
+        return STAGE_COLUMNS.get(detail.strip())
     return EVENT_COLUMNS.get(event["kind"])
 
 
@@ -257,7 +261,9 @@ def header(run: dict | None, now: datetime, apply_mode: str = "dry_run") -> dict
     if run["status"] != "interrupted":
         ended = datetime.fromisoformat(run["ended_at"]) if run["ended_at"] else started
         how = f"{how} {_ended(started, ended, now)}"
-    shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}"}
+    expired = (run.get("counts") or {}).get("expired", 0)  # board-moves 06
+    gone = f" · {_plural(expired, 'Job')} expired" if expired else ""
+    shown = {"state": run["status"], "said": f"Last Run {_moment(started, now)}, {how} · {mode}{gone}"}
     if run["status"] == "failed" and run["detail"]:
         shown["why"] = run["detail"]
     return {"run": shown, "start": start}
@@ -334,7 +340,9 @@ def next_decision(needs_you: list[dict]) -> dict | None:
 
 
 def board(tracker, settings, now: datetime) -> dict:
-    """The whole board: its columns with their cards, the Jobs behind the toggle, the header, and the next decision."""
+    """The whole board: its columns with their cards, the Jobs behind the toggle, the header, and the next decision.
+    Each card lists the stages it can be moved to (and, when none, why it can't move)."""
+    from . import moves  # moves reads this module's columns: imported here, not at the top
     applications = {a["job_uid"]: a for a in tracker.applications()}
     questions, timelines = tracker.open_question_counts(), tracker.timelines()
     columns = {key: [] for key, _, _ in [*COLUMNS, (HIDDEN, None, None)]}
@@ -357,6 +365,11 @@ def board(tracker, settings, now: datetime) -> dict:
                 card["status"] = shown
             if confirmed(where, application):
                 card["confirmed"] = True  # a confirmation was observed: the CONFIRMED stamp
+        card["moves"], unmovable = moves.where_to(row, where)  # board-moves 02
+        if unmovable:
+            card["unmovable"] = unmovable
+        if moves.can_apply_yourself(row, where):
+            card["apply_yourself"] = True  # board-moves 07: the "I'll apply myself" button
         columns[where].append(card)
     return {"header": header(tracker.latest_run(), now, settings.get("apply.mode", "dry_run")),
             "columns": [{"key": key, "name": name, "side": side, "cards": columns[key]} for key, name, side in COLUMNS],

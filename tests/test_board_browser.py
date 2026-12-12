@@ -12,7 +12,8 @@ import pytest
 from helpers import chromium_ok, day_words, job_of
 
 
-pytestmark = pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(not chromium_ok(), reason="playwright chromium not installed")]
 
 COLUMNS = ["Qualified", "Review", "Ready", "Needs you", "Unconfirmed", "Submitted", "In process", "Offer", "Closed"]
 
@@ -396,3 +397,223 @@ def test_run_now_asks_first_in_assisted_mode_then_shows_the_run_running_and_fini
             expect(run_now).to_be_enabled()
         finally:
             browser.close()
+
+
+def test_while_dragging_only_the_stages_a_row_can_go_to_take_it_and_move_to_lists_only_those(app, sample_jobs, board):
+    """board-moves 02: the stages a dragged row can't go to are dimmed and take no drop; Move to lists only the stages
+    the row can go to, and a row that can't move says why."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied")
+    app.tracker.update_job(job_of(app, "PayLatam")["uid"], stage="closed", notes="not interested")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            row = page.get_by_role("region", name="Submitted", exact=True).locator(".card").filter(has_text="Acme AI")
+            expect(row).to_be_visible()
+
+            drag = page.evaluate_handle("() => new DataTransfer()")
+            row.dispatch_event("dragstart", {"dataTransfer": drag})
+            for name in ("In process", "Offer", "Closed"):
+                expect(_stage(page, name)).not_to_have_class(re.compile("cannot-take"))
+            for name in ("Qualified", "Review", "Ready", "Needs you", "Unconfirmed"):
+                expect(_stage(page, name)).to_have_class(re.compile("cannot-take"))
+            _stage(page, "Qualified").dispatch_event("dragover", {"dataTransfer": drag})
+            _stage(page, "Qualified").dispatch_event("drop", {"dataTransfer": drag})
+            row.dispatch_event("dragend", {"dataTransfer": drag})
+            expect(_stage(page, "Qualified")).not_to_have_class(re.compile("cannot-take"))
+            expect(page.locator("#notices .notice")).to_have_count(0)  # nothing was sent, so nothing was refused
+
+            row.get_by_role("button", name=re.compile("^Acme AI")).first.click()
+            options = row.get_by_label("Move to").locator("option")
+            expect(options).to_have_text(["Choose a stage", "In process", "Offer", "Closed"])
+
+            _stage(page, "Closed").click()
+            closed = page.locator(".card").filter(has_text="PayLatam")
+            closed.get_by_role("button", name=re.compile("^PayLatam")).first.click()
+            expect(closed.locator(".move-to")).to_contain_text("closed without an Application")
+            expect(closed.get_by_label("Move to")).to_have_count(0)
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "Submitted"
+
+
+def test_the_result_of_a_move_shows_in_a_notice_in_view_wherever_the_list_is_scrolled(app, sample_jobs, board):
+    """board-moves 03: a refusal stays in a corner notice, in view after a drop at the bottom of a long list, until Esc
+    or its close button; a move that went through says so, and the notice fades on its own."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest(sample_jobs)
+    app.evaluate()
+    for row in app.tracker.jobs():
+        app.tracker.record_application(row["uid"], submission_status="Submitted", current_status="Applied",
+                                       application_date=date.today().isoformat())
+        app.tracker.update_job(row["uid"], stage="applied")
+    refused = "The employer's site said no. Reload the board and try again."
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            for size in ({"width": 1366, "height": 560}, {"width": 390, "height": 700}):
+                page = browser.new_page(viewport=size)
+                page.goto(board.server.url)
+                last = page.get_by_role("region", name="Submitted", exact=True).locator(".card").last
+                last.scroll_into_view_if_needed()
+                company = last.locator(".company").inner_text()
+                last = page.locator(".card").filter(has_text=company)
+                page.route("**/api/move", lambda route: route.fulfill(
+                    status=409, content_type="application/json", body='{"error": "%s"}' % refused))
+                last.locator(".card-toggle").first.click()
+                last.get_by_label("Move to").select_option(label="Offer")
+
+                notice = page.locator("#notices .notice")
+                expect(notice).to_have_count(1)
+                expect(notice).to_contain_text(f"Not moved: {refused}")
+                expect(notice).to_be_in_viewport()
+                expect(notice).to_have_attribute("role", "alert")
+                page.wait_for_timeout(7000)  # a refusal doesn't fade
+                expect(notice).to_have_count(1)
+                page.keyboard.press("Escape")
+                expect(notice).to_have_count(0)
+
+                last.get_by_label("Move to").select_option(label="Offer")
+                expect(notice).to_have_count(1)
+                notice.get_by_role("button", name="Close").click()
+                expect(notice).to_have_count(0)
+
+                page.unroute("**/api/move")
+                page.mouse.move(5, 5)  # away from the corner: a notice under the pointer stays
+                last.get_by_label("Move to").select_option(label="Offer")
+                done = page.locator("#notices .notice")
+                expect(done).to_contain_text(f"Moved {company} to Offer")
+                expect(done).to_be_in_viewport()
+                expect(done).to_have_count(0, timeout=10000)  # a move that went through fades on its own
+                page.close()
+        finally:
+            browser.close()
+
+
+def test_undo_on_the_notice_puts_a_job_back_where_it_was(app, sample_jobs, board):
+    """board-moves 04: a move before submitting can be undone from its notice; the Undo itself can't."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            row = page.locator(".card").filter(has_text="Acme AI")
+            row.locator(".card-toggle").first.click()
+            options = row.get_by_label("Move to").locator("option")
+            expect(options).to_have_text(["Choose a stage", "Review", "Needs you: I'll apply on the employer's site", "Closed"])
+            row.get_by_label("Move to").select_option(label="Review")
+
+            notice = page.locator("#notices .notice")
+            expect(notice).to_contain_text("Moved Acme AI to Review")
+            expect(page.get_by_role("region", name="Review", exact=True)).to_contain_text("Acme AI")
+            notice.get_by_role("button", name="Undo").click()
+
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+            expect(notice).to_contain_text("Put Acme AI back in Qualified")
+            expect(notice.get_by_role("button", name="Undo")).to_have_count(0)
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "Qualified"
+
+
+def test_not_interested_asks_first_then_closes_the_job_and_undo_brings_it_back(app, sample_jobs, board):
+    """board-moves 05: the open row and the detail have a "Not interested" button; it asks before closing the Job,
+    Esc or Keep it changes nothing, and the notice's Undo puts the Job back."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company in ("Acme AI", "PayLatam")])
+    app.evaluate()
+    uid = job_of(app, "PayLatam")["uid"]
+    app.tracker.record_application(uid, submission_status="Submitted", current_status="Applied",
+                                   application_date=date.today().isoformat())
+    app.tracker.update_job(uid, stage="applied")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            sent = page.locator(".card").filter(has_text="PayLatam")
+            sent.locator(".card-toggle").first.click()
+            expect(sent.get_by_role("button", name="Not interested")).to_have_count(0)  # sent: record Withdrawn
+
+            row = page.locator(".card").filter(has_text="Acme AI")
+            row.locator(".card-toggle").first.click()
+            row.get_by_role("button", name="Not interested").click()
+            asked = page.get_by_role("dialog")
+            expect(asked).to_contain_text("Close Acme AI – Senior Product Manager, AI Platform?")
+            expect(asked).to_contain_text("It won't be applied to. You can undo this from Closed.")
+            page.keyboard.press("Escape")
+            expect(asked).to_be_hidden()
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+
+            row.get_by_role("button", name="Not interested").click()
+            page.get_by_role("dialog").get_by_role("button", name="Keep it").click()
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+
+            row.get_by_role("button", name="Not interested").click()
+            page.get_by_role("dialog").get_by_role("button", name="Close it").click()
+            notice = page.locator("#notices .notice")
+            expect(notice).to_contain_text("Moved Acme AI to Closed")
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_have_count(0)
+            notice.get_by_role("button", name="Undo").click()
+            expect(page.get_by_role("region", name="Qualified", exact=True)).to_contain_text("Acme AI")
+
+            page.locator(".card").filter(has_text="Acme AI").get_by_role("button", name="Open the full detail").click()
+            detail = page.locator("#detail")
+            detail.get_by_role("button", name="Not interested").click()
+            page.locator("#not-interested-ask").get_by_role("button", name="Close it").click()
+            expect(detail).to_be_hidden()
+            expect(page.locator("#notices .notice").last).to_contain_text("Moved Acme AI to Closed")
+        finally:
+            browser.close()
+
+    assert board.card("Acme AI")[0] == "Closed"
+
+
+def test_i_will_apply_myself_makes_a_blocked_job_yours_and_undo_puts_it_back(app, sample_jobs, board):
+    """board-moves 07: a Job already waiting in Needs you (here Blocked) has an "I'll apply myself" button on the open
+    row and in the detail; the notice says it is yours now and its Undo puts the Job back. A drag back can't."""
+    from playwright.sync_api import expect, sync_playwright
+    app.ingest([j for j in sample_jobs if j.company == "Acme AI"])
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    app.tracker.update_job(uid, stage="blocked", notes="site requires an account login")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            row = page.locator(".card").filter(has_text="Acme AI")
+            row.locator(".card-toggle").first.click()
+            row.get_by_role("button", name="I'll apply myself").click()
+
+            notice = page.locator("#notices .notice")
+            expect(notice).to_contain_text("Acme AI is yours to apply to on the employer's site")
+            expect(row.get_by_role("button", name="I'll apply myself")).to_have_count(0)
+            notice.get_by_role("button", name="Undo").click()
+            expect(notice).to_contain_text("Put Acme AI back in Needs you")
+
+            page.locator(".card").filter(has_text="Acme AI").get_by_role("button", name="Open the full detail").click()
+            page.locator("#detail").get_by_role("button", name="I'll apply myself").click()
+            expect(page.locator("#detail")).to_be_hidden()
+            expect(page.locator("#notices .notice").last).to_contain_text("is yours to apply to")
+        finally:
+            browser.close()
+
+    assert app.tracker.job(uid)["stage"] == "manual"

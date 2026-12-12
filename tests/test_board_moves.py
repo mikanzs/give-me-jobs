@@ -27,6 +27,18 @@ def _move(board, company: str, to: str, **details):
     return board.change("/api/move", {"card": card["key"], "to": to, **details})
 
 
+def _undo(board, company: str):
+    """The notice's Undo for the company's card: puts the Job back where it was."""
+    _, card = board.card(company)
+    return board.change("/api/move", {"card": card["key"], "undo": True})
+
+
+def _apply_yourself(board, company: str):
+    """The row's "I'll apply myself" button (board-moves 07)."""
+    _, card = board.card(company)
+    return board.change("/api/move", {"card": card["key"], "apply_yourself": True})
+
+
 def _show(uid: str) -> str:
     result = gmj_in_process("show", uid[:8])
     assert result.exit_code == 0, result.output
@@ -207,9 +219,11 @@ def test_a_job_you_are_not_interested_in_moves_from_before_submitting_to_closed(
     app.tracker.update_job(uid, **BEFORE_SUBMITTING[state])
     assert board.card("Acme AI")[0] == state.split(",")[0]
 
+    was = {"Qualified": "qualified", "Review": "review", "Ready": "ready"}.get(state, "needs_you")
+
     moved = _move(board, "Acme AI", "closed", ended="not_interested")
 
-    assert (moved.status_code, moved.json()) == (200, {"column": "Closed"})
+    assert (moved.status_code, moved.json()) == (200, {"column": "Closed", "back": was})  # Undo puts it back there
     column, card = board.card("Acme AI")
     assert (column, card["reason"]) == ("Closed", "Not interested")
     assert card["in_column"] == "In this column for less than an hour"
@@ -268,7 +282,8 @@ FROM = {  # a card in each kind of column, and how it got there
 }
 
 
-@pytest.mark.parametrize("start,to", [(s, t) for s in FROM for t in AGENT_MANAGED if (s, t) != ("Review", "review")])
+@pytest.mark.parametrize("start,to", [(s, t) for s in FROM for t in AGENT_MANAGED
+                                      if (s, t) not in (("Review", "review"), ("Review", "needs_you"))])
 def test_moves_into_the_columns_the_agent_manages_are_refused_with_a_reason(app, sample_jobs, board, start, to):
     uid = tracked(app, sample_jobs)
     FROM[start](app, uid)
@@ -307,9 +322,13 @@ IMPOSSIBLE = {  # a card in a column, the move -> why it is refused
     "a Closed one into Closed": ({}, ("Submitted", "Rejected"), "closed", "It is already in Closed."),
     "into a column the board doesn't have": ({}, ("Submitted", "Applied"), "archive",
                                              "The board has no such column. Reload the board and try again."),
-    "a low-fit one from behind the toggle": ({"stage": "low_fit"}, None, "closed",
-                                             "Low-fit and filtered-out Jobs are never applied to: their cards can't "
-                                             "be moved."),
+    "a filtered-out one from behind the toggle": ({"stage": "filtered_out"}, None, "closed",
+                                                  "Filtered-out and not yet scored Jobs are never applied to: their "
+                                                  "rows can't be moved."),
+    "a low-fit one into Offer": ({"stage": "low_fit"}, None, "offer",
+                                 "A Low fit Job can go to Review, to Needs you to apply yourself, or to Closed."),
+    "a Qualified one back behind the toggle": ({"stage": "qualified"}, None, "hidden",
+                                               "Only Undo puts a Job back in Low fit, right after you moved it out."),
 }
 
 
@@ -370,3 +389,214 @@ def test_a_move_the_page_could_not_have_sent_is_refused_with_a_reason(app, sampl
         409, "The board has no such column. Reload the board and try again.")
     assert (no_response.status_code, no_response.json()["needs"]) == (409, "response")
     assert board.card("Acme AI")[0] == "Submitted"
+
+
+# board-moves 02: each row says where it can go, and the board accepts exactly those moves
+FILTERED = "Filtered-out and not yet scored Jobs are never applied to: their rows can't be moved."
+STAGES = ["qualified", "review", "ready", "needs_you", "unconfirmed", "submitted", "in_process", "offer", "closed",
+          "hidden"]
+WHERE_IT_CAN_GO = {  # a row in a stage -> (how it got there, the stages it can move to, why it can't move at all)
+    "a Qualified Job": (({"stage": "qualified"}, None), ["review", "needs_you", "closed"], None),
+    "a Review Job the agent put there": (({"stage": "review"}, None), ["needs_you", "closed"], None),
+    "a Ready Job": (({"stage": "prepared", "cover_letter": ""}, None), ["needs_you", "closed"], None),
+    "a Manual Job": (({"stage": "manual", "notes": "site requires an account login — apply manually"}, None),
+                     ["submitted", "closed"], None),
+    "an Unconfirmed one": (({}, ("Pending", "Unconfirmed")), ["submitted"], None),
+    "a Submitted one": (({}, ("Submitted", "Applied")), ["in_process", "offer", "closed"], None),
+    "an In process one": (({}, ("Submitted", "Interview")), ["submitted", "offer", "closed"], None),
+    "one you weren't interested in": (({"stage": "closed", "notes": "not interested"}, None), [], NEVER_SENT),
+    "a low-fit one": (({"stage": "low_fit"}, None), ["review", "needs_you", "closed"], None),
+    "a filtered-out one": (({"stage": "filtered_out"}, None), [], FILTERED),
+}
+
+
+def _placed(app, sample_jobs, how) -> str:
+    job, sent = how
+    uid = tracked(app, sample_jobs)
+    if job:
+        app.tracker.update_job(uid, **job)
+    if sent:
+        _sent(app, uid, *sent)
+    return uid
+
+
+@pytest.mark.parametrize("what", WHERE_IT_CAN_GO)
+def test_each_row_lists_the_stages_it_can_move_to_or_why_it_cant_move(app, sample_jobs, board, what):
+    how, stages, why = WHERE_IT_CAN_GO[what]
+    _placed(app, sample_jobs, how)
+
+    card = board.card("Acme AI")[1]
+
+    assert card["moves"] == stages
+    assert card.get("unmovable") == why
+
+
+@pytest.mark.parametrize("what,to", [(w, t) for w in WHERE_IT_CAN_GO for t in STAGES])
+def test_the_board_accepts_a_move_exactly_when_the_row_lists_its_stage(app, sample_jobs, board, what, to):
+    how, stages, _ = WHERE_IT_CAN_GO[what]
+    _placed(app, sample_jobs, how)
+    ended = "rejected" if how[1] else "not_interested"
+
+    moved = _move(board, "Acme AI", to, evidence="I applied myself on their site", response="interview", ended=ended)
+
+    accepted = moved.status_code == 200 or "needs" in moved.json()
+    assert accepted == (to in stages), moved.json()
+
+
+# board-moves 04: more moves, each one the Candidate's decision; a stage they chose stays; Undo puts a Job back
+def test_holding_a_qualified_job_in_review_keeps_the_agent_off_it_until_you_put_it_back(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    assert board.card("Acme AI")[0] == "Qualified"
+
+    held = _move(board, "Acme AI", "review")
+
+    assert (held.status_code, held.json()) == (200, {"column": "Review", "back": "qualified"})
+    assert board.card("Acme AI")[0] == "Review"
+    assert board.card("Acme AI")[1]["moves"] == ["needs_you", "closed"]  # back only through Undo (07)
+    assert app.apply_queue("auto") == []  # the agent applies only to Qualified Jobs
+    assert _timeline(board)[-1] == "You moved it to Review"
+    assert _move(board, "Acme AI", "qualified").status_code == 409
+
+    released = _undo(board, "Acme AI")
+
+    assert (released.status_code, released.json()) == (200, {"column": "Qualified"})
+    assert board.card("Acme AI")[0] == "Qualified"
+    assert _timeline(board)[-1] == "You put it back in Qualified"
+
+
+def test_a_job_the_agent_put_in_review_cant_be_moved_to_qualified(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, stage="review")
+
+    moved = _move(board, "Acme AI", "qualified")
+
+    assert moved.status_code == 409
+    assert "qualified" not in board.card("Acme AI")[1]["moves"]
+
+
+def test_a_low_fit_job_you_rescue_goes_to_review_and_can_go_back(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, stage="low_fit")
+
+    rescued = _move(board, "Acme AI", "review")
+
+    assert (rescued.status_code, rescued.json()) == (200, {"column": "Review", "back": "hidden"})
+    assert board.card("Acme AI")[1]["moves"] == ["needs_you", "closed"]
+    assert _timeline(board)[-1] == "You moved it to Review"
+    assert _move(board, "Acme AI", "hidden").status_code == 409  # back only through Undo (07)
+    assert _undo(board, "Acme AI").json() == {"column": "Low fit"}
+    assert board.card("Acme AI")[0] == "hidden"
+
+
+@pytest.mark.parametrize("start,stage", [("qualified", "qualified"), ("low_fit", "hidden"),
+                                         ("prepared", "ready"), ("review", "review")])
+def test_any_job_before_submitting_can_be_yours_to_apply_to_on_their_site(app, sample_jobs, board, start, stage):
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, stage=start, cover_letter="")
+
+    mine = _move(board, "Acme AI", "needs_you")
+
+    assert (mine.status_code, mine.json()) == (200, {"column": "Needs you", "back": stage})
+    column, card = board.card("Acme AI")
+    assert column == "Needs you" and "submitted" in card["moves"]
+    assert app.tracker.job(uid)["stage"] == "manual"
+    assert app.apply_queue("auto") == []
+    assert _timeline(board)[-1] == "You moved it to Manual: you apply on the employer's site yourself"
+    assert _move(board, "Acme AI", stage).status_code == 409  # back only through Undo (07)
+    assert _undo(board, "Acme AI").status_code == 200
+    assert app.tracker.job(uid)["stage"] == start
+
+
+def test_a_job_you_closed_as_not_interested_goes_back_where_it_was(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    _move(board, "Acme AI", "review")
+    _move(board, "Acme AI", "closed", ended="not_interested")
+    assert board.card("Acme AI")[1]["moves"] == ["review"]
+
+    reopened = _move(board, "Acme AI", "review")
+
+    assert (reopened.status_code, reopened.json()) == (200, {"column": "Review"})  # a put back has no Undo
+    assert _timeline(board)[-1] == "You put it back in Review"
+    assert "qualified" not in board.card("Acme AI")[1]["moves"]
+
+
+def test_a_job_whose_posting_was_taken_down_stays_closed(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, stage="closed", notes="HTTP 404")
+
+    moved = _move(board, "Acme AI", "qualified")
+
+    assert moved.status_code == 409
+    assert board.card("Acme AI")[1]["moves"] == []
+
+
+@pytest.mark.parametrize("ended,words", [("accepted", "Offer accepted"), ("declined", "Offer declined")])
+def test_an_offer_closes_as_accepted_or_declined(app, sample_jobs, board, ended, words):
+    uid = tracked(app, sample_jobs)
+    _sent(app, uid, "Submitted", "Offer")
+
+    asked = _move(board, "Acme AI", "closed")
+    assert [c["key"] for c in asked.json()["choices"]] == ["rejected", "withdrawn", "accepted", "declined"]
+    moved = _move(board, "Acme AI", "closed", ended=ended)
+
+    assert (moved.status_code, moved.json()) == (200, {"column": "Closed"})
+    column, card = board.card("Acme AI")
+    assert (column, card["reason"]) == ("Closed", words)
+    assert _timeline(board)[-1] == f"Closed: {words}"
+    assert f"Closed: {words}" in _show(uid)
+    weekly = Path(gmj_in_process("report", "--weekly").output.strip()).read_text(encoding="utf-8")
+    assert "- Responses this week: **1**" in weekly and f"  - Acme AI: {words.title()}" in weekly
+
+
+def test_only_an_offer_closes_as_accepted_or_declined(app, sample_jobs, board):
+    uid = tracked(app, sample_jobs)
+    _sent(app, uid, "Submitted", "Interview")
+
+    asked = _move(board, "Acme AI", "closed")
+
+    assert [c["key"] for c in asked.json()["choices"]] == ["rejected", "withdrawn"]
+    assert _move(board, "Acme AI", "closed", ended="accepted").status_code == 409
+
+
+def test_undo_with_nothing_to_undo_is_refused(app, sample_jobs, board):
+    tracked(app, sample_jobs)
+
+    undone = _undo(board, "Acme AI")
+
+    assert (undone.status_code, undone.json()) == (409, {"error": "There's nothing to undo: this Job is where the "
+                                                                  "agent put it."})
+
+
+# board-moves 07: "I'll apply myself" for a Job already in Needs you that isn't Manual
+@pytest.mark.parametrize("stage,letter,was", [("blocked", "", "Blocked"), ("prepared", "draft", "Ready")])
+def test_a_job_waiting_in_needs_you_can_become_yours_to_apply_to_and_undo_puts_it_back(
+        app, sample_jobs, board, stage, letter, was):
+    uid = tracked(app, sample_jobs)
+    app.tracker.update_job(uid, stage=stage, notes="site requires an account login" if stage == "blocked" else "",
+                           cover_letter="")
+    if letter:
+        app.tracker.update_job(uid, cover_letter="draft")
+    column, card = board.card("Acme AI")
+    assert (column, card.get("apply_yourself")) == ("Needs you", True)
+
+    mine = _apply_yourself(board, "Acme AI")
+
+    assert (mine.status_code, mine.json()) == (200, {"column": "Needs you", "back": "needs_you"})
+    assert app.tracker.job(uid)["stage"] == "manual"
+    assert "apply_yourself" not in board.card("Acme AI")[1]
+    assert "submitted" in board.card("Acme AI")[1]["moves"]
+    assert _timeline(board)[-1] == "You moved it to Manual: you apply on the employer's site yourself"
+
+    assert _undo(board, "Acme AI").json() == {"column": "Needs you"}
+    assert app.tracker.job(uid)["stage"] == stage
+    assert _timeline(board)[-1] == f"You put it back in {was}"
+
+
+def test_only_a_job_waiting_in_needs_you_gets_i_will_apply_myself(app, sample_jobs, board):
+    tracked(app, sample_jobs)
+    assert "apply_yourself" not in board.card("Acme AI")[1]  # Qualified: Move to offers Needs you instead
+
+    refused = _apply_yourself(board, "Acme AI")
+
+    assert refused.status_code == 409
+    assert board.card("Acme AI")[0] == "Qualified"

@@ -93,7 +93,9 @@ _Avoid_: cycle, job (for a Run)
 A Job that is eligible and scores at or above the apply threshold.
 
 **Review queue**:
-Jobs that are promising but need the candidate's judgement first (borderline score or unclear eligibility).
+Jobs that are promising but need the candidate's judgement first (borderline score or unclear eligibility), or a Job
+the candidate held back from Qualified or rescued from Low fit. A Job the candidate put there stays when its scores
+are worked out again, and the agent never applies to it.
 
 **Ready**:
 A Job whose application materials are prepared, and approved by the candidate where a Cover letter is involved,
@@ -104,7 +106,8 @@ _Avoid_: prepared (in candidate-facing text)
 A Job that cannot move until the candidate answers a Pending question or reviews something.
 
 **Manual**:
-A Job whose application site requires the candidate's own account, so the candidate applies personally.
+A Job the candidate applies to personally on the employer's site: its site requires the candidate's own account, or
+the candidate chose to apply themselves.
 
 **Pending question**:
 A form question the agent refused to answer on its own and queued for the candidate.
@@ -141,8 +144,16 @@ _Avoid_: feedback
 An employment offer received for an Application.
 
 **Closed**:
-A Job that has ended: rejected, withdrawn by the candidate, dismissed by the candidate as **not interested**
-(never applied to), or the posting was taken down.
+A Job that has ended:
+- rejected, or withdrawn by the candidate;
+- an Offer the candidate accepted or declined;
+- dismissed by the candidate as **not interested** (never applied to);
+- **expired**: not applied to, and its posting grew older than the candidate's limit (Preferences, 30 days by
+  default), so a Run closed it;
+- or the posting was taken down.
+
+A Job the candidate dismissed, or one that expired, can be put back where it was. One whose posting was taken down
+stays Closed.
 
 ## Operating modes
 

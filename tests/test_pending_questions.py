@@ -98,6 +98,41 @@ def test_answering_on_the_card_equals_answering_with_gmj_answer_including_reuse(
     assert "no open questions" in gmj_in_process("pending").output
 
 
+YEARS = ("How many years of product management experience do you have?", "text", [],
+         "years of experience in product" + NOT_ANSWERED)
+
+
+def _years_answer(workspace):
+    import yaml
+    return yaml.safe_load((workspace / "profile" / "application_answers.yaml").read_text(encoding="utf-8"))[
+        "identity"]["years_pm_experience"]
+
+
+def test_years_in_product_given_on_a_pending_question_become_the_application_answer_the_knockout_check_reads(
+        app, sample_jobs, board, workspace):
+    uid = _blocked(app, sample_jobs, "Acme AI", YEARS)
+    assert _questions(board)[0]["why"] == "Years of experience in product: not in your Application answers yet"
+
+    response = _answer(board, YEARS[0], "8+ years")  # not chosen for reuse: years in product belong to the Candidate
+
+    assert response.status_code == 200, response.text
+    assert _years_answer(workspace) == 8  # what the minimum-years Knockout check reads, and forms after it
+    assert YEARS[0] not in remembered(workspace)  # not kept word for word: forms state the same number as the check
+    assert app.tracker.job(uid)["stage"] == "qualified"
+
+
+def test_years_in_product_that_arent_a_whole_number_are_refused_and_nothing_is_saved(app, sample_jobs, board,
+                                                                                    workspace):
+    uid = _blocked(app, sample_jobs, "Acme AI", YEARS)
+    before = (_answered(app, uid), remembered(workspace), _years_answer(workspace))
+
+    response = _answer(board, YEARS[0], "a lot", reuse=True)
+
+    assert response.status_code == 400
+    assert "whole number of years" in response.json()["error"]
+    assert (_answered(app, uid), remembered(workspace), _years_answer(workspace)) == before
+
+
 def test_answering_the_last_open_question_returns_the_job_to_qualified(app, sample_jobs, board):
     _blocked(app, sample_jobs, "Acme AI", NOTICE, WHY_US)
 

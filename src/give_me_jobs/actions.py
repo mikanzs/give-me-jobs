@@ -8,6 +8,8 @@ from datetime import date
 from pathlib import Path
 
 from . import answers
+from .apply.fields import asks_years_in_product
+from .checks import YEARS_KEY, answered_years
 from .db import CHOSEN_STAGES
 from .textutil import add_business_days, today
 
@@ -20,6 +22,9 @@ attempt is Unconfirmed, and confirming it takes evidence (`confirm_submission`).
 BY_YOU = "confirmed by you: "
 """Marks confirmation evidence the Candidate gave, as opposed to evidence the agent observed (a confirmation page,
 an application id, an email)."""
+
+YEARS_AS_NUMBER = ("Give your years of experience in product as a whole number of years, such as 8 or 8+: forms "
+                   "and the minimum-years Knockout check both read it from your Application answers.")
 
 NOT_INTERESTED = "not interested"
 """Why a Job the Candidate dismissed is Closed."""
@@ -115,21 +120,32 @@ class Actions:
         """The Candidate's answer to a Pending question; with `remember`, it is one of their Application answers from
         now on, given to every form asking the same question (refused, and nothing saved, while the answers file is
         the fictional example candidate's). A Blocked Job whose last open question this was goes back to Qualified,
-        so the next Run picks it up. Returns whether it did."""
+        so the next Run picks it up. Returns whether it did.
+
+        The years of product experience are one answer for every form, the Candidate's Application answer, which the
+        minimum-years Knockout check reads too: answering that question saves it there, reused or not, and only as a
+        whole number of years, so a form and the check never state different numbers."""
         q = self.tracker.question(qid)
         if q is None:
             raise Refused("question not found")
         text = (text or "").strip()
         if not text:
             raise Refused("An answer can't be empty.")
-        if remember:
+        years = None
+        if asks_years_in_product(q["question"]):
+            years = answered_years(text)
+            if years is None:
+                raise Refused(YEARS_AS_NUMBER)
+        if remember or years is not None:
             try:
                 answers.path(self.s)
             except answers.NotPersonal as e:
                 raise Refused(str(e)) from None
         self.tracker.answer_question(qid, text)
         self.tracker.event(q["job_uid"], "answered", q["question"])
-        if remember:
+        if years is not None:
+            answers.save(self.s, {YEARS_KEY: years})
+        elif remember:
             answers.remember(self.s, q["question"], text)
         job = self.tracker.job(q["job_uid"])
         unblocked = job is not None and job["stage"] == "blocked" and not self.tracker.open_questions(job["uid"])

@@ -135,6 +135,14 @@ def _amount(f: Field, L: str, ctx: Context) -> str | None:
     return str(amount) if f.type == "number" else f"{code} {amount:,} per year"
 
 
+def asks_years_in_product(question: str) -> bool:
+    """Whether a form question asks the Candidate's years of product experience (not years with a specific skill):
+    one answer for every form, their Application answer, which the minimum-years Knockout check reads too."""
+    q = fold(question)
+    return bool(re.search(r"\byears\b", q) and re.search(r"\b(experience|how many)\b", q)
+                and re.search(r"\b(product|pm|relevant|professional|total)\b", q))
+
+
 def resolve(f: Field, ctx: Context) -> Resolution:
     L = fold(f.label)
     c = ctx.contact
@@ -251,12 +259,12 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, _a(ctx, "identity.current_company"), "current company")
     if re.search(r"\b(current|most recent) (job )?(title|role|position)\b", L):
         return _out(f, _a(ctx, "identity.current_title"), "current title")
+    if asks_years_in_product(f.label):
+        years = answered_years(_a(ctx, "identity.years_pm_experience"))  # as the Knockout check reads it
+        if years is None:  # named as the Preferences page names the answer to give
+            return _out(f, None, "years of experience in product")
+        return _out(f, str(years), "years of experience in product, from your Application answers")
     if re.search(r"\byears\b", L) and re.search(r"\b(experience|how many)\b", L):
-        if re.search(r"\b(product|pm|relevant|professional|total)\b", L):
-            years = answered_years(_a(ctx, "identity.years_pm_experience"))  # as the Knockout check reads it
-            if years is None:
-                return _out(f, None, "years of PM experience")
-            return _out(f, str(years), "years of PM experience, from your Application answers")
         return _out(f, None, "years of experience with a specific skill")
     if re.search(r"\benglish\b", L):
         return _out(f, _a(ctx, "identity.english_level"), "English level")

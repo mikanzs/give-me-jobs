@@ -200,7 +200,7 @@ def test_a_salary_number_is_never_guessed():
 
 def test_years_of_product_experience_come_only_from_the_application_answers():
     asked = F("How many years of product management experience do you have?")
-    answered = resolve(asked, ctx({"identity.years_pm_experience": 9}))  # the CV's dates say 6
+    answered = resolve(asked, ctx({"identity.years_pm_experience": 9}))  # forms no longer see the CV's dates at all
     assert (answered.action, answered.value) == (FILL, "9")  # the Candidate decides what a form states
     assert "Application answers" in answered.reason  # where the number came from
     unanswered = resolve(asked, ctx())
@@ -211,7 +211,8 @@ def test_a_form_states_the_years_the_minimum_years_check_read():
     asked = F("How many years of product management experience do you have?")
     posting = "Requirements:\n- 5+ years of product management experience."
     # answer -> (the knockout's status, what the form states); None: the form waits for the Candidate
-    cases = {8: ("pass", "8"), "8": ("pass", "8"), "8 years": ("pass", "8"), 3: ("fail", "3"),
+    cases = {8: ("pass", "8"), "8": ("pass", "8"), "8 years": ("pass", "8"), "8+": ("pass", "8"),
+             "8+ years": ("pass", "8"), 3: ("fail", "3"),
              None: ("unknown", None), "eight": ("unknown", None),
              # never a number the Candidate didn't state: the form waits and the check asks
              "since 2019": ("unknown", None), "5-7 years": ("unknown", None), "123": ("unknown", None),

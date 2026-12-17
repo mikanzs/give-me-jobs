@@ -212,7 +212,11 @@ def write_yaml(path: Path, notes: str, data: dict) -> None:
     temporary = path.with_name(path.name + ".saving")
     temporary.write_text(notes.rstrip("\n") + "\n\n" + yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
                          encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        os.replace(temporary, path)
+    except OSError:  # the file stays as it was, and no half-saved copy is left beside it
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

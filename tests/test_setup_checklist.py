@@ -116,8 +116,8 @@ def test_each_item_left_to_do_says_how_to_fix_it_and_links_to_its_place_in_prefe
     items = {item["name"]: item for item in found["items"]}
     assert all(not item["done"] and item["fix"]["how"] for item in items.values())
     assert {name: item["fix"]["section"] for name, item in items.items()} == {
-        "Fact bank": None, "Application answers": "answers", "AI option": "ai", "Browser automation": None,
-        "Schedule": "schedule", "Email monitor": "email"}  # no place on the board fixes the first or the browser
+        "Fact bank": "cv", "Application answers": "answers", "AI option": "ai", "Browser automation": None,
+        "Schedule": "schedule", "Email monitor": "email"}  # Your CV fixes the first (cv-import); nothing, the browser
     shown = board.get("/api/preferences").json()
     assert {"answers", "ai", "schedule"} <= {section["key"] for section in shown["sections"]} and shown["secrets"]
 

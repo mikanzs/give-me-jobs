@@ -5,6 +5,7 @@ paths:
   master_cv: profile/master_cv.pdf
   master_profile: profile/master_profile.yaml
   answers: profile/application_answers.yaml
+  cv_import: profile/import   # a CV uploaded on the Job board and its draft, waiting for the Candidate's review
   stories: profile/stories.yaml
   cover_letter_template: profile/cover_letter_template.md
   companies: config/companies.yaml

@@ -50,6 +50,13 @@ one is done. Of the Application answers, only those most forms ask (where you li
 are required; the others, and every sensitive one, are listed but may stay unknown: a form that asks one waits for
 you. Opening the board never asks your AI option anything or starts the browser: **Check again** does, once, and the
 board keeps what it found until it stops.
+The board's **Your CV** page makes your Fact bank from your CV: upload a PDF or Word (.docx) file of 2.5 MB or less,
+and your AI option reads it in the background into a draft. A rules check keeps only what your CV says word for word
+(titles exactly as written; anything else is listed as left out), and you look the draft over before anything is
+used: **Use this** makes the CV your master CV, the draft your Fact bank, and sets the Application answers your CV
+states (where you live, your current company and title, language levels; never a sensitive one); **Discard** changes
+nothing. Only your latest CV is kept, and uploading another first asks before it overwrites them. An answer you edit
+afterwards stays until your next import. The page also shows the CV in use and how applicant tracking systems read it.
 On Windows, setup also puts a **give-me-jobs** shortcut on your Desktop that opens the board with no terminal.
 When you change your Fact bank, Application answers or Preferences, the next Run works out again the scores of the Jobs
 with no Application yet (`gmj rescore` does it now; `gmj show <job>` says when a score is out of date). After an update
@@ -117,7 +124,8 @@ These locations live only on your machine and are git-ignored:
 `profile.example/` is a fictional candidate (Marina Costa Ventura) with the same files, so you can see the expected
 shape; the tests run on it. It is never used as your Fact bank: without your own `profile/master_profile.yaml`,
 `gmj doctor` reports **onboarding needed** and preparing or applying refuses, so a made-up person's facts never reach
-an employer. Change shared defaults in `config/settings.yaml` only when the change is meant for every candidate.
+an employer. Upload your CV on the board's **Your CV** page to make your own (an upload waits for your review in
+`profile/import/`). Change shared defaults in `config/settings.yaml` only when the change is meant for every candidate.
 The companies to watch start as the shared watchlist, `config/companies.yaml`. Once you save your own list (on the
 board's Preferences page, or as `search.companies` in `config/settings.local.yaml`), it replaces the shared watchlist
 completely: only your companies are watched, and companies added to the shared file later aren't, until you add them

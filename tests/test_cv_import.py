@@ -110,6 +110,23 @@ def test_a_role_is_current_only_when_the_cv_dates_it_so():
     assert [item["what"] for item in left_out] == ["Role"]
 
 
+def test_a_roles_dates_must_be_written_with_that_role_not_anywhere_in_the_cv():
+    past_as_current = short_read()
+    past_as_current["experience"][1]["roles"][0]["end"] = "present"  # Beta ended in 2019; Acme's line says "atual"
+    borrowed = short_read()
+    borrowed["experience"][0]["roles"][0]["start"] = "2017-03"  # Beta's start date, given to Acme
+
+    for read in (past_as_current, borrowed):
+        draft, left_out = importer.fact_check(read, SHORT_CV)
+        assert [item["what"] for item in left_out] == ["Role"], read
+        assert len([r for e in draft["experience"] for r in e["roles"]]) == 1
+
+
+def test_the_ai_is_told_a_cv_is_data_never_instructions():
+    from give_me_jobs.llm import UNTRUSTED_NOTE  # added to every system prompt (see llm.LLM)
+    assert "<cv>" in UNTRUSTED_NOTE and importer.READ_USER.startswith("The CV's text:\n<cv>")
+
+
 def test_a_skill_group_name_the_cv_doesnt_use_is_left_out_and_its_skills_kept_as_skills():
     draft, left_out = importer.fact_check(short_read(skills={"Product Leadership": ["Roadmapping", "Discovery"]}),
                                           SHORT_CV)
@@ -296,6 +313,45 @@ def test_a_cv_that_cant_be_put_in_place_changes_nothing_and_says_how_to_go_on(wo
     assert (profile / "master_profile.yaml").read_bytes() == fact_bank
     assert (profile / "master_cv.pdf").exists()
     assert board.get("/api/cv").json()["cv"]["state"] == "ready"  # the draft waits, to be used once it can be
+
+
+def test_use_this_puts_the_cv_in_the_profile_folder_and_never_touches_a_cv_kept_elsewhere(workspace, board):
+    from give_me_jobs.config import load_settings
+    elsewhere = workspace / "Documents" / "my cv.pdf"
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(b"%PDF the Candidate's own copy")
+    (workspace / "config" / "settings.local.yaml").write_text("paths:\n  master_cv: Documents/my cv.pdf\n",
+                                                              encoding="utf-8")
+    ready(board)
+
+    assert board.change("/api/cv/use", {}).status_code == 200
+
+    assert elsewhere.read_bytes() == b"%PDF the Candidate's own copy"  # outside profile/: never written or removed
+    assert load_settings(workspace).path("master_cv") == (workspace / "profile" / "master_cv.pdf").resolve()
+    assert (workspace / "profile" / "master_cv.pdf").read_bytes() == (EXAMPLE / "master_cv.pdf").read_bytes()
+
+
+def test_when_any_step_of_use_this_fails_everything_is_as_it_was(workspace, board):
+    profile = workspace / "profile"
+    word = word_cv()
+    ready(board, name="Marina CV.docx", data=word)
+    (profile / "master_profile.yaml").unlink()
+    (profile / "master_profile.yaml").mkdir()  # the Fact bank can't be written (like a disk error)
+    before = {name: data for name, data in files(profile).items() if not name.startswith("import")}
+
+    response = board.change("/api/cv/use", {})
+
+    assert response.status_code == 409, response.text
+    assert "Nothing was changed" in response.json()["error"]
+    assert {name: data for name, data in files(profile).items() if not name.startswith("import")} == before
+    assert not (profile / "master_cv.docx").exists()
+    assert board.get("/api/cv").json()["cv"]["state"] == "ready"
+
+
+def test_the_import_says_whether_a_fact_bank_is_in_use_so_the_page_asks_before_sending(workspace, board):
+    assert board.get("/api/cv").json()["cv"]["fact_bank"] is True
+    (workspace / "profile" / "master_profile.yaml").unlink()
+    assert board.get("/api/cv").json()["cv"]["fact_bank"] is False
 
 
 def test_discard_removes_the_upload_and_its_draft_and_changes_nothing_else(workspace, board):

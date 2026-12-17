@@ -17,6 +17,7 @@ from pathlib import Path
 from .. import answers, checks
 from ..checks import GENERAL_LIMITS
 from ..config import EXAMPLE_PROFILE_DIR, read_settings, write_yaml
+from ..llm import LLMUnavailable
 from ..preferences import FIELDS, FROM_THE_CV, LOCAL, Problem, write_local
 from ..textutil import fold, now_iso, today
 from . import ats
@@ -75,9 +76,7 @@ def accept(settings, name: str, data: bytes, ai, replace: bool = False) -> None:
     except Refused:
         checking.unlink()
         raise
-    for old in place.iterdir():  # one pending import at a time: a new upload replaces it
-        if old != checking:
-            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    _empty(place, keep=checking)  # one pending import at a time: a new upload replaces it
     checking.rename(place / f"upload.{ext}")
     _save(settings, {"id": secrets.token_hex(8), "state": "reading", "name": shown, "file": f"upload.{ext}",
                      "uploaded": now_iso()})
@@ -112,12 +111,12 @@ def read(settings, ai) -> None:
         text = parse(folder(settings) / state["file"]).text
         raw = ai.complete_json(READ_SYSTEM, READ_USER.format(cv=text), max_tokens=READ_TOKENS)
         draft, left_out = fact_check(raw, text)
-        found, more = answers_from(raw, draft, text)
-        done = {"state": "ready", "draft": draft, "answers": found, "left_out": left_out + more}
+        found, answers_left_out = answers_from(raw, draft, text)
+        done = {"state": "ready", "draft": draft, "answers": found, "left_out": left_out + answers_left_out}
     except ValueError:
         done = {"state": "failed", "error": "Your AI option's answer couldn't be understood. Upload your CV again."}
     except Exception as e:  # the AI is out of service, or something else went wrong: the Candidate can try again
-        why = str(e) if type(e).__name__ == "LLMUnavailable" else f"something went wrong ({type(e).__name__})"
+        why = str(e) if isinstance(e, LLMUnavailable) else f"something went wrong ({type(e).__name__})"
         done = {"state": "failed", "error": f"Your CV couldn't be read: {why}. Upload it again."}
     if _state(settings).get("id") == state.get("id"):
         _save(settings, {**state, **done})
@@ -127,13 +126,13 @@ LANGUAGES = {"english_level": ("english", "ingles"), "portuguese_level": ("portu
              "spanish_level": ("spanish", "espanhol", "espanol")}  # a language's names, folded, by its answer
 
 
-def answers_from(read: dict, draft: dict, cv_text: str) -> tuple[dict, list[dict]]:
-    """The Application answers the CV states, by dotted key, and the ones left out. Only where the Candidate lives,
-    their current company and title (the role whose end is "present", exactly as written), their English,
-    Portuguese and Spanish levels, and their LinkedIn address; never a sensitive one. Each passes the fact check
-    (the draft is already checked) and the Application answers' own checks, or is left out."""
-    cv, found, left_out = _CV(cv_text), {}, []
-    place = _mapping(read.get("place") if isinstance(read, dict) else None)
+def answers_from(raw: dict, draft: dict, cv_text: str) -> tuple[dict, list[dict]]:
+    """The Application answers the CV states, by dotted key, and the ones left out. Only where the Candidate lives
+    (from the AI's read, `raw`), their current company and title (the role whose end is "present", exactly as
+    written), their English, Portuguese and Spanish levels, and their LinkedIn address; never a sensitive one. Each
+    passes the fact check (the draft is already checked) and the Application answers' own checks, or is left out."""
+    cv, found, left_out = _CVText(cv_text), {}, []
+    place = _mapping(raw.get("place") if isinstance(raw, dict) else None)
     for name in ("city", "state", "country"):
         value = place.get(name)
         if value in (None, ""):
@@ -141,12 +140,11 @@ def answers_from(read: dict, draft: dict, cv_text: str) -> tuple[dict, list[dict
         if cv.holds(value):
             found[f"identity.{name}"] = value
         else:
-            left_out.append({"what": FIELDS[("answers", f"identity.{name}")].label, "text": str(value),
-                             "why": NOT_IN_CV})
-    now = next(((e["company"], r["title"]) for e in draft["experience"] for r in e["roles"]
-                if PRESENT.fullmatch(fold(r["end"]))), None)
-    if now:
-        found["identity.current_company"], found["identity.current_title"] = now
+            left_out.append(_left(FIELDS[("answers", f"identity.{name}")].label, value))
+    current_role = next(((e["company"], r["title"]) for e in draft["experience"] for r in e["roles"]
+                         if PRESENT.fullmatch(fold(r["end"]))), None)
+    if current_role:
+        found["identity.current_company"], found["identity.current_title"] = current_role
     for language, level in draft["languages"].items():
         for name, names in LANGUAGES.items():
             if fold(language).strip() in names:
@@ -159,7 +157,7 @@ def answers_from(read: dict, draft: dict, cv_text: str) -> tuple[dict, list[dict
         try:
             valid.update(FIELDS[("answers", key)].check(value, None))
         except Problem:
-            left_out.append({"what": FIELDS[("answers", key)].label, "text": str(value), "why": NOT_AN_ANSWER})
+            left_out.append(_left(FIELDS[("answers", key)].label, value, NOT_AN_ANSWER))
     return valid, left_out
 
 
@@ -179,6 +177,7 @@ def changes(settings, found: dict) -> list[dict]:
 def status(settings, reading: bool) -> dict:
     """The pending import as the board shows it: none, reading, ready (with the draft and what was left out) or
     failed (with why). A read no one is doing any more (`reading` False: the board was closed) has failed. With it,
+    whether the Candidate has a Fact bank of their own (`fact_bank`: the page asks before a new upload then), and
     the CV in use (`current`: its file, since when, and its readability check), when there is one; left out while a
     read goes on, as the page asks again every few seconds then and the CV in use hasn't changed."""
     state = _state(settings)
@@ -187,6 +186,7 @@ def status(settings, reading: bool) -> dict:
     shown = {key: state[key] for key in ("state", "name", "uploaded", "draft", "left_out", "error") if key in state}
     if state.get("state") == "ready":
         shown["answers"] = changes(settings, state.get("answers") or {})
+    shown["fact_bank"] = settings.onboarding_needed is None
     return {"state": "none", **shown, **({} if state.get("state") == "reading" else {"current": current(settings)})}
 
 
@@ -207,49 +207,64 @@ def current(settings) -> dict | None:
 
 
 NO_DRAFT = "There is no draft to look over. Upload your CV first."
-CANT_PLACE = ("Your new CV couldn't be put in place of the old one: if your CV is open in another program, close it, "
-              "then try Use this again. Nothing was changed.")
+CANT_USE = ("Your new CV couldn't be put in use: if your CV is open in another program, close it, then try Use this "
+            "again. Nothing was changed.")
 
 
 def use(settings) -> None:
-    """Make the draft the Candidate looked over current: the uploaded CV becomes the master CV (the previous file is
-    removed: only the latest CV is kept), the draft becomes the Fact bank and the answers it lists are set. Paths
-    that point at the fictional example candidate, or a CV of another format, are moved to the Candidate's own
-    profile folder in their local Preferences. The CV is put in place first, as the step most likely to fail (a file
-    open in another program): when it can't be, nothing changes. Refused when no draft is ready."""
+    """Make the draft the Candidate looked over current, all at once: the uploaded CV becomes the master CV, always
+    in their profile folder (the previous one there is removed: only the latest CV is kept; a CV kept anywhere else
+    is never touched), the draft becomes the Fact bank and the answers it lists are set. Paths that point elsewhere
+    for the CV, or at the fictional example candidate, are moved to the profile folder in the local Preferences. When
+    any step fails (a file open in another program), every file is put back as it was. Refused when no draft is
+    ready."""
     state = _state(settings)
     if state.get("state") != "ready":
         raise Refused(NO_DRAFT)
     upload = folder(settings) / state["file"]
     own = (settings.root / "profile").resolve()
     old_cv = settings.path("master_cv")
-    new_cv = (own / f"master_cv{upload.suffix}") if _example(settings, old_cv) else old_cv.with_suffix(upload.suffix)
-    fact_bank = settings.path("master_profile")
-    if _example(settings, fact_bank):
-        fact_bank = own / "master_profile.yaml"
-    answers_file = settings.path("answers")
-    if _example(settings, answers_file):
-        answers_file = own / "application_answers.yaml"
+    new_cv = own / f"master_cv{upload.suffix}"
+    fact_bank = _own(settings, "master_profile", own / "master_profile.yaml")
+    answers_file = _own(settings, "answers", own / "application_answers.yaml")
+    local = settings.root / LOCAL
+    new = {c["key"]: c["new"] for c in changes(settings, state.get("answers") or {})}
+    before = {path: path.read_bytes() if path.is_file() else None for path in (new_cv, fact_bank, local, answers_file)}
     try:
         new_cv.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(upload, new_cv)
+        write_yaml(fact_bank, FACT_BANK_NOTES.format(day=today(), name=state.get("name", "your CV")), state["draft"])
+        moved = {f"paths.{key}": _written(settings, path)
+                 for key, path in (("master_cv", new_cv), ("master_profile", fact_bank), ("answers", answers_file))
+                 if path != settings.path(key)}
+        if moved:
+            write_local(local, moved)
+        if new:
+            answers.save(read_settings(settings.root), new)
     except OSError:
-        raise Refused(CANT_PLACE) from None
-    new = {c["key"]: c["new"] for c in changes(settings, state.get("answers") or {})}
-    write_yaml(fact_bank, FACT_BANK_NOTES.format(day=today(), name=state.get("name", "your CV")), state["draft"])
-    moved = {f"paths.{key}": _written(settings, path)
-             for key, path in (("master_cv", new_cv), ("master_profile", fact_bank), ("answers", answers_file))
-             if path != settings.path(key)}
-    if moved:
-        write_local(settings.root / LOCAL, moved)
-    if new:
-        answers.save(read_settings(settings.root), new)
-    if old_cv != new_cv and _has_cv(settings):
+        _put_back(before)
+        raise Refused(CANT_USE) from None
+    if old_cv != new_cv and _has_cv(settings) and own in old_cv.parents:
         try:
             old_cv.unlink()
         except OSError:  # open in another program: it stays, unused, until the Candidate removes it
             pass
     discard(settings)
+
+
+def _own(settings, key: str, instead: Path) -> Path:
+    """The Candidate's file a path setting names, or `instead` when it names the fictional example candidate's."""
+    path = settings.path(key)
+    return instead if _example(settings, path) else path
+
+
+def _put_back(before: dict[Path, bytes | None]) -> None:
+    """Files as they were (None: there was none)."""
+    for path, data in before.items():
+        if data is not None:
+            path.write_bytes(data)
+        elif path.is_file():
+            path.unlink()
 
 
 def _written(settings, path: Path) -> str:
@@ -262,18 +277,25 @@ def _written(settings, path: Path) -> str:
 
 def discard(settings) -> None:
     """Remove the pending import (the upload and its draft); nothing else changes. Refused when there is none."""
-    place = folder(settings)
     if not _state(settings):
         raise Refused(NO_DRAFT)
+    _empty(folder(settings))
+
+
+def _empty(place: Path, keep: Path | None = None) -> None:
+    """The import folder emptied, but for `keep`."""
     for item in place.iterdir():
-        shutil.rmtree(item) if item.is_dir() else item.unlink()
+        if item != keep:
+            shutil.rmtree(item) if item.is_dir() else item.unlink()
 
 
 FACT_BANK_NOTES = """\
 # Your Fact bank: the record of your experience everything the agent writes for you comes from. Read from your CV
-# ({name}) on {day} and looked over by you on the Job board; every line is in your CV word for word. This file is
-# git-ignored, so it is never committed. verified_equivalents lists terms your CV doesn't spell out but your bullets
-# prove (the list holds the proving bullet ids); an empty list means NOT verified.
+# ({name}) on {day} and looked over by you on the Job board: every title, company, bullet, date, school,
+# certification, skill and contact detail is in your CV word for word. Each bullet's tags are topic labels the agent
+# uses to pick bullets for a Job, not claims. This file is git-ignored, so it is never committed.
+# verified_equivalents lists terms your CV doesn't spell out but your bullets prove (the list holds the proving
+# bullet ids); an empty list means NOT verified.
 """
 
 
@@ -325,17 +347,28 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[•·●▪]", " ", fold(text))).strip()
 
 
-class _CV:
+NEAR = (30, 60)  # how far before and after a role's title (a school's, a certification's name) its dates are written
+
+
+def _left(what: str, text, why: str = NOT_IN_CV) -> dict:
+    """Something left out of a draft, as the review lists it."""
+    return {"what": what, "text": str(text), "why": why}
+
+
+class _CVText:
     """The CV's own text, and the tests a draft's claim must pass against it."""
 
     def __init__(self, text: str):
         self.plain = _plain(text)
         self.compact = re.sub(r"[\s\-().]", "", self.plain)  # for phone numbers, however they are spaced
 
+    def _places(self, claim) -> list[re.Match]:
+        claim = _plain(str(claim or ""))
+        return list(re.finditer(rf"(?<![a-z0-9]){re.escape(claim)}(?![a-z0-9])", self.plain)) if claim else []
+
     def holds(self, claim) -> bool:
         """Whether the CV's text holds this claim, word for word (case, accents, spacing and line breaks aside)."""
-        claim = _plain(str(claim or ""))
-        return bool(claim) and re.search(rf"(?<![a-z0-9]){re.escape(claim)}(?![a-z0-9])", self.plain) is not None
+        return bool(self._places(claim))
 
     def holds_phone(self, phone) -> bool:
         digits = re.sub(r"[\s\-().]", "", fold(str(phone or "")))
@@ -345,30 +378,38 @@ class _CV:
         bare = re.sub(r"^(https?://)?(www\.)?", "", fold(str(link or "")).strip()).rstrip("/")
         return bool(bare) and bare in self.plain
 
-    def dated(self, value) -> bool:
-        """Whether the CV's text gives this date ("2023-02", "2023" or "present") in any of the usual ways."""
-        value = fold(str(value or "")).strip()
-        if PRESENT.fullmatch(value):
-            return UNTIL_NOW.search(self.plain) is not None
-        found = re.fullmatch(r"((?:19|20)\d\d)(?:-(\d\d))?", value)
-        if not found:
-            return False
-        year, month = found.group(1), found.group(2)
-        if month is None:
-            return re.search(rf"(?<!\d){year}(?!\d)", self.plain) is not None
-        names = MONTHS[int(month) - 1] if 1 <= int(month) <= 12 else "-"
-        written = [rf"\b(?:{names})\.?(?:\s+de)?\s*[,/.\-]?\s*{year}", rf"(?<!\d)0?{int(month)}\s*[/.]\s*{year}",
-                   rf"{year}\s*[-/.]\s*{month}(?!\d)"]
-        return any(re.search(pattern, self.plain) for pattern in written)
+    def dated(self, value, near) -> bool:
+        """Whether the CV's text gives this date ("2023-02", "2023" or "present") next to `near` (a role's title, a
+        school's or a certification's name: within NEAR of where the CV writes it), in any of the usual ways."""
+        before, after = NEAR
+        return any(_written_date(value, self.plain[max(0, m.start() - before):m.end() + after])
+                   for m in self._places(near))
 
 
-def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
-    """The draft Fact bank the AI read (`read`), kept to what the CV's text holds, and what was left out
+def _written_date(value, text: str) -> bool:
+    """Whether this text gives the date ("2023-02", "2023" or "present") in any of the usual ways."""
+    value = fold(str(value or "")).strip()
+    if PRESENT.fullmatch(value):
+        return UNTIL_NOW.search(text) is not None
+    found = re.fullmatch(r"((?:19|20)\d\d)(?:-(\d\d))?", value)
+    if not found:
+        return False
+    year, month = found.group(1), found.group(2)
+    if month is None:
+        return re.search(rf"(?<!\d){year}(?!\d)", text) is not None
+    names = MONTHS[int(month) - 1] if 1 <= int(month) <= 12 else "-"
+    written = [rf"\b(?:{names})\.?(?:\s+de)?\s*[,/.\-]?\s*{year}", rf"(?<!\d)0?{int(month)}\s*[/.]\s*{year}",
+               rf"{year}\s*[-/.]\s*{month}(?!\d)"]
+    return any(re.search(pattern, text) for pattern in written)
+
+
+def fact_check(raw: dict, cv_text: str) -> tuple[dict, list[dict]]:
+    """The draft Fact bank the AI read (`raw`), kept to what the CV's text holds, and what was left out
     ({what, text, why}). Ids are given anew; `verified_equivalents` is empty."""
-    cv, left_out = _CV(cv_text), []
+    cv, left_out = _CVText(cv_text), []
 
     def leave(what: str, text, why: str = NOT_IN_CV) -> None:
-        left_out.append({"what": what, "text": str(text), "why": why})
+        left_out.append(_left(what, text, why))
 
     def kept(what: str, value, test=cv.holds) -> bool:
         if value in (None, ""):
@@ -378,7 +419,16 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
         leave(what, value)
         return False
 
-    read = read if isinstance(read, dict) else {}
+    def kept_date(what: str, entry: dict, key: str, near) -> bool:
+        """A school's or certification's date, kept when the CV writes it next to `near`, else left out."""
+        if entry.get(key) in (None, ""):
+            return False
+        if cv.dated(entry[key], near):
+            return True
+        leave(what, f"{near} ({entry[key]})", DATES_NOT_IN_CV)
+        return False
+
+    read = raw if isinstance(raw, dict) else {}
     contact = {}
     for key, value in (_mapping(read.get("contact"))).items():
         test = {"phone": cv.holds_phone, "linkedin": cv.holds_link, "email": cv.holds}.get(key, cv.holds)
@@ -397,7 +447,7 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
         for role in _items(entry.get("roles")):
             if not kept("Role title", role.get("title")):
                 continue
-            if not (cv.dated(role.get("start")) and cv.dated(role.get("end"))):
+            if not (cv.dated(role.get("start"), role["title"]) and cv.dated(role.get("end"), role["title"])):
                 leave("Role", f"{role['title']} ({role.get('start')} – {role.get('end')})", DATES_NOT_IN_CV)
                 continue
             rid = f"{company['id']}_r{len(roles) + 1}"
@@ -415,11 +465,8 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
             continue
         school = {"institution": entry["institution"], "degree": entry["degree"]}
         for key in ("start", "end"):
-            if entry.get(key) not in (None, ""):
-                if cv.dated(entry[key]):
-                    school[key] = str(entry[key])
-                else:
-                    leave("School dates", f"{entry['degree']} ({entry[key]})", DATES_NOT_IN_CV)
+            if kept_date("School dates", entry, key, entry["institution"]):
+                school[key] = str(entry[key])
         education.append(school)
 
     certifications = []
@@ -429,11 +476,8 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
         cert = {"name": entry["name"]}
         if kept("Certification issuer", entry.get("issuer")):
             cert["issuer"] = entry["issuer"]
-        if entry.get("date") not in (None, ""):
-            if cv.dated(entry["date"]):
-                cert["date"] = str(entry["date"])
-            else:
-                leave("Certification date", f"{entry['name']} ({entry['date']})", DATES_NOT_IN_CV)
+        if kept_date("Certification date", entry, "date", entry["name"]):
+            cert["date"] = str(entry["date"])
         certifications.append(cert)
 
     languages = {name: level for name, level in _mapping(read.get("languages")).items()

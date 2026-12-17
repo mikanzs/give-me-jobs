@@ -16,7 +16,8 @@ See spec: CV import (Implementation Decisions: Board placement; Further Notes).
 **Status:** resolved
 
 - [x] "Your CV" reachable after setup
-- [x] Design check done (all views, light and dark, desktop and narrow)
+- [x] Screenshot review and Impeccable's detector (all views, light and dark, desktop and narrow)
+- [ ] `/impeccable critique` and `/impeccable audit`: not run yet (the plugin wasn't loaded in the session)
 - [x] GLOSSARY and README updated
 
 ## Comments

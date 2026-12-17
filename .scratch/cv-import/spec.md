@@ -74,14 +74,16 @@ step with it.
 ## Implementation Decisions
 
 - **Upload request:** `POST /api/cv` with the file as base64 in the board's usual JSON body (`{name, data, replace}`),
-  under its own size limit (the general file limit, base64-encoded), separate from `MAX_BODY`. Loopback only, like
+  under its own size limit, separate from `MAX_BODY`: the board reads up to 16 MB, so a CV over the general file limit
+  (2.5 MB) is refused saying its size rather than as an unreadable request (decided in ticket 01). Loopback only, like
   every board request. Refusals are 400 with the reason; a 409 with `confirm` says a CV or Fact bank exists and
   `replace` wasn't given, so the page asks first (the server enforces the confirmation, not only the page).
 - **Staging:** an accepted upload is kept as the pending import under `profile/import/` (git-ignored, ADR-0001): the
   file, then the draft and its fact-check report. One pending import at a time; a new upload replaces it.
 - **Reading:** a background task like Run now, calling the configured AI (`llm.complete_json`). The prompt treats the
-  CV's text as data, never instructions. Its state (reading, ready, failed with the reason) is part of the board's
-  data so the page can show it and live refresh picks it up.
+  CV's text as data, never instructions (the `<cv>` tag is in the AI's untrusted-data note). Its state (reading,
+  ready, failed with the reason) comes from `GET /api/cv`; the page asks again every 1.5 s while it reads, since live
+  refresh follows the tracker, not files in `profile/` (decided in ticket 01).
 - **Fact check (rules, no AI):** run on the draft before it is shown. A role title, company, institution, degree,
   certification and bullet must appear in the CV's text (folded, whitespace-normalized); every number in the draft
   must appear in it (as `cv/guard.py` checks generated material); contact email, phone and LinkedIn must appear in
@@ -89,8 +91,11 @@ step with it.
 - **Application answers from the CV:** only these non-sensitive ones: `identity.city`, `identity.state`,
   `identity.country`, `identity.current_company` and `identity.current_title` (the role whose end is "present", title
   exactly as written), `identity.english_level` / `portuguese_level` / `spanish_level` (from languages),
-  `identity.linkedin_url`. Each must pass the fact check and the Application answers' own validation. An answer the
-  CV doesn't state is left as it is.
+  `identity.linkedin_url`. Each must pass the fact check and the Application answers' own validation, or is listed
+  as left out. An answer the CV doesn't state is left as it is. An empty LinkedIn answer stays empty, as forms
+  already take the CV's address; one the Candidate typed follows the new CV (decided in ticket 03).
+- **Dates belong to their entry:** a role's dates must be written next to its title (a school's next to its name, a
+  certification's next to its name), not merely somewhere in the CV, so a past role can't pass as the current one.
 - **Use this:** one operation that moves the CV into `profile/` as the master CV (removing the previous file), points
   `paths.master_cv` at it in `config/settings.local.yaml` when the name differs from the default, writes the Fact bank
   and saves the answers through `answers.save`. Then the pending import is removed.

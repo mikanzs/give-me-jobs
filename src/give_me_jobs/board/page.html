@@ -425,9 +425,14 @@
     grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; text-align: right; font-size: var(--step--1);
     color: var(--bad); text-wrap: pretty;
   }
-  #run-ask-title, #not-interested-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
-  #run-ask-said, #not-interested-ask-said { margin: 0 0 var(--space-3); }
-  #not-interested-ask-close { color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #run-ask-title, #not-interested-ask-title, #cv-ask-title {
+    font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2);
+  }
+  #run-ask-said, #not-interested-ask-said, #cv-ask-said { margin: 0 0 var(--space-3); }
+  /* a confirmation that closes or overwrites something (Not interested, replacing your CV): filled ink, never yellow */
+  #not-interested-ask-close, #cv-ask-replace {
+    color: var(--card); background: var(--accent); border-color: var(--accent); font-weight: 600;
+  }
   .not-interested, .apply-yourself { justify-self: start; min-height: var(--target); color: var(--muted); }
   .not-interested:hover, .apply-yourself:hover { color: var(--ink); border-color: var(--muted); }
   .detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
@@ -834,20 +839,23 @@
   @media (prefers-color-scheme: dark) { :root { --field-line: #77776f; } }
 
   /* shared controls of these views: outline buttons in ink; Save in ink; the decision waiting in yellow */
-  #detail button, #latest-page button, #preferences-page button, dialog button {
+  #detail button, #latest-page button, #preferences-page button, #cv-page button, dialog button {
     border: 1.5px solid var(--field-line); color: var(--ink); background: transparent; font-weight: 700;
   }
-  #detail button:hover, #latest-page button:hover, #preferences-page button:hover, dialog button:hover {
+  #detail button:hover, #latest-page button:hover, #preferences-page button:hover, #cv-page button:hover,
+  dialog button:hover {
     border-color: var(--ink); background: var(--chip);
   }
-  #detail button:disabled, #preferences-page button:disabled { color: var(--muted); border-color: var(--line); }
-  #preferences-page .actions button, .question > button {
+  #detail button:disabled, #preferences-page button:disabled, #cv-page button:disabled {
+    color: var(--muted); border-color: var(--line);
+  }
+  #preferences-page .actions button, .question > button, #cv-page button.primary {
     color: var(--row); background: var(--ink); border-color: var(--ink); padding: 0 var(--space-4);
   }
-  #preferences-page .actions button:hover, .question > button:hover {
+  #preferences-page .actions button:hover, .question > button:hover, #cv-page button.primary:hover {
     color: var(--row); background: color-mix(in srgb, var(--ink) 82%, var(--row)); border-color: var(--ink);
   }
-  #preferences-page .actions button:disabled, .question > button:disabled {
+  #preferences-page .actions button:disabled, .question > button:disabled, #cv-page button.primary:disabled {
     color: var(--muted); background: transparent; border-color: var(--line);
   }
   #detail button.go, #detail button.go:hover {
@@ -1286,13 +1294,6 @@
   .cv-summary { margin: 0; max-width: 75ch; }
   #cv-page > .line { margin: 0 0 var(--space-3); font-size: var(--step-0); max-width: 75ch; }
   #cv-page .pref-section > .help { margin: 0 0 var(--space-3); }
-  #cv-page button { border: 1.5px solid var(--field-line); color: var(--ink); background: transparent; font-weight: 700; }
-  #cv-page button:hover { border-color: var(--ink); background: var(--chip); }
-  #cv-page button.primary { color: var(--row); background: var(--ink); border-color: var(--ink); padding: 0 var(--space-4); }
-  #cv-page button.primary:hover { background: color-mix(in srgb, var(--ink) 82%, var(--row)); }
-  #cv-page button:disabled, #cv-page button:disabled:hover {
-    color: var(--muted); background: transparent; border-color: var(--line); cursor: default;
-  }
   .cv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
   #cv-status { margin: var(--space-3) 0 0; max-width: 75ch; }
   #cv-status:empty { display: none; }
@@ -1316,11 +1317,6 @@
   .cv-left-out { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--warn-bg); border-radius: var(--radius); }
   .cv-left-out h4 { color: var(--warn); }
   .cv-left-out .cv-why { color: var(--warn); }
-  /* 04: asked before a new CV replaces the one in use; like Not interested, the overwriting choice is filled ink */
-  #cv-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
-  #cv-ask-said { margin: 0 0 var(--space-3); }
-  dialog #cv-ask-replace, dialog #cv-ask-replace:hover { color: var(--row); background: var(--ink); border-color: var(--ink); }
-  dialog #cv-ask-replace:hover { background: color-mix(in srgb, var(--ink) 82%, var(--row)); }
   .cv-decide { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
   .cv-decide .help { margin: 0 0 var(--space-3); max-width: 75ch; }
   #cv-current-file { font-weight: 700; }
@@ -3538,6 +3534,7 @@ window.boardView = (() => {
   let shown = false;
   let said = "";  /* what the last decision did, said until the next change */
   let hasCv = false;  /* a CV is in use: choosing another asks first (04) */
+  let hasFactBank = false;  /* so is a Fact bank of their own, CV or not */
 
   function refuse(text) {
     problem.textContent = text || "";
@@ -3632,6 +3629,7 @@ window.boardView = (() => {
     clearTimeout(waiting);
     const reading = cv.state === "reading";
     choose.disabled = reading;
+    hasFactBank = Boolean(cv.fact_bank);
     if ("current" in cv) {  /* left out while a read goes on: the CV in use stays as shown */
       hasCv = Boolean(cv.current);
       showCurrent(cv.current);
@@ -3737,7 +3735,7 @@ window.boardView = (() => {
   file.addEventListener("change", () => {
     const chosen = file.files[0];
     file.value = "";  /* the same file can be chosen again */
-    if (chosen && hasCv) askReplace(chosen);  /* asked before anything is sent; the server asks too (04) */
+    if (chosen && (hasCv || hasFactBank)) askReplace(chosen);  /* asked before anything is sent; the server asks too */
     else if (chosen) send(chosen);
   });
   onView(which => {

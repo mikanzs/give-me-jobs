@@ -545,7 +545,8 @@ Nothing else is rotated.
 ### Dialogs
 - Up to 460px wide, row colour, 12px corners, 16px padding, the dialog shadow and a 35% black backdrop.
 - A 600-weight title, the question, then a row of outline buttons. The confirm action (e.g. "Start the Run") is
-  yellow.
+  yellow. A confirmation that closes or overwrites something ("Close it" for Not interested, "Replace" for a new
+  CV) is filled ink instead, never yellow, and the safe choice ("Keep it", "Keep current") has focus first.
 
 ### Notices
 - The result of a move, in the bottom-right corner above the page (a full-width strip along the bottom on phones), in

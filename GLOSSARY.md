@@ -13,7 +13,8 @@ _Avoid_: user (when the job seeker is meant), applicant
 ## The candidate's own information
 
 **Fact bank**:
-The verified record of the candidate's experience, drawn from their CV; the only source generated material may claim.
+The verified record of the candidate's experience, drawn from their CV (by an import the candidate reviews on the
+board's Your CV page, keeping only what the CV says word for word); the only source generated material may claim.
 _Avoid_: profile (alone), master data
 
 **Application answers**:

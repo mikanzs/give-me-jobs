@@ -1279,7 +1279,11 @@
 <style nonce="{{nonce}}">
   /* cv-import: Your CV, a page like Preferences (a title, a line, then panels), with one filled action at a time */
   #cv-page { padding: var(--space-2) var(--gutter) var(--space-6); }
-  #cv-title { margin: var(--space-5) 0 var(--space-1); font-size: var(--step-3); font-weight: 800; letter-spacing: -.01em; }
+  #cv-title {  /* the page's title, like Latest search's and Preferences' (not the base h2's small label) */
+    margin: var(--space-5) 0 var(--space-1); font-size: var(--step-3); font-weight: 800; letter-spacing: -.01em;
+    text-transform: none; color: var(--text);
+  }
+  .cv-summary { margin: 0; max-width: 75ch; }
   #cv-page > .line { margin: 0 0 var(--space-3); font-size: var(--step-0); max-width: 75ch; }
   #cv-page .pref-section > .help { margin: 0 0 var(--space-3); }
   #cv-page button { border: 1.5px solid var(--field-line); color: var(--ink); background: transparent; font-weight: 700; }
@@ -1322,7 +1326,8 @@
   #cv-current-file { font-weight: 700; }
   #cv-current .line { margin: 0 0 var(--space-1); }
   .cv-checks { list-style: none; padding: 0; }
-  .cv-checks .cv-mark { display: inline-block; min-width: 5.5em; font-weight: 700; }
+  .cv-checks li { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); }  /* wrapped text keeps its column */
+  .cv-checks .cv-mark { font-weight: 700; }
   .cv-checks [data-status="pass"] .cv-mark { color: var(--good); }
   .cv-checks [data-status="warn"] .cv-mark { color: var(--warn); }
   .cv-checks [data-status="fail"] .cv-mark { color: var(--bad); }
@@ -3565,7 +3570,9 @@ window.boardView = (() => {
   function showCurrent(current) {
     inUse.hidden = !current;
     if (!current) return;
-    document.getElementById("cv-current-file").textContent = `${current.file}, since ${current.since}`;
+    const since = new Date(`${current.since}T12:00:00`).toLocaleDateString(undefined,
+                                                                         {day: "numeric", month: "long", year: "numeric"});
+    document.getElementById("cv-current-file").textContent = `${current.file}, since ${since}`;
     const read = current.readability;
     document.getElementById("cv-current-summary").textContent =
       `How applicant tracking systems read it: ${read.summary}.`;
@@ -3669,7 +3676,9 @@ window.boardView = (() => {
                   ["Email", contact.email], ["Phone", contact.phone], ["LinkedIn", contact.linkedin]]
       .filter(([, value]) => value);
     if (said.length) blocks.push(block("Contact", pairs(said)));
-    if (draft.summaries && draft.summaries.default) blocks.push(block("Summary", el("p", "line", draft.summaries.default)));
+    if (draft.summaries && draft.summaries.default) {
+      blocks.push(block("Summary", el("p", "cv-summary", draft.summaries.default)));  /* the CV's own words */
+    }
     if (draft.experience.length) {
       const roles = [];
       for (const entry of draft.experience) {

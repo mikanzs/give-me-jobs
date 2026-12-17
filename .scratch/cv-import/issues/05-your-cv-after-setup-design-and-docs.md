@@ -13,8 +13,22 @@ See spec: CV import (Implementation Decisions: Board placement; Further Notes).
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] "Your CV" reachable after setup
-- [ ] Design check done (all views, light and dark, desktop and narrow)
-- [ ] GLOSSARY and README updated
+- [x] "Your CV" reachable after setup
+- [x] Design check done (all views, light and dark, desktop and narrow)
+- [x] GLOSSARY and README updated
+
+## Comments
+
+- **Placement** (done in 01): "Your CV" in the top bar's pages, before Preferences; the page shows the CV in use (file,
+  since when, the readability check) above the upload, so where the CV stands is the first thing read.
+- **Design check:** the `/impeccable` skill wasn't loaded in this session (the plugin was installed during it), so the
+  critique and audit weren't run. Instead: Impeccable's own detector (`impeccable detect` on page.html) found 0
+  anti-patterns, and its 11 advisory notes are all in styles that predate this spec (the documented dialog shadow,
+  type sizes elsewhere). Screenshots of in use, the replace question, reading and the review, in light and dark, at
+  1366 and 390 wide, fictional data only, led to three fixes: the page title took the base h2's small uppercase
+  label (now like Latest search's), the CV's summary was in muted meta text (now body text), and readability lines
+  wrapped under their mark on a phone (now a two-column row). The date reads in words.
+- **Still to do with the Candidate:** run `/impeccable critique` and `/impeccable audit` on Your CV once the plugin is
+  loaded (`/reload-plugins`).

@@ -280,14 +280,19 @@ def _timezone(sentence: str, offsets: list[int], answers: dict) -> dict:
 YEARS = re.compile(r"\d{1,2}\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years?|yrs|anos)\b")
 
 
-def _years(value) -> int | None:
-    """A number of years as answered (8, "8", "8 years"), or None when the answer doesn't say one."""
+ANSWERED_YEARS = re.compile(r"(\d{1,2})(?:\s*(?:years?|yrs|anos))?")
+
+
+def answered_years(value) -> int | None:
+    """A whole number of years as answered (8, "8", "8 years"), or None when the answer doesn't say exactly one
+    ("since 2019", "5-7 years", 4.9, -1). The Knockout check and a form asking the years read the answer with this,
+    so they never disagree, and a form never states a number the Candidate didn't."""
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)):
-        return int(value)
-    found = re.search(r"\d{1,2}", str(value or ""))
-    return int(found.group(0)) if found else None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    found = ANSWERED_YEARS.fullmatch(fold(value).strip()) if isinstance(value, str) else None
+    return int(found.group(1)) if found else None
 
 
 def _minimum_years(posting: str, required: int, answers: dict) -> dict:
@@ -296,12 +301,13 @@ def _minimum_years(posting: str, required: int, answers: dict) -> dict:
     quote = next((s for s in sentences(posting) if YEARS.search(fold(s)) and required_years(s) == required),
                  f"{required}+ years")
     value = _answer(answers, YEARS_KEY)
+    years = answered_years(value)
     needs = f"asks for {required}+ years"
-    if value is None or _years(value) is None:
+    if years is None:
         why = "you haven't answered it yet" if value is None else "your answer doesn't say a number of years"
         return _item("minimum_years", quote, "unknown", f"The posting {needs}; {why}: {_to_give(YEARS_KEY)}.",
                      YEARS_KEY, value)
-    if _years(value) >= required:
+    if years >= required:
         return _item("minimum_years", quote, "pass", f"The posting {needs}; your answer meets it.", YEARS_KEY, value)
     return _item("minimum_years", quote, "fail", f"The posting {needs}, more than your answer: {IF_SET}.", YEARS_KEY,
                  value)

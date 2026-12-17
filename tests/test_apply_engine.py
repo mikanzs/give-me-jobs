@@ -23,7 +23,7 @@ def _ctx(app, tmp_path, **answers):
     for k, v in answers.items():
         sec, key = k.split("__")
         a[sec][key] = v
-    return Context(answers=a, contact=app.profile.data["contact"], years_pm=6, cv_path=str(cv), cover_path=None,
+    return Context(answers=a, contact=app.profile.data["contact"], cv_path=str(cv), cover_path=None,
                    source="greenhouse", approved={})
 
 

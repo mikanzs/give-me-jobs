@@ -3,6 +3,8 @@ from pathlib import Path
 import yaml
 
 from give_me_jobs.apply.fields import BLOCK, CHECK, FILL, SELECT, SKIP, UPLOAD, Context, Field, resolve, sensitive
+from give_me_jobs.checks import knockout
+from give_me_jobs.filters.eligibility import Eligibility
 from give_me_jobs.monitor.email_monitor import classify, linkedin_leads, match_application
 
 EXAMPLE_ANSWERS = Path(__file__).resolve().parents[1] / "profile.example" / "application_answers.yaml"
@@ -16,7 +18,7 @@ def ctx(answers=None, **kw):
             base[a][b] = v
     contact = {"full_name": "Marina Costa Ventura", "first_name": "Marina", "last_name": "Ventura",
                "email": "x@y.com", "phone": "+55", "linkedin": "https://linkedin.com/in/x"}
-    return Context(answers=base, contact=contact, years_pm=6, cv_path="cv.docx", cover_path=kw.get("cover"),
+    return Context(answers=base, contact=contact, cv_path="cv.docx", cover_path=kw.get("cover"),
                    source="greenhouse", approved=kw.get("approved", {}), free_text=None)
 
 
@@ -31,7 +33,8 @@ def test_identity_fields():
     assert resolve(F("Email"), c).value == "x@y.com"
     assert resolve(F("LinkedIn Profile"), c).action == FILL
     assert resolve(F("Resume/CV", type="file"), c).action == UPLOAD
-    assert resolve(F("How many years of product management experience do you have?"), c).value == "6"
+    assert resolve(F("How many years of product management experience do you have?"),
+                   ctx({"identity.years_pm_experience": 7})).value == "7"
 
 
 def test_linkedin_comes_from_the_application_answers_and_else_from_the_cv():
@@ -195,13 +198,26 @@ def test_a_salary_number_is_never_guessed():
     assert resolve(F("Salary currency"), pay()).action == BLOCK
 
 
-def test_years_of_product_experience_come_from_the_cv_dates_and_else_from_the_answer():
+def test_years_of_product_experience_come_only_from_the_application_answers():
     asked = F("How many years of product management experience do you have?")
-    assert resolve(asked, ctx()).value == "6"  # the CV's dates
-    assert resolve(asked, ctx({"identity.years_pm_experience": 9})).value == "6"  # the CV wins over the answer
-    no_dates = ctx({"identity.years_pm_experience": 9})
-    no_dates.years_pm = 0  # the CV gives no figure
-    assert resolve(asked, no_dates).value == "9"
-    neither = ctx()
-    neither.years_pm = 0
-    assert resolve(asked, neither).action == BLOCK  # never "0 years": the form waits
+    answered = resolve(asked, ctx({"identity.years_pm_experience": 9}))  # the CV's dates say 6
+    assert (answered.action, answered.value) == (FILL, "9")  # the Candidate decides what a form states
+    assert "Application answers" in answered.reason  # where the number came from
+    unanswered = resolve(asked, ctx())
+    assert (unanswered.action, unanswered.value) == (BLOCK, None)  # never the CV's dates: the form waits
+
+
+def test_a_form_states_the_years_the_minimum_years_check_read():
+    asked = F("How many years of product management experience do you have?")
+    posting = "Requirements:\n- 5+ years of product management experience."
+    # answer -> (the knockout's status, what the form states); None: the form waits for the Candidate
+    cases = {8: ("pass", "8"), "8": ("pass", "8"), "8 years": ("pass", "8"), 3: ("fail", "3"),
+             None: ("unknown", None), "eight": ("unknown", None),
+             # never a number the Candidate didn't state: the form waits and the check asks
+             "since 2019": ("unknown", None), "5-7 years": ("unknown", None), "123": ("unknown", None),
+             4.9: ("unknown", None), "4.9": ("unknown", None), -1: ("unknown", None)}
+    for answer, expected in cases.items():
+        given = ctx({"identity.years_pm_experience": answer})
+        check = next(i for i in knockout(posting, given.answers, Eligibility("ELIGIBLE"))["items"]
+                     if i["kind"] == "minimum_years")
+        assert (check["status"], resolve(asked, given).value) == expected, answer

@@ -154,7 +154,7 @@ def upload(board, name: str = "Marina CV.pdf", data: bytes | None = None, replac
     return board.change("/api/cv", body if replace is None else {**body, "replace": replace})
 
 
-def read_to_the_end(board, seconds: float = 10) -> dict:
+def read_to_the_end(board, seconds: float = 30) -> dict:  # generous: the full suite runs in parallel
     """The import's state once the background read is over (the board answers at once, the read takes a while)."""
     deadline = time.monotonic() + seconds
     while True:

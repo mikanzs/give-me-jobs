@@ -306,10 +306,22 @@ def _example(settings, path: Path) -> bool:
 
 
 def _state(settings) -> dict:
+    """The pending import's state; {} when there is none. On Windows a file being replaced can't be opened for a
+    moment (see `_save`): reading it then waits a little, instead of taking a read in progress for no import."""
     file = folder(settings) / STATE
+    for _ in range(50):
+        try:
+            text = file.read_text(encoding="utf-8")
+            break
+        except PermissionError:
+            time.sleep(0.02)
+        except OSError:  # no import, or no import folder
+            return {}
+    else:
+        return {}
     try:
-        state = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        state = json.loads(text)
+    except ValueError:
         return {}
     return state if isinstance(state, dict) and state.get("state") else {}
 

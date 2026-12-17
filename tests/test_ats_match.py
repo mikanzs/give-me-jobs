@@ -134,10 +134,27 @@ def test_a_match_stored_before_the_fix_is_out_of_date_and_rescore_redoes_only_it
     app.llm = ats_ai(ACME_REQUIREMENTS, ACME_RATINGS)
     done = app.rescore()
 
-    assert (done["reread"], done["rescored"]) == ([uid], [])  # said as the ATS match only, not the Fit score
+    assert (done["ats_match_redone"], done["rescored"]) == ([uid], [])  # said as the ATS match only, not the Fit score
     assert app.llm.asked == {"extract": 0, "rate": 1, "other": 0}  # the stored requirements; the Fit score left alone
     row = app.tracker.job(uid)
     assert (ats_of(row)["percent"], row["fit_score"], app.stale(row)) == (73, fit, [])
+
+
+def test_rescoring_that_job_alone_redoes_only_its_rating_as_gmj_show_suggests(app, sample_jobs):
+    """`gmj show` suggests `gmj rescore <job>` for a Job out of date: when only the way the ATS match is worked out
+    changed, that redoes the rating only, as a Run would, not the Fit score."""
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(0, 0, partly="unknown"))
+    _as_stored_before_the_fix(app, uid)
+    fit = app.tracker.job(uid)["fit_score"]
+
+    app.llm = ats_ai(ACME_REQUIREMENTS, ACME_RATINGS)
+    done = app.rescore([uid], force=True)  # what `gmj rescore <job>` asks
+
+    assert (done["ats_match_redone"], done["rescored"]) == ([uid], [])
+    assert app.llm.asked == {"extract": 0, "rate": 1, "other": 0}
+    assert (ats_of(app.tracker.job(uid))["percent"], app.tracker.job(uid)["fit_score"]) == (73, fit)
 
 
 class FailingAI(FakeAI):
@@ -159,7 +176,7 @@ def test_when_the_ai_fails_while_redoing_a_match_the_stored_ai_match_stays_out_o
     done = app.rescore()
 
     row = app.tracker.job(uid)
-    assert uid not in done["reread"]
+    assert uid not in done["ats_match_redone"] and done["ats_match_waiting"] == [uid]
     assert (ats_of(row)["method"], ats_of(row)["percent"]) == ("ai", before["percent"])  # never the rough estimate
     assert app.stale(row) == ["ats_reading"]  # tried again by the next Run
 

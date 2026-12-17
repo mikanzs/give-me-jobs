@@ -45,7 +45,7 @@ Application answers or Preferences change, and none of them did.
 5. As the Candidate, I want credit claimed with no citation still to earn nothing, so that the guard stays as strict
    as before.
 6. As the Candidate, I want ratings the AI writes correctly to count exactly as they do today, so that this fix
-   changes no correct number.
+   changes no correct number (a reference the AI cites twice is now listed once as evidence; the number is the same).
 7. As the Candidate, I want the Jobs whose match was spoiled this way worked out again on the next Run without my
    doing anything, so that a 0% that was never real goes away.
 8. As the Candidate, I want `gmj show` to say why such a Job's score is out of date, so that a changing number is
@@ -67,16 +67,22 @@ Application answers or Preferences change, and none of them did.
 ## Implementation Decisions
 
 - **One reader for a citation:** the ATS match's rating step normalises each cited reference (drops surrounding
-  square brackets, quotes and spaces) before the guard checks it against the CV's references. The guard itself is
-  unchanged: unknown when a reference isn't held, or when credit comes with no reference. The evidence stored is the
-  normalised reference, so the board and `gmj show` find its text as today.
+  square brackets, quotes, backticks and spaces, nested or not) before the guard checks it against the CV's
+  references. The guard itself is unchanged: unknown when a reference isn't held, or when credit comes with no
+  reference. The evidence stored is the normalised reference, each once, so the board and `gmj show` find its text as
+  today and never list a bullet twice.
 - **The rating instructions** say to cite each reference exactly as written inside the square brackets, without the
   brackets. The CV's layout for the AI is unchanged.
 - **The Tailored CV's rating** goes through the same rating step, so it gets the same fix with no separate change.
 - **A version of the ATS match's reading** joins the ATS inputs freshness records (beside the Fact bank, master CV and
-  Application answers fingerprints): a constant, raised with this change. A stored match recording another version, or
-  none, is out of date and is redone with the Fit score inputs left alone. It is worded for the Candidate as "how the
-  ATS match is worked out (updated)" wherever freshness names what changed.
+  Application answers fingerprints): a constant, raised with this change. A stored AI match recording another
+  version, or none, is out of date and is redone with the Fit score inputs left alone, by the next Run, `gmj rescore`,
+  and `gmj rescore <job>` alike (the command `gmj show` suggests). A rough estimate never reads the AI's ratings, so the
+  version isn't one of its inputs. It is worded for the Candidate as "the way the ATS match is worked out" wherever
+  freshness names what changed, so the sentence reads "worked out before … the way the ATS match is worked out
+  changed"; it isn't said on a Job that keeps its scores (applied, closed, filtered out), as it is no change of the
+  Candidate's. While the AI is away, or stops answering half-way, the AI match stays as it is, out of date, and
+  `gmj rescore` lists it as still to be worked out again.
 - **Redoing reuses the stored requirement analysis** (kept by the posting's text), so only the rating is asked again.
 - **No change** to the formula, the tier, the rough estimate or the system (ATS model) part of the match.
 

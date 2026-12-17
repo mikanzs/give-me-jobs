@@ -90,7 +90,7 @@ def test_a_changed_application_answer_redoes_the_knockout_check_without_asking_t
     done = app.rescore()
 
     job = app.tracker.job(uid)
-    assert done == {"rescored": [], "reread": [], "rechecked": [uid]}
+    assert done == {"rescored": [], "ats_match_redone": [], "ats_match_waiting": [], "rechecked": [uid]}
     assert ats_of(job)["checks"]["knockout"]["status"] == "pass"
     assert app.llm.asked == {"extract": 0, "rate": 0, "other": 0}  # the Fit score and ATS ratings never read answers
     assert fit_of(job) == fit

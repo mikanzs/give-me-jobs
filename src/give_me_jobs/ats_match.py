@@ -169,7 +169,7 @@ def rate(llm, requirements: list[dict], cv: dict, profile: Profile) -> list[dict
     for r in requirements:
         item = by_skill.get(r["skill"], {})
         rating = str(item.get("rating")) if str(item.get("rating")) in CREDIT else "unknown"
-        evidence = list(dict.fromkeys(reference(i) for i in item.get("references") or []))  # each once
+        evidence = list(dict.fromkeys(bare_reference(i) for i in item.get("references") or []))  # each once
         # guard: a reference the CV doesn't hold, or credit with no reference, earns nothing
         if any(i not in held for i in evidence) or (CREDIT[rating] and not evidence):
             rating = "unknown"
@@ -177,16 +177,16 @@ def rate(llm, requirements: list[dict], cv: dict, profile: Profile) -> list[dict
     return with_proof(out, cv, profile)
 
 
-def reference(cited) -> str:
+WRAPS = ("[]", '""', "''", "``", "“”", "‘’")  # what the AI may wrap a cited reference in
+
+
+def bare_reference(cited) -> str:
     """A reference as the AI cited it, without what it may wrap it in: square brackets (the way the CV shows it to the
-    AI), quotes and spaces. The guard then checks it against what the CV holds, as for any reference (#5)."""
+    AI), quotes, backticks and spaces. The guard then checks it against what the CV holds, as for any reference (#5)."""
     text = str(cited).strip()
     while len(text) >= 2 and text[0] + text[-1] in WRAPS:
         text = text[1:-1].strip()
     return text
-
-
-WRAPS = ("[]", '""', "''", "``", "“”", "‘’")  # what the AI may wrap a cited reference in
 
 
 def with_proof(requirements: list[dict], cv: dict, profile: Profile) -> list[dict]:

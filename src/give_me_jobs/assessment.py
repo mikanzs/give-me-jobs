@@ -64,27 +64,25 @@ class Assessment:
             self._parsed[key] = tailor.master(self.profile, self._parsed_doc(path).text)
         return self._parsed[key], []
 
-    def with_checks(self, j, ats: dict, el: eligibility.Eligibility | None = None) -> dict:
+    def with_checks(self, j, ats: dict, el: eligibility.Eligibility | None = None,
+                    ats_reading: str | None = freshness.ATS_READING) -> dict:
         """What the employer's system adds to a Job's ATS match, through its ATS model: the separate checks (the CV
         read against the system's file limits), then the system's own label, tips and verification status; and the
-        inputs the match is now worked out from. Every path that works the checks out (again) goes through here."""
+        inputs the match is now worked out from, `ats_reading` being the version of how its ratings were read: now's,
+        unless they weren't read again (see `recheck`). Every path that works the checks out (again) goes through
+        here."""
         model = self.models.for_system(j["ats"])
         ats["checks"] = self.checks_for(j, el, model.limits)
         ats["system"] = model.explain(ats, ats_match.is_rough(ats))
-        ats["inputs"] = freshness.recorded(self.inputs, freshness.ATS_INPUTS)
+        ats["inputs"] = freshness.recorded({**self.inputs, freshness.ATS_READING_INPUT: ats_reading},
+                                           freshness.ATS_INPUTS)
         return ats
 
     def recheck(self, j) -> dict:
         """A Job's stored ATS match with its checks worked out again: all that changed Application answers change.
-        Its ratings aren't redone, so it keeps the version of how they were read (freshness.ATS_READING)."""
+        Its ratings aren't read again, so it keeps the version they were read with."""
         ats = ats_match.ats_of(j)
-        read_as = (ats.get("inputs") or {}).get("ats_reading")
-        ats = self.with_checks(j, ats)
-        if read_as is None:
-            ats["inputs"].pop("ats_reading", None)
-        else:
-            ats["inputs"]["ats_reading"] = read_as
-        return ats
+        return self.with_checks(j, ats, ats_reading=(ats.get("inputs") or {}).get(freshness.ATS_READING_INPUT))
 
     def checks_for(self, j, el: eligibility.Eligibility | None = None, limits: checks.FileLimits | None = None) -> dict:
         """The separate checks shown next to a Job's ATS match (see checks.py); they never change its percent.

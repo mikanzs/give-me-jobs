@@ -188,6 +188,20 @@ def test_after_tailoring_the_ats_match_is_worked_out_again_on_the_tailored_cv(ap
     assert tailoring["cv"] == Path(prepared["cv"]).name
 
 
+def test_the_tailored_cvs_match_credits_citations_the_ai_wraps_in_brackets(app, sample_jobs):
+    """#5: the "after" value is rated the same way as the master CV's match, so a bracketed citation counts there too."""
+    app.ingest(sample_jobs)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    app.llm.payload["ratings"] = ratings(
+        ("B2B", "met", "[arp_spm_4]", "[arp_pm_1]"), ("AI Agents", "met", "[arp_spm_1]"),
+        ("Event-driven Architecture", "met", "[arp_spm_5]"), ("Cloud", "met", "[arp_pm_1]"),
+        ("Payments", "met", "[arp_spm_4]"), ("Startup", "not_met"), ("Portuguese", "unknown"))
+
+    app.prepare(uid, check_live=False)
+
+    assert ats_of(app.tracker.job(uid))["tailoring"]["after"] == 82  # as with bare citations, above
+
+
 def _master_cv_without_cloud(workspace):
     """The agent, with a master CV (DOCX) made from the example candidate's Fact bank but leaving out the Google Cloud
     certification and skill: the only places the Fact bank names cloud."""

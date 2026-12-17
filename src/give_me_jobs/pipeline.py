@@ -365,7 +365,7 @@ class App:
             j = self.tracker.job(j["uid"])
         if mode != "dry_run" and cover_letter.state(j) == cover_letter.DRAFT:  # a preview may use it; nothing else
             return self._hold_for_letter(j)
-        ctx = Context(answers=self.s.answers, contact=self.profile.data["contact"], years_pm=self.profile.years_pm,
+        ctx = Context(answers=self.s.answers, contact=self.profile.data["contact"],
                       cv_path=j["cv_version"], cover_path=j["cover_letter"] or None, source=j["source"],
                       approved=self._approved(j["uid"]), free_text=self._drafter(j))
         res = engine.apply_to_job(j, ctx, mode, self.s, headless=self.s.get("apply.headless", True) if headless is None else headless)

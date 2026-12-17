@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .. import records
+from ..checks import answered_years
 from ..textutil import fold
 
 FILL, SELECT, CHECK, UPLOAD, SKIP, BLOCK = "fill", "select", "check", "upload", "skip", "block"
@@ -36,7 +37,6 @@ class Resolution:
 class Context:
     answers: dict
     contact: dict
-    years_pm: int
     cv_path: str
     cover_path: str | None
     source: str
@@ -133,6 +133,14 @@ def _amount(f: Field, L: str, ctx: Context) -> str | None:
     if amount is None:
         return ""
     return str(amount) if f.type == "number" else f"{code} {amount:,} per year"
+
+
+def asks_years_in_product(question: str) -> bool:
+    """Whether a form question asks the Candidate's years of product experience (not years with a specific skill):
+    one answer for every form, their Application answer, which the minimum-years Knockout check reads too."""
+    q = fold(question)
+    return bool(re.search(r"\byears\b", q) and re.search(r"\b(experience|how many)\b", q)
+                and re.search(r"\b(product|pm|relevant|professional|total)\b", q))
 
 
 def resolve(f: Field, ctx: Context) -> Resolution:
@@ -251,11 +259,12 @@ def resolve(f: Field, ctx: Context) -> Resolution:
         return _out(f, _a(ctx, "identity.current_company"), "current company")
     if re.search(r"\b(current|most recent) (job )?(title|role|position)\b", L):
         return _out(f, _a(ctx, "identity.current_title"), "current title")
+    if asks_years_in_product(f.label):
+        years = answered_years(_a(ctx, "identity.years_pm_experience"))  # as the Knockout check reads it
+        if years is None:  # named as the Preferences page names the answer to give
+            return _out(f, None, "years of experience in product")
+        return _out(f, str(years), "years of experience in product, from your Application answers")
     if re.search(r"\byears\b", L) and re.search(r"\b(experience|how many)\b", L):
-        if re.search(r"\b(product|pm|relevant|professional|total)\b", L):
-            answered = _whole(_a(ctx, "identity.years_pm_experience"))  # the CV's dates, else as the Candidate answers
-            years = ctx.years_pm or answered
-            return _out(f, None if years is None else str(years), "years of PM experience")
         return _out(f, None, "years of experience with a specific skill")
     if re.search(r"\benglish\b", L):
         return _out(f, _a(ctx, "identity.english_level"), "English level")
@@ -299,6 +308,6 @@ def resolve(f: Field, ctx: Context) -> Resolution:
 def sensitive(question: str, field_type: str = "", options: list[str] | None = None) -> bool:
     """Whether a form question is sensitive (work authorization, compensation, relocation, nationality, demographics,
     criminal history, attestations and the like), by the same classification that decides what to put in a field."""
-    blank = Context(answers={}, contact={}, years_pm=0, cv_path="", cover_path=None, source="", approved={})
+    blank = Context(answers={}, contact={}, cv_path="", cover_path=None, source="", approved={})
     tag = "select" if options else "textarea" if field_type == "textarea" else "input"
     return resolve(Field("", tag, field_type, question, True, list(options or [])), blank).sensitive

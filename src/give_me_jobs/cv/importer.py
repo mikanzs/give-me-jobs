@@ -70,7 +70,7 @@ def accept(settings, name: str, data: bytes, ai, replace: bool = False) -> None:
         if not doc.text.strip():
             raise Refused(f"{shown} has no text a system can read (a scanned picture, perhaps). Upload a CV saved "
                           f"from a word processor instead.")
-        if not replace and (current(settings) is not None or settings.onboarding_needed is None):
+        if not replace and (_has_cv(settings) or settings.onboarding_needed is None):
             raise AskFirst(REPLACE)
     except Refused:
         checking.unlink()
@@ -100,6 +100,7 @@ Return this JSON object:
  "place": {"city", "state", "country": "where the person lives, each as the CV writes it"}}
 Leave out a field the CV doesn't give."""
 READ_USER = "The CV's text:\n<cv>\n{cv}\n</cv>"
+READ_TOKENS = 16000  # a whole CV copied word for word, as JSON with tags: well past the usual answer's limit
 
 
 def read(settings, ai) -> None:
@@ -109,7 +110,7 @@ def read(settings, ai) -> None:
     state = _state(settings)
     try:
         text = parse(folder(settings) / state["file"]).text
-        raw = ai.complete_json(READ_SYSTEM, READ_USER.format(cv=text))
+        raw = ai.complete_json(READ_SYSTEM, READ_USER.format(cv=text), max_tokens=READ_TOKENS)
         draft, left_out = fact_check(raw, text)
         found, more = answers_from(raw, draft, text)
         done = {"state": "ready", "draft": draft, "answers": found, "left_out": left_out + more}
@@ -158,7 +159,7 @@ def answers_from(read: dict, draft: dict, cv_text: str) -> tuple[dict, list[dict
         try:
             valid.update(FIELDS[("answers", key)].check(value, None))
         except Problem:
-            continue
+            left_out.append({"what": FIELDS[("answers", key)].label, "text": str(value), "why": NOT_AN_ANSWER})
     return valid, left_out
 
 
@@ -178,34 +179,44 @@ def changes(settings, found: dict) -> list[dict]:
 def status(settings, reading: bool) -> dict:
     """The pending import as the board shows it: none, reading, ready (with the draft and what was left out) or
     failed (with why). A read no one is doing any more (`reading` False: the board was closed) has failed. With it,
-    the CV in use (`current`: its file, since when, and its readability check), when there is one."""
+    the CV in use (`current`: its file, since when, and its readability check), when there is one; left out while a
+    read goes on, as the page asks again every few seconds then and the CV in use hasn't changed."""
     state = _state(settings)
     if state.get("state") == "reading" and not reading:
         state = {**state, "state": "failed", "error": INTERRUPTED}
     shown = {key: state[key] for key in ("state", "name", "uploaded", "draft", "left_out", "error") if key in state}
     if state.get("state") == "ready":
         shown["answers"] = changes(settings, state.get("answers") or {})
-    return {"state": "none", **shown, "current": current(settings)}
+    return {"state": "none", **shown, **({} if state.get("state") == "reading" else {"current": current(settings)})}
+
+
+def _has_cv(settings) -> bool:
+    """Whether the Candidate has a master CV of their own."""
+    cv = settings.path("master_cv")
+    return cv.is_file() and not _example(settings, cv)
 
 
 def current(settings) -> dict | None:
     """The master CV in use: its file name, the day it was last changed, and its readability check; None when there
     is none of the Candidate's own."""
     cv = settings.path("master_cv")
-    if _example(settings, cv) or not cv.is_file():
+    if not _has_cv(settings):
         return None
     return {"file": cv.name, "since": date.fromtimestamp(cv.stat().st_mtime).isoformat(),
             "readability": checks.readability(cv, ats.parsing_checks(parse(cv)), GENERAL_LIMITS)}
 
 
 NO_DRAFT = "There is no draft to look over. Upload your CV first."
+CANT_PLACE = ("Your new CV couldn't be put in place of the old one: if your CV is open in another program, close it, "
+              "then try Use this again. Nothing was changed.")
 
 
 def use(settings) -> None:
-    """Make the draft the Candidate looked over current, all at once: the uploaded CV becomes the master CV (the
-    previous file is removed: only the latest CV is kept) and the draft becomes the Fact bank. Paths that point at
-    the fictional example candidate, or a CV of another format, are moved to the Candidate's own profile folder in
-    their local Preferences. Refused when no draft is ready."""
+    """Make the draft the Candidate looked over current: the uploaded CV becomes the master CV (the previous file is
+    removed: only the latest CV is kept), the draft becomes the Fact bank and the answers it lists are set. Paths
+    that point at the fictional example candidate, or a CV of another format, are moved to the Candidate's own
+    profile folder in their local Preferences. The CV is put in place first, as the step most likely to fail (a file
+    open in another program): when it can't be, nothing changes. Refused when no draft is ready."""
     state = _state(settings)
     if state.get("state") != "ready":
         raise Refused(NO_DRAFT)
@@ -216,24 +227,37 @@ def use(settings) -> None:
     fact_bank = settings.path("master_profile")
     if _example(settings, fact_bank):
         fact_bank = own / "master_profile.yaml"
-    write_yaml(fact_bank, FACT_BANK_NOTES.format(day=today(), name=state.get("name", "your CV")),
-               state["draft"])
-    new_cv.parent.mkdir(parents=True, exist_ok=True)
-    upload.replace(new_cv)
-    if old_cv != new_cv and old_cv.is_file() and not _example(settings, old_cv):
-        old_cv.unlink()
     answers_file = settings.path("answers")
     if _example(settings, answers_file):
         answers_file = own / "application_answers.yaml"
-    moved = {f"paths.{key}": path.relative_to(settings.root.resolve()).as_posix()
+    try:
+        new_cv.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(upload, new_cv)
+    except OSError:
+        raise Refused(CANT_PLACE) from None
+    new = {c["key"]: c["new"] for c in changes(settings, state.get("answers") or {})}
+    write_yaml(fact_bank, FACT_BANK_NOTES.format(day=today(), name=state.get("name", "your CV")), state["draft"])
+    moved = {f"paths.{key}": _written(settings, path)
              for key, path in (("master_cv", new_cv), ("master_profile", fact_bank), ("answers", answers_file))
              if path != settings.path(key)}
     if moved:
         write_local(settings.root / LOCAL, moved)
-    new = {c["key"]: c["new"] for c in changes(settings, state.get("answers") or {})}
     if new:
         answers.save(read_settings(settings.root), new)
+    if old_cv != new_cv and _has_cv(settings):
+        try:
+            old_cv.unlink()
+        except OSError:  # open in another program: it stays, unused, until the Candidate removes it
+            pass
     discard(settings)
+
+
+def _written(settings, path: Path) -> str:
+    """A path as the Preferences hold it: relative to the workspace when it is inside it."""
+    try:
+        return path.relative_to(settings.root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def discard(settings) -> None:
@@ -283,9 +307,12 @@ def _save(settings, state: dict) -> None:
                 raise
             time.sleep(0.02)
 
+
 NOT_IN_CV = "not in your CV's text"
 DATES_NOT_IN_CV = "its dates aren't in your CV's text"
+NOT_AN_ANSWER = "can't be an Application answer as your CV writes it"
 PRESENT = re.compile(r"\b(present|current|now|today|atual|atualmente|presente|hoje|actualidad|actual)\b")
+UNTIL_NOW = re.compile(rf"(?:[-–—]|\bto\b|\bate\b)\s*{PRESENT.pattern}")  # a CV dating a role as current
 MONTHS = [  # each month's names a CV may write it with, English, Portuguese and Spanish (folded, 3 letters and full)
     "jan|january|janeiro|enero", "feb|february|fev|fevereiro|febrero", "mar|march|marco|marzo",
     "apr|april|abr|abril", "may|mai|maio|mayo", "jun|june|junho|junio", "jul|july|julho|julio",
@@ -295,7 +322,7 @@ MONTHS = [  # each month's names a CV may write it with, English, Portuguese and
 
 def _plain(text: str) -> str:
     """Text as compared: folded, list marks dropped, every run of spaces and line breaks one space."""
-    return re.sub(r"\s+", " ", re.sub(r"[â€¢Â·â—â–ª]", " ", fold(text))).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[•·●▪]", " ", fold(text))).strip()
 
 
 class _CV:
@@ -322,7 +349,7 @@ class _CV:
         """Whether the CV's text gives this date ("2023-02", "2023" or "present") in any of the usual ways."""
         value = fold(str(value or "")).strip()
         if PRESENT.fullmatch(value):
-            return PRESENT.search(self.plain) is not None
+            return UNTIL_NOW.search(self.plain) is not None
         found = re.fullmatch(r"((?:19|20)\d\d)(?:-(\d\d))?", value)
         if not found:
             return False
@@ -330,7 +357,7 @@ class _CV:
         if month is None:
             return re.search(rf"(?<!\d){year}(?!\d)", self.plain) is not None
         names = MONTHS[int(month) - 1] if 1 <= int(month) <= 12 else "-"
-        written = [rf"\b(?:{names})\.?(?:\s+de)?\s*,?\s*{year}", rf"(?<!\d)0?{int(month)}\s*[/.]\s*{year}",
+        written = [rf"\b(?:{names})\.?(?:\s+de)?\s*[,/.\-]?\s*{year}", rf"(?<!\d)0?{int(month)}\s*[/.]\s*{year}",
                    rf"{year}\s*[-/.]\s*{month}(?!\d)"]
         return any(re.search(pattern, self.plain) for pattern in written)
 
@@ -371,7 +398,7 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
             if not kept("Role title", role.get("title")):
                 continue
             if not (cv.dated(role.get("start")) and cv.dated(role.get("end"))):
-                leave("Role", f"{role['title']} ({role.get('start')} â€“ {role.get('end')})", DATES_NOT_IN_CV)
+                leave("Role", f"{role['title']} ({role.get('start')} – {role.get('end')})", DATES_NOT_IN_CV)
                 continue
             rid = f"{company['id']}_r{len(roles) + 1}"
             bullets = [{"id": f"{rid}_b{n}", "tags": [str(t) for t in _list(b.get("tags"))], "text": b["text"]}
@@ -414,8 +441,9 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
     skills = {}
     for group, items in _mapping(read.get("skills")).items():
         held = [s for s in _list(items) if kept("Skill", s)]
-        if held:
-            skills[str(group)] = held
+        if held:  # a group the CV doesn't name is no claim to keep: its skills are kept as plain skills
+            name = str(group) if kept("Skill group", group) else "Skills"
+            skills[name] = [*skills.get(name, []), *held]
     summaries = {key: text for key, text in _mapping(read.get("summaries")).items() if kept("Summary", text)}
 
     starts = {role["start"] for entry in experience for role in entry["roles"]}

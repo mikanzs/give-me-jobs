@@ -72,6 +72,63 @@ def test_anything_the_cvs_own_text_doesnt_hold_is_left_out_and_listed():
     assert all(item["what"] and item["why"] for item in left_out)
 
 
+SHORT_CV = """Joana Lima
+Product Manager, Acme
+jan/2020 – atual
+• Launched the payments app for 300 merchants.
+Analyst, Beta
+mar./2017 - dez/2019
+SKILLS
+Product: Roadmapping, Discovery
+"""
+
+
+def short_read(**changes) -> dict:
+    return {"contact": {"full_name": "Joana Lima"},
+            "experience": [{"company": "Acme", "roles": [{"title": "Product Manager", "start": "2020-01",
+                                                          "end": "present", "bullets": [
+                                                              {"text": "Launched the payments app for 300 merchants."}]}]},
+                           {"company": "Beta", "roles": [{"title": "Analyst", "start": "2017-03", "end": "2019-12",
+                                                          "bullets": []}]}],
+            "skills": {"Product": ["Roadmapping", "Discovery"]}, **changes}
+
+
+def test_dates_written_with_a_slash_or_a_dot_after_the_month_name_are_read():
+    draft, left_out = importer.fact_check(short_read(), SHORT_CV)
+
+    assert left_out == []
+    assert [(r["title"], r["start"], r["end"]) for e in draft["experience"] for r in e["roles"]] == [
+        ("Product Manager", "2020-01", "present"), ("Analyst", "2017-03", "2019-12")]
+
+
+def test_a_role_is_current_only_when_the_cv_dates_it_so():
+    text = SHORT_CV.replace("jan/2020 – atual", "jan/2020 – mar/2021") + "\nAvailable now for remote work.\n"
+
+    draft, left_out = importer.fact_check(short_read(), text)  # the AI says Acme is current; the CV doesn't
+
+    assert [e["company"] for e in draft["experience"]] == ["Beta"]
+    assert [item["what"] for item in left_out] == ["Role"]
+
+
+def test_a_skill_group_name_the_cv_doesnt_use_is_left_out_and_its_skills_kept_as_skills():
+    draft, left_out = importer.fact_check(short_read(skills={"Product Leadership": ["Roadmapping", "Discovery"]}),
+                                          SHORT_CV)
+
+    assert draft["skills"] == {"Skills": ["Roadmapping", "Discovery"]}
+    assert {"what": "Skill group", "text": "Product Leadership", "why": "not in your CV's text"} in left_out
+
+
+def test_an_answer_the_application_answers_cant_take_is_left_out_and_listed():
+    read = short_read(languages={"English": "Fluent " + "and very good " * 30}, contact={"full_name": "Joana Lima"})
+    text = SHORT_CV + "LANGUAGES\nEnglish (Fluent " + "and very good " * 30 + ")\n"
+    draft, _ = importer.fact_check(read, text)
+
+    found, left_out = importer.answers_from(read, draft, text)
+
+    assert "identity.english_level" not in found
+    assert [item["what"] for item in left_out] == ["English level"]
+
+
 # ---------------------------------------------------------------- seam 1: the board's JSON interface
 def upload(board, name: str = "Marina CV.pdf", data: bytes | None = None, replace: bool | None = True):
     """A CV chosen on the page; by default with the Candidate's yes to replacing the CV they have (ticket 04)."""
@@ -224,6 +281,21 @@ def test_use_this_never_writes_into_the_fictional_example_candidate(workspace, b
     assert settings.path("master_profile") == (workspace / "profile" / "master_profile.yaml").resolve()
     assert settings.path("master_cv") == (workspace / "profile" / "master_cv.pdf").resolve()
     assert settings.onboarding_needed is None
+
+
+def test_a_cv_that_cant_be_put_in_place_changes_nothing_and_says_how_to_go_on(workspace, board):
+    profile = workspace / "profile"
+    fact_bank = (profile / "master_profile.yaml").read_bytes()
+    ready(board, name="Marina CV.docx", data=word_cv())
+    (profile / "master_cv.docx").mkdir()  # where the CV goes can't be written (like a file open in another program)
+
+    response = board.change("/api/cv/use", {})
+
+    assert response.status_code == 409, response.text
+    assert "try Use this again" in response.json()["error"]
+    assert (profile / "master_profile.yaml").read_bytes() == fact_bank
+    assert (profile / "master_cv.pdf").exists()
+    assert board.get("/api/cv").json()["cv"]["state"] == "ready"  # the draft waits, to be used once it can be
 
 
 def test_discard_removes_the_upload_and_its_draft_and_changes_nothing_else(workspace, board):

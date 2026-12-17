@@ -35,7 +35,7 @@ NOTHING = "There's nothing to save."
 CANT_CHANGE = "The Preferences page can't change this."
 CONFIRM_AUTO = ("Auto mode submits applications on its own, without asking you, whenever every guard passes. "
                 "Confirm that you want this.")
-_saving = threading.Lock()  # one save at a time: each one reads the file, then writes it
+_saving = threading.RLock()  # one save at a time: each one reads the file, then writes it
 
 
 class Problem(ValueError):
@@ -741,10 +741,12 @@ NO_SERVER = "AI server address: enter your AI server's address to use a local mo
 
 
 def write_local(path: Path, updates: dict[str, Any]) -> None:
-    """The local Preferences with these settings changed; everything else in the file stays as it was."""
-    raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
-    raw = raw if isinstance(raw, dict) else {}
-    write_yaml(path, LOCAL_HEADER, _offered(Settings(path.parent, raw).with_changes(updates).raw, updates))
+    """The local Preferences with these settings changed; everything else in the file stays as it was. One write at a
+    time, whoever writes (the Preferences page, a CV import)."""
+    with _saving:
+        raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+        raw = raw if isinstance(raw, dict) else {}
+        write_yaml(path, LOCAL_HEADER, _offered(Settings(path.parent, raw).with_changes(updates).raw, updates))
 
 
 def _offered(raw: dict, updates: dict[str, Any]) -> dict:

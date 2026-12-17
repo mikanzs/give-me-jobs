@@ -1443,7 +1443,8 @@
 </dialog>
 <dialog id="cv-ask" aria-labelledby="cv-ask-title" aria-describedby="cv-ask-said">  <!-- cv-import 04 -->
   <p id="cv-ask-title">Replace your CV?</p>
-  <p id="cv-ask-said"></p>
+  <p id="cv-ask-said">Once you use the new one, your current CV, your Fact bank and the Application answers your CV
+    states will be overwritten.</p>
   <div class="choices">
     <button id="cv-ask-replace" type="button">Replace</button>
     <button id="cv-ask-keep" type="button">Keep current</button>
@@ -3536,6 +3537,7 @@ window.boardView = (() => {
   let waiting = null;
   let shown = false;
   let said = "";  /* what the last decision did, said until the next change */
+  let hasCv = false;  /* a CV is in use: choosing another asks first (04) */
 
   function refuse(text) {
     problem.textContent = text || "";
@@ -3604,9 +3606,9 @@ window.boardView = (() => {
      first) and Esc upload nothing */
   const ask = document.getElementById("cv-ask");
   let asked = null;
-  function askReplace(chosen, question) {
+  function askReplace(chosen, question) {  /* question: the server's words, when it asked */
     asked = chosen;
-    document.getElementById("cv-ask-said").textContent = question.replace(/^Replace your CV\?\s*/, "");
+    if (question) document.getElementById("cv-ask-said").textContent = question.replace(/^Replace your CV\?\s*/, "");
     ask.showModal();
     document.getElementById("cv-ask-keep").focus();
   }
@@ -3630,12 +3632,15 @@ window.boardView = (() => {
     clearTimeout(waiting);
     const reading = cv.state === "reading";
     choose.disabled = reading;
-    choose.textContent = cv.state === "none" ? "Choose your CV" : "Choose another CV";
+    if ("current" in cv) {  /* left out while a read goes on: the CV in use stays as shown */
+      hasCv = Boolean(cv.current);
+      showCurrent(cv.current);
+    }
+    choose.textContent = cv.state === "none" && !hasCv ? "Choose your CV" : "Choose another CV";
     refuse(cv.state === "failed" ? cv.error : "");
     status.textContent = reading
       ? `Reading ${cv.name}… This can take a few minutes; you can keep using the board meanwhile.`
       : cv.state === "ready" ? `${cv.name} was read. Look it over below.` : said;
-    showCurrent(cv.current);
     draftBox.hidden = cv.state !== "ready";
     if (cv.state === "ready") draftBody.replaceChildren(...draftBlocks(cv));
     if (reading && shown) waiting = setTimeout(load, READ_EVERY_MS);
@@ -3732,7 +3737,8 @@ window.boardView = (() => {
   file.addEventListener("change", () => {
     const chosen = file.files[0];
     file.value = "";  /* the same file can be chosen again */
-    if (chosen) send(chosen);
+    if (chosen && hasCv) askReplace(chosen);  /* asked before anything is sent; the server asks too (04) */
+    else if (chosen) send(chosen);
   });
   onView(which => {
     shown = which === "cv";

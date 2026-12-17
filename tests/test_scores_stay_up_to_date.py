@@ -90,7 +90,7 @@ def test_a_changed_application_answer_redoes_the_knockout_check_without_asking_t
     done = app.rescore()
 
     job = app.tracker.job(uid)
-    assert done == {"rescored": [], "rechecked": [uid]}
+    assert done == {"rescored": [], "reread": [], "rechecked": [uid]}
     assert ats_of(job)["checks"]["knockout"]["status"] == "pass"
     assert app.llm.asked == {"extract": 0, "rate": 0, "other": 0}  # the Fit score and ATS ratings never read answers
     assert fit_of(job) == fit
@@ -252,6 +252,7 @@ def test_a_job_scored_before_inputs_were_recorded_reads_stale_and_is_rescored(ap
     del fit["inputs"], ats["inputs"]
     app.tracker.update_job(acme["uid"], fit_explanation=fit, ats_explanation=ats)  # as an older tracker holds it
 
+    # no AI here: a rough estimate never reads the AI's ratings, so the way they are read isn't one of its inputs
     assert app.stale(job_of(app, "Acme AI")) == ["fact_bank", "master_cv", "answers", "preferences"]
     assert acme["uid"] in app.rescore()["rescored"]
     assert app.stale(job_of(app, "Acme AI")) == []

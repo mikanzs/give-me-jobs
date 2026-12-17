@@ -76,7 +76,8 @@ def _counts(this_run: dict) -> dict:
             **{k: ingest.get(k, 0) for k in ("new", "known", "duplicate")},
             "evaluated": ev.get("evaluated", 0), "qualified": len(ev.get("qualified", [])),
             "review": len(ev.get("review", [])), "low_fit": ev.get("low_fit", 0), "filtered": ev.get("filtered", 0),
-            "rescored": len(rescore.get("rescored", [])), "rechecked": len(rescore.get("rechecked", [])),
+            "rescored": len(rescore.get("rescored", [])), "reread": len(rescore.get("reread", [])),
+            "rechecked": len(rescore.get("rechecked", [])),
             "expired": len(this_run.get("expire") or []),
             "outcomes": dict(Counter(r["status"] for _, r in this_run["results"]))}
 

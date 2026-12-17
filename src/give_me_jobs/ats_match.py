@@ -21,8 +21,8 @@ An ATS match explanation (stored as JSON in `jobs.ats_explanation`):
   proof (the Fact bank references proving the skill) and surface (true when the Fact bank proves what the CV doesn't
   show: a Tailored CV could surface it truthfully).
   checks: the Knockout, title & seniority and CV readability checks, kept apart from the percent (see checks.py).
-  inputs: fingerprints of the Fact bank, the master CV file and the Application answers it was worked out from (see
-  freshness.py).
+  inputs: fingerprints of the Fact bank, the master CV file and the Application answers it was worked out from, and
+  the version of how it reads the AI's ratings (see freshness.py).
   tailoring (once the CV has been assessed for the Job): decision (READY | LIGHT_OPTIMIZATION | CUSTOM_CV |
   MANUAL_REVIEW, stored codes the Candidate reads only in plain words), reasons (plain words), surface (the
   Must-haves the Fact bank proves but the master CV doesn't name), before (the master CV's percent), after (the
@@ -140,7 +140,8 @@ RATE_SYSTEM = """You rate how well a candidate's CV shows each requirement of a 
 tracking system reading that CV would.
 For each requirement give a rating: "met", "partly_met", "not_met", or "unknown" when the CV neither shows nor rules
 it out. In references cite the references (in square brackets before each bullet, certification, education entry and
-language) of what in the CV shows it. Only credit what the CV shows."""
+language) of what in the CV shows it, each exactly as written inside the square brackets, without the square brackets
+(c1_r1_b1, language:English). Only credit what the CV shows."""
 
 RATE_USER = """<cv>
 {cv}
@@ -168,12 +169,24 @@ def rate(llm, requirements: list[dict], cv: dict, profile: Profile) -> list[dict
     for r in requirements:
         item = by_skill.get(r["skill"], {})
         rating = str(item.get("rating")) if str(item.get("rating")) in CREDIT else "unknown"
-        evidence = [str(i) for i in item.get("references") or []]
+        evidence = list(dict.fromkeys(reference(i) for i in item.get("references") or []))  # each once
         # guard: a reference the CV doesn't hold, or credit with no reference, earns nothing
         if any(i not in held for i in evidence) or (CREDIT[rating] and not evidence):
             rating = "unknown"
         out.append({**r, "rating": rating, "evidence": [] if rating == "unknown" else evidence})
     return with_proof(out, cv, profile)
+
+
+def reference(cited) -> str:
+    """A reference as the AI cited it, without what it may wrap it in: square brackets (the way the CV shows it to the
+    AI), quotes and spaces. The guard then checks it against what the CV holds, as for any reference (#5)."""
+    text = str(cited).strip()
+    while len(text) >= 2 and text[0] + text[-1] in WRAPS:
+        text = text[1:-1].strip()
+    return text
+
+
+WRAPS = ("[]", '""', "''", "``", "“”", "‘’")  # what the AI may wrap a cited reference in
 
 
 def with_proof(requirements: list[dict], cv: dict, profile: Profile) -> list[dict]:

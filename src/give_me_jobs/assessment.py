@@ -75,8 +75,16 @@ class Assessment:
         return ats
 
     def recheck(self, j) -> dict:
-        """A Job's stored ATS match with its checks worked out again: all that changed Application answers change."""
-        return self.with_checks(j, ats_match.ats_of(j))
+        """A Job's stored ATS match with its checks worked out again: all that changed Application answers change.
+        Its ratings aren't redone, so it keeps the version of how they were read (freshness.ATS_READING)."""
+        ats = ats_match.ats_of(j)
+        read_as = (ats.get("inputs") or {}).get("ats_reading")
+        ats = self.with_checks(j, ats)
+        if read_as is None:
+            ats["inputs"].pop("ats_reading", None)
+        else:
+            ats["inputs"]["ats_reading"] = read_as
+        return ats
 
     def checks_for(self, j, el: eligibility.Eligibility | None = None, limits: checks.FileLimits | None = None) -> dict:
         """The separate checks shown next to a Job's ATS match (see checks.py); they never change its percent.

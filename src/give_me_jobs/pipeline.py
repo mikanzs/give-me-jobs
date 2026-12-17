@@ -167,8 +167,10 @@ class App:
         """Works the scores out again for the Jobs whose inputs changed since they were scored (`stale`), or for
         the Jobs given with `force`. Jobs past applying (applied, closed) keep theirs. A changed Fact bank, master CV
         or Preferences redo the Fit score, the ATS ratings and the checks (a posting's requirement analysis is reused
-        while its text is unchanged); changed Application answers redo only the checks, the one part reading them."""
-        out = {"rescored": [], "rechecked": []}
+        while its text is unchanged); a changed way of working the ATS match out redoes only the ATS match, when the
+        AI is there to (else the stored one stays, out of date, until it is); changed Application answers redo only
+        the checks, the one part reading them."""
+        out = {"rescored": [], "reread": [], "rechecked": []}
         refusal = self._onboarding_refusal()
         if refusal:
             return {**out, **refusal}
@@ -180,12 +182,36 @@ class App:
             if force or changed & freshness.RESCORED_FROM:
                 self.evaluate([j["uid"]], force=True, age_filter=False)
                 out["rescored"].append(j["uid"])
-            elif changed:
+            elif "ats_reading" in changed and self._ats_again(j):  # its checks read the answers as they are now
+                out["reread"].append(j["uid"])
+            elif set(changed) - {"ats_reading"}:
                 match = self.assessment.recheck(j)  # the checks, and the system's label that reads them
                 self.tracker.update_job(j["uid"], ats_explanation=match)
                 out["rechecked"].append(j["uid"])
         self.tracker.commit()
         return out
+
+    def _ats_again(self, j) -> bool:
+        """The Job's ATS match worked out again on its own (the Fit score left as it is), reusing the posting's stored
+        requirement analysis, with its checks and tailoring kept up to date. An AI match stays as it is, out of date,
+        while the AI isn't there to redo it or stops answering: a rough estimate never replaces it. A match the redo
+        finds nothing for is kept and marked done, so it isn't tried again on every Run. Returns whether it was
+        redone."""
+        before = ats_match.ats_of(j)
+        was_ai = bool(before) and not ats_match.is_rough(before)
+        if was_ai and not self.llm.available:
+            return False
+        ats = self.assessment.match(self.llm, j)
+        if was_ai and ats is not None and ats_match.is_rough(ats):  # the AI failed half-way
+            return False
+        if ats is None:
+            before["inputs"] = {**(before.get("inputs") or {}), "ats_reading": freshness.ATS_READING}
+            self.tracker.update_job(j["uid"], ats_explanation=before)
+            return False
+        self.tracker.update_job(j["uid"], ats_explanation=self.assessment.with_checks(j, ats))
+        if before and before.get("tailoring"):
+            self.assessment.keep_tailoring(self.llm, j["uid"], before["tailoring"])
+        return True
 
     def recheck_eligibility(self) -> dict:
         """The rules' Eligibility worked out again for every checked Job not past applying, with no AI call, so a fix
@@ -225,7 +251,8 @@ class App:
         return self.assessment.checks_for(j, el, limits)
 
     def stale(self, j) -> list[str]:
-        """The inputs (fact_bank, master_cv, answers, preferences) that changed since the Job's scores were worked out."""
+        """The inputs (fact_bank, master_cv, answers, preferences, ats_reading) that changed since the Job's scores
+        were worked out."""
         return freshness.changed(j, self.inputs)
 
     # ----------------------------------------------------------------- prepare

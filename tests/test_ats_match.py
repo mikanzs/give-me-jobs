@@ -63,6 +63,161 @@ def test_a_rating_may_cite_a_language_education_entry_or_certification_the_cv_ho
     assert next(r for r in by_nothing_held["requirements"] if r["skill"] == "Portuguese")["rating"] == "unknown"
 
 
+# ---------------------------------------------------------------- #5: citations however the AI writes them
+def _wrapped(rated: list[dict], wrap) -> list[dict]:
+    return [{**r, "references": [wrap(ref) for ref in r["references"]]} for r in rated]
+
+
+def _match(ats: dict) -> tuple:
+    return ats["percent"], ats["up_to"], ats["tier"], [(r["skill"], r["rating"], r["evidence"])
+                                                       for r in ats["requirements"]]
+
+
+@pytest.mark.parametrize("wrap", [lambda r: f"[{r}]", lambda r: f'"{r}"', lambda r: f" [ {r} ] ", lambda r: f"`{r}`",
+                                  lambda r: f"‘{r}’", lambda r: f"[`{r}`]"],
+                         ids=["brackets", "quotes", "spaces", "backticks", "curly-single", "nested"])
+def test_a_citation_counts_however_the_ai_wraps_it(app, sample_jobs, wrap):
+    app.ingest(sample_jobs)
+    bare = estimate(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+
+    wrapped = estimate(app, "Acme AI", ACME_REQUIREMENTS, _wrapped(ACME_RATINGS, wrap))
+
+    assert _match(wrapped) == _match(bare)  # 73%, up to 82%, tier C: the AI's ratings count as written bare
+
+
+def test_a_wrapped_language_citation_counts_and_the_guard_stays_as_strict(app, sample_jobs):
+    app.ingest(sample_jobs)
+    rated = met(4, 2)[:-1] + ratings(("Portuguese", "met", "[language:Portuguese]"))
+    rated[1] = {**rated[1], "references": ["[acme_99]"]}  # AI Agents: wrapped, but no bullet the CV holds
+    rated[2] = {**rated[2], "references": []}  # Event-driven Architecture: credit with no citation at all
+
+    ats = estimate(app, "Acme AI", ACME_REQUIREMENTS, rated)
+
+    by_skill = {r["skill"]: (r["rating"], r["evidence"]) for r in ats["requirements"]}
+    assert by_skill["Portuguese"] == ("met", ["language:Portuguese"])
+    assert by_skill["AI Agents"] == ("unknown", []) and by_skill["Event-driven Architecture"] == ("unknown", [])
+
+
+def test_a_reference_cited_both_wrapped_and_bare_is_evidence_once(app, sample_jobs):
+    app.ingest(sample_jobs)
+    rated = [{**r, "references": [f"[{ref}]" for ref in r["references"]] + r["references"]} for r in ACME_RATINGS]
+
+    ats = estimate(app, "Acme AI", ACME_REQUIREMENTS, rated)
+
+    assert ats["requirements"][0]["evidence"] == ["arp_spm_4", "arp_pm_1"]
+
+
+def test_the_ai_is_asked_to_cite_without_the_brackets(app, sample_jobs):
+    app.ingest(sample_jobs)
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+
+    assert "without the square brackets" in app.llm.sent[-1]
+
+
+def _as_stored_before_the_fix(app, uid: str) -> None:
+    """The Job's ATS match as a match worked out before #5 is stored: its inputs don't record the ATS reading."""
+    row = app.tracker.job(uid)
+    ats = ats_of(row)
+    ats["inputs"].pop("ats_reading", None)
+    app.tracker.update_job(uid, ats_explanation=ats)
+
+
+def test_a_match_stored_before_the_fix_is_out_of_date_and_rescore_redoes_only_its_rating(app, sample_jobs):
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(0, 0, partly="unknown"))  # every requirement unknown: the 0%
+    _as_stored_before_the_fix(app, uid)
+    fit = app.tracker.job(uid)["fit_score"]
+    assert app.stale(app.tracker.job(uid)) == ["ats_reading"]
+    assert "the way the ATS match is worked out" in gmj_in_process("show", uid[:8]).output
+
+    app.llm = ats_ai(ACME_REQUIREMENTS, ACME_RATINGS)
+    done = app.rescore()
+
+    assert (done["reread"], done["rescored"]) == ([uid], [])  # said as the ATS match only, not the Fit score
+    assert app.llm.asked == {"extract": 0, "rate": 1, "other": 0}  # the stored requirements; the Fit score left alone
+    row = app.tracker.job(uid)
+    assert (ats_of(row)["percent"], row["fit_score"], app.stale(row)) == (73, fit, [])
+
+
+class FailingAI(FakeAI):
+    """An AI that is there, but stops answering (a usage limit reached half-way through a Run)."""
+
+    def complete_json(self, system, user, **kw):
+        from give_me_jobs.llm import LLMUnavailable
+        raise LLMUnavailable("usage limit reached")
+
+
+def test_when_the_ai_fails_while_redoing_a_match_the_stored_ai_match_stays_out_of_date(app, sample_jobs):
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    _as_stored_before_the_fix(app, uid)
+    before = ats_of(app.tracker.job(uid))
+
+    app.llm = FailingAI()
+    done = app.rescore()
+
+    row = app.tracker.job(uid)
+    assert uid not in done["reread"]
+    assert (ats_of(row)["method"], ats_of(row)["percent"]) == ("ai", before["percent"])  # never the rough estimate
+    assert app.stale(row) == ["ats_reading"]  # tried again by the next Run
+
+
+def test_changed_answers_are_still_rechecked_while_the_ai_isnt_there_to_redo_the_match(workspace, sample_jobs):
+    from helpers import answering
+    app = App(load_settings(workspace))
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    _as_stored_before_the_fix(app, uid)
+    app = answering(workspace, "identity", years_pm_experience=8)  # the answers change too
+    assert app.stale(app.tracker.job(uid)) == ["answers", "ats_reading"]
+
+    app.llm = FakeAI(available=False)
+    done = app.rescore()
+
+    assert done["rechecked"] == [uid]
+    assert app.stale(app.tracker.job(uid)) == ["ats_reading"]  # the checks read the new answers; the rating waits
+
+
+def test_a_rough_estimate_isnt_redone_for_a_change_in_how_the_ai_is_read(workspace, sample_jobs):
+    app = App(load_settings(workspace))  # no AI: rough estimates, which never read the AI's ratings
+    app.ingest(sample_jobs)
+    app.evaluate()
+    uid = job_of(app, "Acme AI")["uid"]
+    assert ats_of(app.tracker.job(uid))["method"] == "rough"
+    _as_stored_before_the_fix(app, uid)
+
+    assert app.stale(app.tracker.job(uid)) == []
+
+
+def test_an_applied_job_keeps_the_match_it_was_applied_with(app, sample_jobs):
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    before = estimate(app, "Acme AI", ACME_REQUIREMENTS, met(0, 0, partly="unknown"))
+    _as_stored_before_the_fix(app, uid)
+    app.tracker.update_job(uid, stage="applied")
+
+    app.llm = ats_ai(ACME_REQUIREMENTS, ACME_RATINGS)
+    app.rescore()
+
+    assert app.llm.sent == [] and ats_of(app.tracker.job(uid))["percent"] == before["percent"]
+    assert "the way the ATS match is worked out" not in gmj_in_process("show", uid[:8]).output  # no note forever
+
+
+def test_gmj_rescore_says_only_the_ats_match_was_worked_out_again(app, sample_jobs):
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    _as_stored_before_the_fix(app, uid)
+
+    said = gmj_in_process("rescore").output  # no AI in the CLI's workspace: the AI match stays, and says so
+
+    assert "Fit score" not in said and "nothing to rescore" not in said
+    assert "ATS match" in said
+
+
 def test_synonyms_count_as_one_requirement_and_repeating_a_keyword_earns_nothing_more(app, sample_jobs):
     app.ingest(sample_jobs)
     requirements = [  # the posting names APIs three times, in three wordings

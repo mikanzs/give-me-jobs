@@ -52,7 +52,8 @@ def test_an_offline_run_is_recorded_as_finished_with_its_apply_mode_and_counts(a
     assert run["started_at"] and run["ended_at"] and run["started_at"] <= run["ended_at"]
     assert run["counts"] == {"found": 3, "new": 3, "known": 0, "duplicate": 0,
                              "evaluated": 3, "qualified": 1, "review": 1, "low_fit": 0, "filtered": 1,
-                             "rescored": 0, "rechecked": 0, "expired": 0, "outcomes": {"prepared": 1}}
+                             "rescored": 0, "reread": 0, "rechecked": 0, "expired": 0,
+                             "outcomes": {"prepared": 1}}
 
 
 def test_a_live_run_is_in_progress_while_it_searches_and_finished_afterwards(workspace, monkeypatch):

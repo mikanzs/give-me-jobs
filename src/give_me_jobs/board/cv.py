@@ -29,7 +29,9 @@ def upload(server, body: dict) -> tuple[int, dict]:
     settings = server.reload()
     ai = server.ai if server.ai is not None else LLM(settings)
     try:
-        importer.accept(settings, str(body.get("name") or ""), data, ai)
+        importer.accept(settings, str(body.get("name") or ""), data, ai, replace=body.get("replace") is True)
+    except importer.AskFirst as ask:  # the page asks the Candidate, then sends it again with replace
+        return 409, {"error": str(ask), "confirm": str(ask)}
     except importer.Refused as refused:
         return 400, {"error": str(refused)}
     server.cv_reading = threading.Thread(target=importer.read, args=(settings, ai), daemon=True)

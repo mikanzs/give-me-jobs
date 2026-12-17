@@ -32,15 +32,24 @@ class Refused(ValueError):
     """An upload that can't be used, with the reason in the Candidate's words; nothing was kept."""
 
 
+class AskFirst(Refused):
+    """An upload that would replace the Candidate's CV and Fact bank once used: nothing was kept until they say so."""
+
+
+REPLACE = ("Replace your CV? Once you use the new one, your current CV, your Fact bank and the Application answers "
+           "your CV states will be overwritten.")
+
+
 def folder(settings) -> Path:
     """Where an uploaded CV and its draft wait for the Candidate's review (`paths.cv_import`, inside profile/)."""
     return settings.path("cv_import")
 
 
-def accept(settings, name: str, data: bytes, ai) -> None:
+def accept(settings, name: str, data: bytes, ai, replace: bool = False) -> None:
     """Keep an uploaded CV as the pending import, ready to be read: only a PDF or Word file within the general file
-    limits, that parses and holds text, and only with an AI option that works. A refused one keeps nothing and leaves
-    any pending import as it was."""
+    limits, that parses and holds text, and only with an AI option that works. When the Candidate already has a CV or
+    a Fact bank of their own, only once they said to replace it (`replace`; AskFirst otherwise). A refused one keeps
+    nothing and leaves any pending import as it was."""
     shown = Path(name or "").name or "This file"
     ext = Path(shown).suffix.lower().lstrip(".")
     if ext not in GENERAL_LIMITS.formats:
@@ -61,6 +70,8 @@ def accept(settings, name: str, data: bytes, ai) -> None:
         if not doc.text.strip():
             raise Refused(f"{shown} has no text a system can read (a scanned picture, perhaps). Upload a CV saved "
                           f"from a word processor instead.")
+        if not replace and (current(settings) is not None or settings.onboarding_needed is None):
+            raise AskFirst(REPLACE)
     except Refused:
         checking.unlink()
         raise

@@ -73,9 +73,11 @@ def test_anything_the_cvs_own_text_doesnt_hold_is_left_out_and_listed():
 
 
 # ---------------------------------------------------------------- seam 1: the board's JSON interface
-def upload(board, name: str = "Marina CV.pdf", data: bytes | None = None, **extra):
+def upload(board, name: str = "Marina CV.pdf", data: bytes | None = None, replace: bool | None = True):
+    """A CV chosen on the page; by default with the Candidate's yes to replacing the CV they have (ticket 04)."""
     data = (EXAMPLE / "master_cv.pdf").read_bytes() if data is None else data
-    return board.change("/api/cv", {"name": name, "data": base64.b64encode(data).decode("ascii"), **extra})
+    body = {"name": name, "data": base64.b64encode(data).decode("ascii")}
+    return board.change("/api/cv", body if replace is None else {**body, "replace": replace})
 
 
 def read_to_the_end(board, seconds: float = 10) -> dict:
@@ -326,6 +328,34 @@ def test_use_this_saves_the_answers_and_the_newest_wins_until_the_next_import(wo
         ("Porto Alegre", "Curitiba")]
     assert board.change("/api/cv/use", {}).status_code == 200
     assert saved_answers(workspace)["identity"]["city"] == "Curitiba"
+
+
+# ---------------------------------------------------------------- 04: uploading again asks first
+@pytest.mark.parametrize("has", ["a CV and a Fact bank", "a Fact bank only", "a CV only"])
+def test_uploading_again_asks_first_and_keeps_nothing_until_the_candidate_says_replace(workspace, board, has):
+    profile = workspace / "profile"
+    if has == "a Fact bank only":
+        (profile / "master_cv.pdf").unlink()
+    if has == "a CV only":
+        (profile / "master_profile.yaml").unlink()
+    board.server.ai = FakeAI(example_fact_bank())
+
+    for refused in (upload(board, replace=None), upload(board, replace=False)):
+        assert refused.status_code == 409, refused.text
+        assert "overwritten" in refused.json()["confirm"]
+    assert board.get("/api/cv").json()["cv"]["state"] == "none"
+    assert board.server.ai.sent == []
+
+    assert upload(board, replace=True).status_code == 202
+    assert read_to_the_end(board)["state"] == "ready"
+
+
+def test_a_first_cv_is_uploaded_without_asking(workspace, board):
+    (workspace / "profile" / "master_cv.pdf").unlink()
+    (workspace / "profile" / "master_profile.yaml").unlink()
+    board.server.ai = FakeAI(example_fact_bank())
+
+    assert upload(board, replace=None).status_code == 202
 
 
 def test_a_read_the_board_was_closed_during_is_failed_with_how_to_go_on(workspace, board):

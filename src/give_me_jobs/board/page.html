@@ -1312,6 +1312,11 @@
   .cv-left-out { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--warn-bg); border-radius: var(--radius); }
   .cv-left-out h4 { color: var(--warn); }
   .cv-left-out .cv-why { color: var(--warn); }
+  /* 04: asked before a new CV replaces the one in use; like Not interested, the overwriting choice is filled ink */
+  #cv-ask-title { font-weight: 600; font-size: var(--step-1); margin: 0 0 var(--space-2); }
+  #cv-ask-said { margin: 0 0 var(--space-3); }
+  dialog #cv-ask-replace, dialog #cv-ask-replace:hover { color: var(--row); background: var(--ink); border-color: var(--ink); }
+  dialog #cv-ask-replace:hover { background: color-mix(in srgb, var(--ink) 82%, var(--row)); }
   .cv-decide { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
   .cv-decide .help { margin: 0 0 var(--space-3); max-width: 75ch; }
   #cv-current-file { font-weight: 700; }
@@ -1429,6 +1434,14 @@
   <div class="choices">
     <button id="run-ask-start" type="button">Start the Run</button>
     <button id="run-ask-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
+<dialog id="cv-ask" aria-labelledby="cv-ask-title" aria-describedby="cv-ask-said">  <!-- cv-import 04 -->
+  <p id="cv-ask-title">Replace your CV?</p>
+  <p id="cv-ask-said"></p>
+  <div class="choices">
+    <button id="cv-ask-replace" type="button">Replace</button>
+    <button id="cv-ask-keep" type="button">Keep current</button>
   </div>
 </dialog>
 <template id="open-detail-icon">  <!-- card-glance 01: the card's corner button, "open in full" -->
@@ -3564,20 +3577,39 @@ window.boardView = (() => {
     }));
   }
 
-  async function send(chosen) {
+  async function send(chosen, replace = false) {
     refuse("");
     said = "";
     status.textContent = `Uploading ${chosen.name}…`;
     choose.disabled = true;
     try {
       const data = await asBase64(chosen);
-      show(await api("/api/cv", {method: "POST", body: JSON.stringify({name: chosen.name, data})}));
+      show(await api("/api/cv", {method: "POST", body: JSON.stringify({name: chosen.name, data, replace})}));
     } catch (error) {
       status.textContent = "";
-      refuse(error.message);
       choose.disabled = false;
+      if (error.data && error.data.confirm) askReplace(chosen, error.data.confirm);
+      else refuse(error.message);
     }
   }
+
+  /* 04: a CV or Fact bank is in use: the Candidate says whether the new CV may replace it; Keep current (focused
+     first) and Esc upload nothing */
+  const ask = document.getElementById("cv-ask");
+  let asked = null;
+  function askReplace(chosen, question) {
+    asked = chosen;
+    document.getElementById("cv-ask-said").textContent = question.replace(/^Replace your CV\?\s*/, "");
+    ask.showModal();
+    document.getElementById("cv-ask-keep").focus();
+  }
+  document.getElementById("cv-ask-keep").addEventListener("click", () => ask.close());
+  document.getElementById("cv-ask-replace").addEventListener("click", () => {
+    const chosen = asked;
+    ask.close();
+    if (chosen) send(chosen, true);
+  });
+  ask.addEventListener("close", () => { asked = null; });
 
   async function load() {
     try {

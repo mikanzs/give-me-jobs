@@ -1,0 +1,290 @@
+"""CV import (spec cv-import): a CV the Candidate uploads on the board, read by the AI into a draft Fact bank, which a
+fact check keeps to what the CV's own text holds; the Candidate reviews the draft before it is used.
+
+The fact check is rules only: every title, company, bullet, date, education entry, certification, skill, language
+and contact detail of the draft must appear in the CV's text, or it is left out and listed. Titles stay exactly as
+written. `verified_equivalents` always starts empty: proving them is the Candidate's work."""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import shutil
+from pathlib import Path
+
+from ..checks import GENERAL_LIMITS
+from ..textutil import fold, now_iso
+from .parse import parse
+
+STATE = "import.json"  # in the import folder: the upload's name, the read's state, and the draft once read
+NEEDS_AI = ("Reading your CV needs a working AI option, and yours isn't working yet: choose one in Preferences (AI), "
+            "then upload your CV again.")
+INTERRUPTED = "The board was closed while your CV was being read. Upload it again."
+
+
+class Refused(ValueError):
+    """An upload that can't be used, with the reason in the Candidate's words; nothing was kept."""
+
+
+def folder(settings) -> Path:
+    """Where an uploaded CV and its draft wait for the Candidate's review (`paths.cv_import`, inside profile/)."""
+    return settings.path("cv_import")
+
+
+def accept(settings, name: str, data: bytes, ai) -> None:
+    """Keep an uploaded CV as the pending import, ready to be read: only a PDF or Word file within the general file
+    limits, that parses and holds text, and only with an AI option that works. A refused one keeps nothing and leaves
+    any pending import as it was."""
+    shown = Path(name or "").name or "This file"
+    ext = Path(shown).suffix.lower().lstrip(".")
+    if ext not in GENERAL_LIMITS.formats:
+        raise Refused(f"{shown} isn't a CV the agent can read: upload it as a PDF or Word (.docx) file.")
+    if len(data) > GENERAL_LIMITS.max_mb * 1024 * 1024:
+        raise Refused(f"{shown} is {len(data) / 1024 / 1024:.1f} MB: upload a CV of {GENERAL_LIMITS.max_mb:g} MB "
+                      f"or less, the most applicant tracking systems take.")
+    if not ai.available:
+        raise Refused(NEEDS_AI)
+    place = folder(settings)
+    place.mkdir(parents=True, exist_ok=True)
+    checking = place / f".checking.{ext}"
+    checking.write_bytes(data)
+    try:
+        doc = parse(checking)
+        if doc.errors:
+            raise Refused(f"{shown} couldn't be read. Save it again as a PDF or Word (.docx) file, then upload that.")
+        if not doc.text.strip():
+            raise Refused(f"{shown} has no text a system can read (a scanned picture, perhaps). Upload a CV saved "
+                          f"from a word processor instead.")
+    except Refused:
+        checking.unlink()
+        raise
+    for old in place.iterdir():  # one pending import at a time: a new upload replaces it
+        if old != checking:
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    checking.rename(place / f"upload.{ext}")
+    _save(settings, {"id": secrets.token_hex(8), "state": "reading", "name": shown, "file": f"upload.{ext}",
+                     "uploaded": now_iso()})
+
+
+READ_SYSTEM = """You read a job seeker's CV into their Fact bank: the record every application is written from.
+Copy, never write: every text you return must appear in the CV word for word (titles exactly as written, bullets
+whole, names and numbers unchanged). Leave out anything the CV doesn't say; never add, merge, translate or improve.
+Return this JSON object:
+{"contact": {"full_name", "first_name", "last_name", "headline", "location", "phone", "email", "linkedin"},
+ "pm_start": "YYYY-MM: the start of the earliest product management role, or null",
+ "summaries": {"default": "the CV's own summary or profile paragraph"},
+ "experience": [{"company", "location", "blurb": "the CV's own line describing the company, if any",
+                 "roles": [{"title", "start": "YYYY-MM", "end": "YYYY-MM or present",
+                            "bullets": [{"text", "tags": ["a few lowercase topic labels"]}]}]}],
+ "education": [{"institution", "degree", "start": "YYYY-MM", "end": "YYYY-MM"}],
+ "skills": {"the CV's own group name": ["skill", "..."]},
+ "certifications": [{"name", "issuer", "date": "YYYY-MM"}],
+ "languages": {"Language": "level as the CV writes it"}}
+Leave out a field the CV doesn't give."""
+READ_USER = "The CV's text:\n<cv>\n{cv}\n</cv>"
+
+
+def read(settings, ai) -> None:
+    """The pending import read by the AI into a draft, fact-checked against the CV's text; its state becomes ready
+    (with the draft and what was left out) or failed (with why). A read overtaken by a newer upload is dropped."""
+    state = _state(settings)
+    try:
+        text = parse(folder(settings) / state["file"]).text
+        draft, left_out = fact_check(ai.complete_json(READ_SYSTEM, READ_USER.format(cv=text)), text)
+        done = {"state": "ready", "draft": draft, "left_out": left_out}
+    except ValueError:
+        done = {"state": "failed", "error": "Your AI option's answer couldn't be understood. Upload your CV again."}
+    except Exception as e:  # the AI is out of service, or something else went wrong: the Candidate can try again
+        why = str(e) if type(e).__name__ == "LLMUnavailable" else f"something went wrong ({type(e).__name__})"
+        done = {"state": "failed", "error": f"Your CV couldn't be read: {why}. Upload it again."}
+    if _state(settings).get("id") == state.get("id"):
+        _save(settings, {**state, **done})
+
+
+def status(settings, reading: bool) -> dict:
+    """The pending import as the board shows it: none, reading, ready (with the draft and what was left out) or
+    failed (with why). A read no one is doing any more (`reading` False: the board was closed) has failed."""
+    state = _state(settings)
+    if not state:
+        return {"state": "none"}
+    if state["state"] == "reading" and not reading:
+        state = {**state, "state": "failed", "error": INTERRUPTED}
+    return {key: state[key] for key in ("state", "name", "uploaded", "draft", "left_out", "error") if key in state}
+
+
+def _state(settings) -> dict:
+    file = folder(settings) / STATE
+    try:
+        state = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) and state.get("state") else {}
+
+
+def _save(settings, state: dict) -> None:
+    file = folder(settings) / STATE
+    temporary = file.with_name(file.name + ".saving")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    temporary.replace(file)
+
+NOT_IN_CV = "not in your CV's text"
+DATES_NOT_IN_CV = "its dates aren't in your CV's text"
+PRESENT = re.compile(r"\b(present|current|now|today|atual|atualmente|presente|hoje|actualidad|actual)\b")
+MONTHS = [  # each month's names a CV may write it with, English, Portuguese and Spanish (folded, 3 letters and full)
+    "jan|january|janeiro|enero", "feb|february|fev|fevereiro|febrero", "mar|march|marco|marzo",
+    "apr|april|abr|abril", "may|mai|maio|mayo", "jun|june|junho|junio", "jul|july|julho|julio",
+    "aug|august|ago|agosto", "sep|sept|september|set|setembro|septiembre", "oct|october|out|outubro|octubre",
+    "nov|november|novembro|noviembre", "dec|december|dez|dezembro|dic|diciembre"]
+
+
+def _plain(text: str) -> str:
+    """Text as compared: folded, list marks dropped, every run of spaces and line breaks one space."""
+    return re.sub(r"\s+", " ", re.sub(r"[•·●▪]", " ", fold(text))).strip()
+
+
+class _CV:
+    """The CV's own text, and the tests a draft's claim must pass against it."""
+
+    def __init__(self, text: str):
+        self.plain = _plain(text)
+        self.compact = re.sub(r"[\s\-().]", "", self.plain)  # for phone numbers, however they are spaced
+
+    def holds(self, claim) -> bool:
+        """Whether the CV's text holds this claim, word for word (case, accents, spacing and line breaks aside)."""
+        claim = _plain(str(claim or ""))
+        return bool(claim) and re.search(rf"(?<![a-z0-9]){re.escape(claim)}(?![a-z0-9])", self.plain) is not None
+
+    def holds_phone(self, phone) -> bool:
+        digits = re.sub(r"[\s\-().]", "", fold(str(phone or "")))
+        return bool(digits) and digits in self.compact
+
+    def holds_link(self, link) -> bool:
+        bare = re.sub(r"^(https?://)?(www\.)?", "", fold(str(link or "")).strip()).rstrip("/")
+        return bool(bare) and bare in self.plain
+
+    def dated(self, value) -> bool:
+        """Whether the CV's text gives this date ("2023-02", "2023" or "present") in any of the usual ways."""
+        value = fold(str(value or "")).strip()
+        if PRESENT.fullmatch(value):
+            return PRESENT.search(self.plain) is not None
+        found = re.fullmatch(r"((?:19|20)\d\d)(?:-(\d\d))?", value)
+        if not found:
+            return False
+        year, month = found.group(1), found.group(2)
+        if month is None:
+            return re.search(rf"(?<!\d){year}(?!\d)", self.plain) is not None
+        names = MONTHS[int(month) - 1] if 1 <= int(month) <= 12 else "-"
+        written = [rf"\b(?:{names})\.?(?:\s+de)?\s*,?\s*{year}", rf"(?<!\d)0?{int(month)}\s*[/.]\s*{year}",
+                   rf"{year}\s*[-/.]\s*{month}(?!\d)"]
+        return any(re.search(pattern, self.plain) for pattern in written)
+
+
+def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
+    """The draft Fact bank the AI read (`read`), kept to what the CV's text holds, and what was left out
+    ({what, text, why}). Ids are given anew; `verified_equivalents` is empty."""
+    cv, left_out = _CV(cv_text), []
+
+    def leave(what: str, text, why: str = NOT_IN_CV) -> None:
+        left_out.append({"what": what, "text": str(text), "why": why})
+
+    def kept(what: str, value, test=cv.holds) -> bool:
+        if value in (None, ""):
+            return False
+        if test(value):
+            return True
+        leave(what, value)
+        return False
+
+    read = read if isinstance(read, dict) else {}
+    contact = {}
+    for key, value in (_mapping(read.get("contact"))).items():
+        test = {"phone": cv.holds_phone, "linkedin": cv.holds_link, "email": cv.holds}.get(key, cv.holds)
+        if kept(CONTACT_WORDS.get(key, key.replace("_", " ").capitalize()), value, test):
+            contact[key] = value
+
+    experience = []
+    for entry in _items(read.get("experience")):
+        if not kept("Company", entry.get("company")):
+            continue
+        company = {"id": f"c{len(experience) + 1}", "company": entry["company"]}
+        for key, what in (("location", "Company location"), ("blurb", "Company description")):
+            if kept(what, entry.get(key)):
+                company[key] = entry[key]
+        roles = []
+        for role in _items(entry.get("roles")):
+            if not kept("Role title", role.get("title")):
+                continue
+            if not (cv.dated(role.get("start")) and cv.dated(role.get("end"))):
+                leave("Role", f"{role['title']} ({role.get('start')} – {role.get('end')})", DATES_NOT_IN_CV)
+                continue
+            rid = f"{company['id']}_r{len(roles) + 1}"
+            bullets = [{"id": f"{rid}_b{n}", "tags": [str(t) for t in _list(b.get("tags"))], "text": b["text"]}
+                       for n, b in enumerate((b for b in _items(role.get("bullets")) if kept("Bullet", b.get("text"))),
+                                             1)]
+            roles.append({"id": rid, "title": role["title"], "start": str(role["start"]), "end": str(role["end"]),
+                          "bullets": bullets})
+        if roles:
+            experience.append({**company, "roles": roles})
+
+    education = []
+    for entry in _items(read.get("education")):
+        if not (kept("School", entry.get("institution")) and kept("Degree", entry.get("degree"))):
+            continue
+        school = {"institution": entry["institution"], "degree": entry["degree"]}
+        for key in ("start", "end"):
+            if entry.get(key) not in (None, ""):
+                if cv.dated(entry[key]):
+                    school[key] = str(entry[key])
+                else:
+                    leave("School dates", f"{entry['degree']} ({entry[key]})", DATES_NOT_IN_CV)
+        education.append(school)
+
+    certifications = []
+    for entry in _items(read.get("certifications")):
+        if not kept("Certification", entry.get("name")):
+            continue
+        cert = {"name": entry["name"]}
+        if kept("Certification issuer", entry.get("issuer")):
+            cert["issuer"] = entry["issuer"]
+        if entry.get("date") not in (None, ""):
+            if cv.dated(entry["date"]):
+                cert["date"] = str(entry["date"])
+            else:
+                leave("Certification date", f"{entry['name']} ({entry['date']})", DATES_NOT_IN_CV)
+        certifications.append(cert)
+
+    languages = {name: level for name, level in _mapping(read.get("languages")).items()
+                 if kept("Language", name) and kept("Language level", level)}
+    skills = {}
+    for group, items in _mapping(read.get("skills")).items():
+        held = [s for s in _list(items) if kept("Skill", s)]
+        if held:
+            skills[str(group)] = held
+    summaries = {key: text for key, text in _mapping(read.get("summaries")).items() if kept("Summary", text)}
+
+    starts = {role["start"] for entry in experience for role in entry["roles"]}
+    draft = {"contact": contact}
+    if read.get("pm_start") not in (None, ""):
+        if str(read["pm_start"]) in starts:
+            draft["pm_start"] = str(read["pm_start"])
+        else:
+            leave("Product experience start", read["pm_start"], "not the start of a role kept from your CV")
+    draft.update({"summaries": summaries, "experience": experience, "education": education, "skills": skills,
+                  "certifications": certifications, "languages": languages, "verified_equivalents": {}})
+    return draft, left_out
+
+
+CONTACT_WORDS = {"full_name": "Name", "first_name": "First name", "last_name": "Last name", "headline": "Headline",
+                 "location": "Location", "phone": "Phone", "email": "Email", "linkedin": "LinkedIn"}
+
+
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _items(value) -> list[dict]:
+    return [item for item in _list(value) if isinstance(item, dict)]

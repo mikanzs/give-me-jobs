@@ -32,7 +32,7 @@ from .. import preferences
 from ..actions import Refused
 from ..config import find_root, load_settings, read_settings
 from ..db import Tracker
-from . import checklist, detail, guide, letter, live, model, moves, questions, run_now
+from . import checklist, cv, detail, guide, letter, live, model, moves, questions, run_now
 from . import search as latest_search
 
 DEFAULT_PORT = 5627  # "JOBS" on a phone keypad
@@ -48,6 +48,7 @@ NO_TOKEN = "Refused: changes are accepted only from the board's own page. Reload
 NO_FILE = "That file can't be opened from the board."
 NO_RUN = "That Run isn't on the board any more. Reload the board."
 MAX_BODY = 256 * 1024  # the largest change the board reads, in bytes
+CV_BODY = 16 * 1024 * 1024  # the largest CV upload it reads: an oversized CV is refused saying its size, not this
 
 PAGE_POLICY = ("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; "
                "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -69,6 +70,7 @@ class BoardServer(ThreadingHTTPServer):
         self.ai = None  # the AI the board's changes use; None: the one the Preferences choose
         self.checked = {}  # the Finish setup checks that call the AI or start the browser, as last run (by item)
         self.launcher = run_now.launch  # how "Run now" starts a Run (settings, Apply mode)
+        self.cv_reading = None  # the thread reading an uploaded CV, while it does (cv-import)
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other program can bind the board's port as well
@@ -126,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/preferences": ("_preferences",),  # the Preferences page (10)
         "/api/setup": ("_setup",),  # the Finish setup checklist (12)
         "/api/search": ("_search",),  # the Latest search tab (09)
+        "/api/cv": ("_cv",),  # Your CV (cv-import)
         guide.HREF: ("_guide",),  # the guide for the sites the agent can't read (more-sources 05)
     }
     PATTERNS = [  # reads naming a card, one of its files or a Run, by opaque key
@@ -141,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", "/api/preferences"): ("_save_preferences",),  # the Preferences page (10)
         ("POST", "/api/setup"): ("_check_setup",),  # "Check again" on the Finish setup checklist (12)
         ("POST", "/api/run"): ("_run_now",),  # Run now (board-design 02)
+        ("POST", "/api/cv"): ("_upload_cv",),  # Your CV (cv-import)
     }
 
     # ------------------------------------------------------------ the guard every request passes
@@ -204,7 +208,8 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
-        if not 0 <= size <= MAX_BODY:
+        largest = CV_BODY if (self.command, self.path.split("?", 1)[0]) == ("POST", "/api/cv") else MAX_BODY
+        if not 0 <= size <= largest:
             return None
         return self.rfile.read(size) if size else b""
 
@@ -360,6 +365,17 @@ class Handler(BaseHTTPRequestHandler):
         body = self._change()
         if body is not None:
             self._json(*run_now.start(self.server, body))
+
+    # ------------------------------------------------------------ Your CV (cv-import)
+    def _cv(self) -> None:
+        """The CV uploaded on the board: being read, its draft ready for review, or why its read failed."""
+        self._json(200, cv.view(self.server))
+
+    def _upload_cv(self) -> None:
+        """A CV chosen on the page (see `cv.upload`); the answer comes at once, the read goes on in the background."""
+        body = self._change()
+        if body is not None:
+            self._json(*cv.upload(self.server, body))
 
     # ------------------------------------------------------------ answering
     def _json(self, status: int, body: dict) -> None:

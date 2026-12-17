@@ -1275,6 +1275,49 @@
   }
 </style>
 <!-- /board-design finish -->
+<!-- cv-import: Your CV -->
+<style nonce="{{nonce}}">
+  /* cv-import: Your CV, a page like Preferences (a title, a line, then panels), with one filled action at a time */
+  #cv-page { padding: var(--space-2) var(--gutter) var(--space-6); }
+  #cv-title { margin: var(--space-5) 0 var(--space-1); font-size: var(--step-3); font-weight: 800; letter-spacing: -.01em; }
+  #cv-page > .line { margin: 0 0 var(--space-3); font-size: var(--step-0); max-width: 75ch; }
+  #cv-page .pref-section > .help { margin: 0 0 var(--space-3); }
+  #cv-page button { border: 1.5px solid var(--field-line); color: var(--ink); background: transparent; font-weight: 700; }
+  #cv-page button:hover { border-color: var(--ink); background: var(--chip); }
+  #cv-page button.primary { color: var(--row); background: var(--ink); border-color: var(--ink); padding: 0 var(--space-4); }
+  #cv-page button.primary:hover { background: color-mix(in srgb, var(--ink) 82%, var(--row)); }
+  #cv-page button:disabled, #cv-page button:disabled:hover {
+    color: var(--muted); background: transparent; border-color: var(--line); cursor: default;
+  }
+  .cv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  #cv-status { margin: var(--space-3) 0 0; max-width: 75ch; }
+  #cv-status:empty { display: none; }
+  #cv-problem { margin: var(--space-3) 0 0; max-width: 75ch; }
+  .cv-block { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+  .cv-block:first-child { border-top: 0; padding-top: 0; }
+  .cv-block h4 {
+    margin: 0 0 var(--space-2); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .cv-pairs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0; }
+  .cv-pairs dt { font-weight: 700; }
+  .cv-pairs dd { margin: 0; overflow-wrap: anywhere; }
+  .cv-company { margin: var(--space-3) 0 var(--space-1); font-size: 16.5px; font-weight: 800; }
+  .cv-company:first-of-type { margin-top: 0; }
+  .cv-company .cv-where { font-size: var(--step--1); font-weight: 400; color: var(--muted); }
+  .cv-role { margin: var(--space-2) 0 0; font-weight: 800; }
+  .cv-role .cv-when { font-weight: 400; color: var(--muted); }
+  .cv-list { margin: var(--space-1) 0 0; padding-left: 1.2em; max-width: 75ch; }
+  .cv-list li { margin: 2px 0; }
+  .cv-left-out { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--warn-bg); border-radius: var(--radius); }
+  .cv-left-out h4 { color: var(--warn); }
+  .cv-left-out .cv-why { color: var(--warn); }
+  @media (max-width: 720px) {
+    .cv-pairs { grid-template-columns: minmax(0, 1fr); }
+    .cv-pairs dd { margin-bottom: var(--space-2); }
+  }
+</style>
+<!-- /cv-import -->
 </head>
 <body>
 <header>
@@ -1282,6 +1325,7 @@
   <nav id="views" aria-label="Pages">
     <button type="button" data-view="board" aria-pressed="true">Board</button>
     <button type="button" data-view="latest" aria-pressed="false">Latest search</button>  <!-- job-board 09 -->
+    <button type="button" data-view="cv" aria-pressed="false">Your CV</button>  <!-- cv-import -->
     <button type="button" data-view="preferences" aria-pressed="false">Preferences</button>
   </nav>
   <div id="run-box">  <!-- board-design 02: how the latest Run went, and Run now -->
@@ -1422,6 +1466,28 @@
     <ul id="secrets-list"></ul>
   </section>
 </section>
+<!-- cv-import -->
+<section id="cv-page" aria-labelledby="cv-title" hidden>
+  <h2 id="cv-title">Your CV</h2>
+  <p class="line">Upload your CV and the agent reads it into your Fact bank: the record everything it writes for you
+    comes from. Nothing is used until you have looked it over.</p>
+  <section class="pref-section" id="cv-upload" aria-labelledby="cv-upload-title">
+    <h3 id="cv-upload-title">Upload your CV</h3>
+    <p class="help">A PDF or Word (.docx) file of 2.5 MB or less. It stays on this computer.</p>
+    <input id="cv-file" class="sr-only" type="file" tabindex="-1" aria-hidden="true"
+           accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+    <div class="cv-actions">
+      <button id="cv-choose" class="primary" type="button">Choose your CV</button>
+    </div>
+    <p id="cv-status" class="line" role="status"></p>
+    <p id="cv-problem" class="problem" role="alert" hidden></p>
+  </section>
+  <section class="pref-section" id="cv-draft" aria-labelledby="cv-draft-title" hidden>
+    <h3 id="cv-draft-title">What was read</h3>
+    <div id="cv-draft-body"></div>
+  </section>
+</section>
+<!-- /cv-import -->
 <script nonce="{{nonce}}">
 "use strict";
 const TOKEN = document.querySelector('meta[name="board-token"]').content;
@@ -1444,7 +1510,7 @@ async function api(path, options = {}) {
 /* The page's views: one shows at a time, switched from the #views buttons. A part of the page that must act when a
    view shows (load its data, redraw) registers with onView; nothing else wires the buttons. */
 const VIEWS = {board: document.querySelector("main"), latest: document.getElementById("latest-page"),
-               preferences: document.getElementById("preferences-page")};
+               preferences: document.getElementById("preferences-page"), cv: document.getElementById("cv-page")};
 const viewShown = [];
 
 function onView(callback) {
@@ -3323,7 +3389,8 @@ window.boardView = (() => {
   function fixButton(item, className) {  /* the button that opens the item's Preferences section, when it can */
     const open = el("button", className, item.fix.link);
     open.type = "button";
-    open.addEventListener("click", () => openSection(item.fix.section));
+    /* cv-import: the Fact bank is fixed on Your CV, a page of its own */
+    open.addEventListener("click", () => item.fix.section === "cv" ? showView("cv") : openSection(item.fix.section));
     return open;
   }
 
@@ -3408,6 +3475,164 @@ window.boardView = (() => {
   check(false);
 })();
 </script>
+<!-- cv-import -->
+<script nonce="{{nonce}}">
+"use strict";
+/* cv-import: Your CV. A CV chosen here is uploaded, read by the AI in the background (the page asks again while it
+   reads), then shown as a draft. Nothing about the Candidate is used until they have looked it over. */
+(() => {
+  const READ_EVERY_MS = 1500;
+  const file = document.getElementById("cv-file");
+  const choose = document.getElementById("cv-choose");
+  const status = document.getElementById("cv-status");
+  const problem = document.getElementById("cv-problem");
+  const draftBox = document.getElementById("cv-draft");
+  const draftBody = document.getElementById("cv-draft-body");
+  let waiting = null;
+  let shown = false;
+
+  function refuse(text) {
+    problem.textContent = text || "";
+    problem.hidden = !text;
+  }
+
+  function asBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+      reader.onerror = () => reject(new Error("The file couldn't be opened. Choose it again."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function send(chosen) {
+    refuse("");
+    status.textContent = `Uploading ${chosen.name}…`;
+    choose.disabled = true;
+    try {
+      const data = await asBase64(chosen);
+      show(await api("/api/cv", {method: "POST", body: JSON.stringify({name: chosen.name, data})}));
+    } catch (error) {
+      status.textContent = "";
+      refuse(error.message);
+      choose.disabled = false;
+    }
+  }
+
+  async function load() {
+    try {
+      show(await api("/api/cv"));
+    } catch (error) {
+      refuse(`Your CV couldn't be shown: ${error.message}`);
+    }
+  }
+
+  function show({cv}) {
+    clearTimeout(waiting);
+    const reading = cv.state === "reading";
+    choose.disabled = reading;
+    choose.textContent = cv.state === "none" ? "Choose your CV" : "Choose another CV";
+    refuse(cv.state === "failed" ? cv.error : "");
+    status.textContent = reading
+      ? `Reading ${cv.name}… This can take a few minutes; you can keep using the board meanwhile.`
+      : cv.state === "ready" ? `${cv.name} was read. Look it over below.` : "";
+    draftBox.hidden = cv.state !== "ready";
+    if (cv.state === "ready") draftBody.replaceChildren(...draftBlocks(cv));
+    if (reading && shown) waiting = setTimeout(load, READ_EVERY_MS);
+  }
+
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                  "November", "December"];
+
+  function when(value) {  /* "2023-02" as "February 2023"; "present" as "Present" */
+    const found = /^(\d{4})(?:-(\d{2}))?$/.exec(String(value || ""));
+    if (!found) return String(value || "").replace(/^present$/i, "Present");
+    return found[2] ? `${MONTHS[Number(found[2]) - 1] || found[2]} ${found[1]}` : found[1];
+  }
+
+  function block(title, ...content) {
+    const node = el("div", "cv-block");
+    node.append(el("h4", null, title), ...content);
+    return node;
+  }
+
+  function list(items) {
+    const node = el("ul", "cv-list");
+    node.append(...items.map(text => el("li", null, text)));
+    return node;
+  }
+
+  function pairs(rows) {
+    const node = el("dl", "cv-pairs");
+    for (const [name, value] of rows) node.append(el("dt", null, name), el("dd", null, value));
+    return node;
+  }
+
+  function draftBlocks(cv) {
+    const draft = cv.draft;
+    const contact = draft.contact || {};
+    const blocks = [];
+    const said = [["Name", contact.full_name], ["Headline", contact.headline], ["Location", contact.location],
+                  ["Email", contact.email], ["Phone", contact.phone], ["LinkedIn", contact.linkedin]]
+      .filter(([, value]) => value);
+    if (said.length) blocks.push(block("Contact", pairs(said)));
+    if (draft.summaries && draft.summaries.default) blocks.push(block("Summary", el("p", "line", draft.summaries.default)));
+    if (draft.experience.length) {
+      const roles = [];
+      for (const entry of draft.experience) {
+        const company = el("p", "cv-company", entry.company);
+        if (entry.location) company.append(" ", el("span", "cv-where", entry.location));
+        roles.push(company);
+        for (const role of entry.roles) {
+          const head = el("p", "cv-role", role.title);
+          head.append(" ", el("span", "cv-when", `${when(role.start)} – ${when(role.end)}`));
+          roles.push(head, list(role.bullets.map(b => b.text)));
+        }
+      }
+      if (draft.pm_start) roles.push(el("p", "line", `In product management since ${when(draft.pm_start)}.`));
+      blocks.push(block("Experience", ...roles));
+    }
+    if (draft.education.length) {
+      blocks.push(block("Education", list(draft.education.map(e =>
+        [e.degree, e.institution, e.start || e.end ? `${when(e.start)} – ${when(e.end)}` : ""].filter(Boolean).join(", ")))));
+    }
+    if (draft.certifications.length) {
+      blocks.push(block("Certifications", list(draft.certifications.map(c =>
+        [c.name, c.issuer, c.date ? when(c.date) : ""].filter(Boolean).join(", ")))));
+    }
+    const languages = Object.entries(draft.languages || {});
+    if (languages.length) blocks.push(block("Languages", pairs(languages)));
+    const skills = Object.entries(draft.skills || {});
+    if (skills.length) blocks.push(block("Skills", pairs(skills.map(([group, items]) => [group, items.join(", ")]))));
+    if (cv.left_out && cv.left_out.length) {
+      const items = el("ul", "cv-list");
+      for (const item of cv.left_out) {
+        const line = el("li", null, `${item.what}: ${item.text} `);
+        line.append(el("span", "cv-why", `(${item.why})`));
+        items.append(line);
+      }
+      const left = block(`Left out (${cv.left_out.length})`,
+                         el("p", "line", "The agent only keeps what your CV says, word for word."), items);
+      left.classList.add("cv-left-out");
+      blocks.push(left);
+    }
+    return blocks;
+  }
+
+  choose.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const chosen = file.files[0];
+    file.value = "";  /* the same file can be chosen again */
+    if (chosen) send(chosen);
+  });
+  onView(which => {
+    shown = which === "cv";
+    if (shown) load();
+    else clearTimeout(waiting);
+  });
+})();
+</script>
+<!-- /cv-import -->
 <!-- live-refresh -->
 <script nonce="{{nonce}}">
 "use strict";

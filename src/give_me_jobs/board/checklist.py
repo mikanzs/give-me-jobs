@@ -64,8 +64,8 @@ def _fact_bank(check: doctor.Check):
         return "Your Fact bank is in place: everything the agent writes for you comes only from it.", None, {}
     return ("You have no Fact bank of your own yet, so the agent can't prepare or apply for you. It never uses the "
             "fictional example candidate's.",
-            _fix("Make your Fact bank from your CV, as profile/master_profile.yaml in the give-me-jobs folder (Claude "
-                 "Code can make it with you there), then check again."), {})
+            _fix("Upload your CV: the agent reads it into your Fact bank, and you look it over before it is used.",
+                 "cv", "Your CV"), {})
 
 
 def _answers(check: doctor.Check):

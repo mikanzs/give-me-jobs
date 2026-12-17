@@ -14,9 +14,10 @@ import time
 from datetime import date
 from pathlib import Path
 
-from .. import checks
+from .. import answers, checks
 from ..checks import GENERAL_LIMITS
-from ..config import EXAMPLE_PROFILE_DIR, write_yaml
+from ..config import EXAMPLE_PROFILE_DIR, read_settings, write_yaml
+from ..preferences import FIELDS, FROM_THE_CV, LOCAL, Problem, write_local
 from ..textutil import fold, now_iso, today
 from . import ats
 from .parse import parse
@@ -84,19 +85,23 @@ Return this JSON object:
  "education": [{"institution", "degree", "start": "YYYY-MM", "end": "YYYY-MM"}],
  "skills": {"the CV's own group name": ["skill", "..."]},
  "certifications": [{"name", "issuer", "date": "YYYY-MM"}],
- "languages": {"Language": "level as the CV writes it"}}
+ "languages": {"Language": "level as the CV writes it"},
+ "place": {"city", "state", "country": "where the person lives, each as the CV writes it"}}
 Leave out a field the CV doesn't give."""
 READ_USER = "The CV's text:\n<cv>\n{cv}\n</cv>"
 
 
 def read(settings, ai) -> None:
-    """The pending import read by the AI into a draft, fact-checked against the CV's text; its state becomes ready
-    (with the draft and what was left out) or failed (with why). A read overtaken by a newer upload is dropped."""
+    """The pending import read by the AI into a draft, fact-checked against the CV's text, with the Application
+    answers the CV states; its state becomes ready (with the draft, the answers and what was left out) or failed
+    (with why). A read overtaken by a newer upload is dropped."""
     state = _state(settings)
     try:
         text = parse(folder(settings) / state["file"]).text
-        draft, left_out = fact_check(ai.complete_json(READ_SYSTEM, READ_USER.format(cv=text)), text)
-        done = {"state": "ready", "draft": draft, "left_out": left_out}
+        raw = ai.complete_json(READ_SYSTEM, READ_USER.format(cv=text))
+        draft, left_out = fact_check(raw, text)
+        found, more = answers_from(raw, draft, text)
+        done = {"state": "ready", "draft": draft, "answers": found, "left_out": left_out + more}
     except ValueError:
         done = {"state": "failed", "error": "Your AI option's answer couldn't be understood. Upload your CV again."}
     except Exception as e:  # the AI is out of service, or something else went wrong: the Candidate can try again
@@ -104,6 +109,59 @@ def read(settings, ai) -> None:
         done = {"state": "failed", "error": f"Your CV couldn't be read: {why}. Upload it again."}
     if _state(settings).get("id") == state.get("id"):
         _save(settings, {**state, **done})
+
+
+LANGUAGES = {"english_level": ("english", "ingles"), "portuguese_level": ("portuguese", "portugues"),
+             "spanish_level": ("spanish", "espanhol", "espanol")}  # a language's names, folded, by its answer
+
+
+def answers_from(read: dict, draft: dict, cv_text: str) -> tuple[dict, list[dict]]:
+    """The Application answers the CV states, by dotted key, and the ones left out. Only where the Candidate lives,
+    their current company and title (the role whose end is "present", exactly as written), their English,
+    Portuguese and Spanish levels, and their LinkedIn address; never a sensitive one. Each passes the fact check
+    (the draft is already checked) and the Application answers' own checks, or is left out."""
+    cv, found, left_out = _CV(cv_text), {}, []
+    place = _mapping(read.get("place") if isinstance(read, dict) else None)
+    for name in ("city", "state", "country"):
+        value = place.get(name)
+        if value in (None, ""):
+            continue
+        if cv.holds(value):
+            found[f"identity.{name}"] = value
+        else:
+            left_out.append({"what": FIELDS[("answers", f"identity.{name}")].label, "text": str(value),
+                             "why": NOT_IN_CV})
+    now = next(((e["company"], r["title"]) for e in draft["experience"] for r in e["roles"]
+                if PRESENT.fullmatch(fold(r["end"]))), None)
+    if now:
+        found["identity.current_company"], found["identity.current_title"] = now
+    for language, level in draft["languages"].items():
+        for name, names in LANGUAGES.items():
+            if fold(language).strip() in names:
+                found[f"identity.{name}"] = level
+    link = draft["contact"].get("linkedin")
+    if link:
+        found["identity.linkedin_url"] = link if re.match(r"https?://", link) else f"https://{link}"
+    valid = {}
+    for key, value in found.items():
+        try:
+            valid.update(FIELDS[("answers", key)].check(value, None))
+        except Problem:
+            continue
+    return valid, left_out
+
+
+def changes(settings, found: dict) -> list[dict]:
+    """The Application answers an import would change, from what to what (`found`: by dotted key). An empty answer
+    forms already take from the CV (the LinkedIn address) stays empty: it follows the new CV as it is."""
+    given = read_settings(settings.root).answers
+    out = []
+    for key, new in found.items():
+        section, _, name = key.partition(".")
+        now = (given.get(section) or {}).get(name) if isinstance(given, dict) else None
+        if now != new and not (now is None and key in FROM_THE_CV):
+            out.append({"key": key, "label": FIELDS[("answers", key)].label, "current": now, "new": new})
+    return out
 
 
 def status(settings, reading: bool) -> dict:
@@ -114,6 +172,8 @@ def status(settings, reading: bool) -> dict:
     if state.get("state") == "reading" and not reading:
         state = {**state, "state": "failed", "error": INTERRUPTED}
     shown = {key: state[key] for key in ("state", "name", "uploaded", "draft", "left_out", "error") if key in state}
+    if state.get("state") == "ready":
+        shown["answers"] = changes(settings, state.get("answers") or {})
     return {"state": "none", **shown, "current": current(settings)}
 
 
@@ -151,11 +211,17 @@ def use(settings) -> None:
     upload.replace(new_cv)
     if old_cv != new_cv and old_cv.is_file() and not _example(settings, old_cv):
         old_cv.unlink()
+    answers_file = settings.path("answers")
+    if _example(settings, answers_file):
+        answers_file = own / "application_answers.yaml"
     moved = {f"paths.{key}": path.relative_to(settings.root.resolve()).as_posix()
-             for key, path in (("master_cv", new_cv), ("master_profile", fact_bank)) if path != settings.path(key)}
+             for key, path in (("master_cv", new_cv), ("master_profile", fact_bank), ("answers", answers_file))
+             if path != settings.path(key)}
     if moved:
-        from ..preferences import LOCAL, write_local
         write_local(settings.root / LOCAL, moved)
+    new = {c["key"]: c["new"] for c in changes(settings, state.get("answers") or {})}
+    if new:
+        answers.save(read_settings(settings.root), new)
     discard(settings)
 
 
@@ -218,7 +284,7 @@ MONTHS = [  # each month's names a CV may write it with, English, Portuguese and
 
 def _plain(text: str) -> str:
     """Text as compared: folded, list marks dropped, every run of spaces and line breaks one space."""
-    return re.sub(r"\s+", " ", re.sub(r"[•·●▪]", " ", fold(text))).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[â€¢Â·â—â–ª]", " ", fold(text))).strip()
 
 
 class _CV:
@@ -294,7 +360,7 @@ def fact_check(read: dict, cv_text: str) -> tuple[dict, list[dict]]:
             if not kept("Role title", role.get("title")):
                 continue
             if not (cv.dated(role.get("start")) and cv.dated(role.get("end"))):
-                leave("Role", f"{role['title']} ({role.get('start')} – {role.get('end')})", DATES_NOT_IN_CV)
+                leave("Role", f"{role['title']} ({role.get('start')} â€“ {role.get('end')})", DATES_NOT_IN_CV)
                 continue
             rid = f"{company['id']}_r{len(roles) + 1}"
             bullets = [{"id": f"{rid}_b{n}", "tags": [str(t) for t in _list(b.get("tags"))], "text": b["text"]}

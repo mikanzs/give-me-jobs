@@ -1501,8 +1501,8 @@
     <h3 id="cv-draft-title">What was read</h3>
     <div id="cv-draft-body"></div>
     <div class="cv-decide">
-      <p class="help">Use this replaces your CV and your Fact bank with what is shown here. Discard keeps them as
-        they are.</p>
+      <p class="help">Use this replaces your CV and your Fact bank with what is shown here, and sets the
+        Application answers it lists. Discard keeps everything as it is.</p>
       <div class="cv-actions">
         <button id="cv-use" class="primary" type="button">Use this</button>
         <button id="cv-discard" type="button">Discard</button>
@@ -3665,6 +3665,11 @@ window.boardView = (() => {
     if (languages.length) blocks.push(block("Languages", pairs(languages)));
     const skills = Object.entries(draft.skills || {});
     if (skills.length) blocks.push(block("Skills", pairs(skills.map(([group, items]) => [group, items.join(", ")]))));
+    if (cv.answers && cv.answers.length) {  /* the Application answers it would change: the newest wins */
+      blocks.push(block(`Application answers it changes (${cv.answers.length})`,
+                        list(cv.answers.map(c => `${c.label}: ${c.current === null ? "empty" : c.current} → ${c.new}`)),
+                        el("p", "help", "You can change them again any time in Preferences, Application answers.")));
+    }
     if (cv.left_out && cv.left_out.length) {
       const items = el("ul", "cv-list");
       for (const item of cv.left_out) {

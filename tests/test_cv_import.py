@@ -244,6 +244,90 @@ def test_use_this_and_discard_need_a_draft_ready(workspace, board, change):
     assert "Upload your CV" in response.json()["error"]
 
 
+# ---------------------------------------------------------------- 03: the Application answers the CV states
+FROM_THE_CV = {"identity.city", "identity.state", "identity.country", "identity.current_company",
+               "identity.current_title", "identity.english_level", "identity.portuguese_level",
+               "identity.spanish_level", "identity.linkedin_url"}
+
+
+def read_with_place(**place) -> dict:
+    """The AI's read of the example CV, with where the Candidate lives as the CV writes it."""
+    return {**example_fact_bank(), "place": place}
+
+
+def saved_answers(workspace) -> dict:
+    return yaml.safe_load((workspace / "profile" / "application_answers.yaml").read_text(encoding="utf-8"))
+
+
+def save_answers(board, answers: dict):
+    """A change to the Application answers saved from the Preferences page, as the page sends it."""
+    return board.change("/api/preferences", {"changes": {"answers": answers}})
+
+
+def test_the_review_lists_each_application_answer_the_cv_would_change_and_only_those(workspace, board):
+    from helpers import answering
+    answering(workspace, "identity", city="Recife", current_title="Product Manager", english_level=None)
+    board.server.ai = FakeAI(read_with_place(city="Curitiba", state="Paraná", country="Brazil"))
+    upload(board)
+
+    cv = read_to_the_end(board)
+
+    changes = {c["key"]: (c["current"], c["new"]) for c in cv["answers"]}
+    assert changes == {"identity.city": ("Recife", "Curitiba"),
+                       "identity.current_title": ("Product Manager", "Senior Product Manager"),
+                       "identity.english_level": (None, "Fluent")}  # the rest are the same, or not in the CV
+    assert all(c["label"] for c in cv["answers"])
+    assert {"what": "State or province", "text": "Paraná", "why": "not in your CV's text"} in cv["left_out"]
+
+
+def test_the_answers_a_cv_states_are_never_sensitive_ones(workspace, board):
+    from helpers import answering
+    answering(workspace, "identity", **{k.split(".")[1]: None for k in FROM_THE_CV})
+    board.server.ai = FakeAI({**read_with_place(city="Curitiba", country="Brazil"),
+                              "work_eligibility": {"authorized_to_work_in_brazil": True}, "nationality": "Brazilian"})
+    upload(board)
+
+    cv = read_to_the_end(board)
+
+    # every one the CV states; an empty LinkedIn answer stays empty, as forms already take the CV's
+    assert {c["key"] for c in cv["answers"]} == FROM_THE_CV - {"identity.state", "identity.linkedin_url"}
+
+
+def test_a_linkedin_address_the_candidate_typed_follows_the_new_cv(workspace, board):
+    from helpers import answering
+    answering(workspace, "identity", linkedin_url="https://www.linkedin.com/in/an-old-address")
+    board.server.ai = FakeAI(read_with_place())
+    upload(board)
+
+    cv = read_to_the_end(board)
+
+    assert [(c["current"], c["new"]) for c in cv["answers"] if c["key"] == "identity.linkedin_url"] == [
+        ("https://www.linkedin.com/in/an-old-address", "https://www.linkedin.com/in/marina-ventura-example")]
+
+
+def test_use_this_saves_the_answers_and_the_newest_wins_until_the_next_import(workspace, board):
+    from helpers import answering
+    answering(workspace, "identity", city="Recife")
+    board.server.ai = FakeAI(read_with_place(city="Curitiba", country="Brazil"))
+    upload(board)
+    read_to_the_end(board)
+    eligibility = saved_answers(workspace)["work_eligibility"]
+
+    assert board.change("/api/cv/use", {}).status_code == 200
+    assert saved_answers(workspace)["identity"]["city"] == "Curitiba"
+    assert saved_answers(workspace)["work_eligibility"] == eligibility  # nothing else changes
+
+    assert save_answers(board, {"identity.city": "Porto Alegre"}).status_code == 200  # the Candidate's newer answer
+    assert saved_answers(workspace)["identity"]["city"] == "Porto Alegre"
+    assert board.get("/api/cv").json()["cv"]["state"] == "none"  # nothing reads the CV again on its own
+
+    upload(board)  # a new import: its CV is newest now
+    assert [(c["current"], c["new"]) for c in read_to_the_end(board)["answers"] if c["key"] == "identity.city"] == [
+        ("Porto Alegre", "Curitiba")]
+    assert board.change("/api/cv/use", {}).status_code == 200
+    assert saved_answers(workspace)["identity"]["city"] == "Curitiba"
+
+
 def test_a_read_the_board_was_closed_during_is_failed_with_how_to_go_on(workspace, board):
     folder = workspace / "profile" / "import"
     folder.mkdir()

@@ -51,6 +51,9 @@ def test_finish_setup_leads_to_your_cv_where_a_cv_is_uploaded_read_and_shown_or_
 
 def test_the_draft_is_used_or_discarded_from_its_review_and_the_cv_in_use_shows_its_readability(workspace, board):
     from playwright.sync_api import expect, sync_playwright
+
+    from helpers import answering
+    answering(workspace, "identity", current_title="Product Manager")
     board.server.ai = FakeAI(example_fact_bank())
 
     with sync_playwright() as pw:
@@ -65,6 +68,7 @@ def test_the_draft_is_used_or_discarded_from_its_review_and_the_cv_in_use_shows_
             expect(in_use).to_contain_text("master_cv.pdf")  # the example candidate's CV, copied to the workspace
 
             cv.locator('input[type="file"]').set_input_files(str(EXAMPLE / "master_cv.pdf"))
+            expect(draft).to_contain_text("Current title: Product Manager → Senior Product Manager", timeout=10_000)
             draft.get_by_role("button", name="Use this").click()
             expect(draft).to_be_hidden()
             expect(cv.get_by_role("status")).to_contain_text("in use")

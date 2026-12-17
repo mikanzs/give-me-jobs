@@ -1312,6 +1312,15 @@
   .cv-left-out { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--warn-bg); border-radius: var(--radius); }
   .cv-left-out h4 { color: var(--warn); }
   .cv-left-out .cv-why { color: var(--warn); }
+  .cv-decide { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .cv-decide .help { margin: 0 0 var(--space-3); max-width: 75ch; }
+  #cv-current-file { font-weight: 700; }
+  #cv-current .line { margin: 0 0 var(--space-1); }
+  .cv-checks { list-style: none; padding: 0; }
+  .cv-checks .cv-mark { display: inline-block; min-width: 5.5em; font-weight: 700; }
+  .cv-checks [data-status="pass"] .cv-mark { color: var(--good); }
+  .cv-checks [data-status="warn"] .cv-mark { color: var(--warn); }
+  .cv-checks [data-status="fail"] .cv-mark { color: var(--bad); }
   @media (max-width: 720px) {
     .cv-pairs { grid-template-columns: minmax(0, 1fr); }
     .cv-pairs dd { margin-bottom: var(--space-2); }
@@ -1471,6 +1480,12 @@
   <h2 id="cv-title">Your CV</h2>
   <p class="line">Upload your CV and the agent reads it into your Fact bank: the record everything it writes for you
     comes from. Nothing is used until you have looked it over.</p>
+  <section class="pref-section" id="cv-current" aria-labelledby="cv-current-title" hidden>
+    <h3 id="cv-current-title">Your CV in use</h3>
+    <p class="line" id="cv-current-file"></p>
+    <p class="line" id="cv-current-summary"></p>
+    <ul class="cv-list cv-checks" id="cv-current-checks"></ul>
+  </section>
   <section class="pref-section" id="cv-upload" aria-labelledby="cv-upload-title">
     <h3 id="cv-upload-title">Upload your CV</h3>
     <p class="help">A PDF or Word (.docx) file of 2.5 MB or less. It stays on this computer.</p>
@@ -1485,6 +1500,14 @@
   <section class="pref-section" id="cv-draft" aria-labelledby="cv-draft-title" hidden>
     <h3 id="cv-draft-title">What was read</h3>
     <div id="cv-draft-body"></div>
+    <div class="cv-decide">
+      <p class="help">Use this replaces your CV and your Fact bank with what is shown here. Discard keeps them as
+        they are.</p>
+      <div class="cv-actions">
+        <button id="cv-use" class="primary" type="button">Use this</button>
+        <button id="cv-discard" type="button">Discard</button>
+      </div>
+    </div>
   </section>
 </section>
 <!-- /cv-import -->
@@ -3488,8 +3511,13 @@ window.boardView = (() => {
   const problem = document.getElementById("cv-problem");
   const draftBox = document.getElementById("cv-draft");
   const draftBody = document.getElementById("cv-draft-body");
+  const use = document.getElementById("cv-use");
+  const discard = document.getElementById("cv-discard");
+  const inUse = document.getElementById("cv-current");
+  const MARKS = {pass: "OK", warn: "Warning", fail: "Problem"};
   let waiting = null;
   let shown = false;
+  let said = "";  /* what the last decision did, said until the next change */
 
   function refuse(text) {
     problem.textContent = text || "";
@@ -3505,8 +3533,40 @@ window.boardView = (() => {
     });
   }
 
+  async function decide(change) {
+    refuse("");
+    use.disabled = discard.disabled = true;
+    try {
+      const result = await api(`/api/cv/${change}`, {method: "POST", body: "{}"});
+      said = change === "use"
+        ? "Your new CV and Fact bank are in use. Your Jobs are scored again on the next Run."
+        : "The draft was discarded. Your CV and Fact bank are as they were.";
+      show(result);
+    } catch (error) {
+      refuse(error.message);
+    } finally {
+      use.disabled = discard.disabled = false;
+    }
+  }
+
+  function showCurrent(current) {
+    inUse.hidden = !current;
+    if (!current) return;
+    document.getElementById("cv-current-file").textContent = `${current.file}, since ${current.since}`;
+    const read = current.readability;
+    document.getElementById("cv-current-summary").textContent =
+      `How applicant tracking systems read it: ${read.summary}.`;
+    document.getElementById("cv-current-checks").replaceChildren(...read.items.map(item => {
+      const row = el("li");
+      row.dataset.status = item.status;
+      row.append(el("span", "cv-mark", MARKS[item.status] || item.status), `${item.label}: ${item.detail}`);
+      return row;
+    }));
+  }
+
   async function send(chosen) {
     refuse("");
+    said = "";
     status.textContent = `Uploading ${chosen.name}…`;
     choose.disabled = true;
     try {
@@ -3535,7 +3595,8 @@ window.boardView = (() => {
     refuse(cv.state === "failed" ? cv.error : "");
     status.textContent = reading
       ? `Reading ${cv.name}… This can take a few minutes; you can keep using the board meanwhile.`
-      : cv.state === "ready" ? `${cv.name} was read. Look it over below.` : "";
+      : cv.state === "ready" ? `${cv.name} was read. Look it over below.` : said;
+    showCurrent(cv.current);
     draftBox.hidden = cv.state !== "ready";
     if (cv.state === "ready") draftBody.replaceChildren(...draftBlocks(cv));
     if (reading && shown) waiting = setTimeout(load, READ_EVERY_MS);
@@ -3619,6 +3680,8 @@ window.boardView = (() => {
     return blocks;
   }
 
+  use.addEventListener("click", () => decide("use"));
+  discard.addEventListener("click", () => decide("discard"));
   choose.addEventListener("click", () => file.click());
   file.addEventListener("change", () => {
     const chosen = file.files[0];

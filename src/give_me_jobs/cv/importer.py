@@ -10,10 +10,15 @@ import json
 import re
 import secrets
 import shutil
+import time
+from datetime import date
 from pathlib import Path
 
+from .. import checks
 from ..checks import GENERAL_LIMITS
-from ..textutil import fold, now_iso
+from ..config import EXAMPLE_PROFILE_DIR, write_yaml
+from ..textutil import fold, now_iso, today
+from . import ats
 from .parse import parse
 
 STATE = "import.json"  # in the import folder: the upload's name, the read's state, and the draft once read
@@ -103,13 +108,78 @@ def read(settings, ai) -> None:
 
 def status(settings, reading: bool) -> dict:
     """The pending import as the board shows it: none, reading, ready (with the draft and what was left out) or
-    failed (with why). A read no one is doing any more (`reading` False: the board was closed) has failed."""
+    failed (with why). A read no one is doing any more (`reading` False: the board was closed) has failed. With it,
+    the CV in use (`current`: its file, since when, and its readability check), when there is one."""
     state = _state(settings)
-    if not state:
-        return {"state": "none"}
-    if state["state"] == "reading" and not reading:
+    if state.get("state") == "reading" and not reading:
         state = {**state, "state": "failed", "error": INTERRUPTED}
-    return {key: state[key] for key in ("state", "name", "uploaded", "draft", "left_out", "error") if key in state}
+    shown = {key: state[key] for key in ("state", "name", "uploaded", "draft", "left_out", "error") if key in state}
+    return {"state": "none", **shown, "current": current(settings)}
+
+
+def current(settings) -> dict | None:
+    """The master CV in use: its file name, the day it was last changed, and its readability check; None when there
+    is none of the Candidate's own."""
+    cv = settings.path("master_cv")
+    if _example(settings, cv) or not cv.is_file():
+        return None
+    return {"file": cv.name, "since": date.fromtimestamp(cv.stat().st_mtime).isoformat(),
+            "readability": checks.readability(cv, ats.parsing_checks(parse(cv)), GENERAL_LIMITS)}
+
+
+NO_DRAFT = "There is no draft to look over. Upload your CV first."
+
+
+def use(settings) -> None:
+    """Make the draft the Candidate looked over current, all at once: the uploaded CV becomes the master CV (the
+    previous file is removed: only the latest CV is kept) and the draft becomes the Fact bank. Paths that point at
+    the fictional example candidate, or a CV of another format, are moved to the Candidate's own profile folder in
+    their local Preferences. Refused when no draft is ready."""
+    state = _state(settings)
+    if state.get("state") != "ready":
+        raise Refused(NO_DRAFT)
+    upload = folder(settings) / state["file"]
+    own = (settings.root / "profile").resolve()
+    old_cv = settings.path("master_cv")
+    new_cv = (own / f"master_cv{upload.suffix}") if _example(settings, old_cv) else old_cv.with_suffix(upload.suffix)
+    fact_bank = settings.path("master_profile")
+    if _example(settings, fact_bank):
+        fact_bank = own / "master_profile.yaml"
+    write_yaml(fact_bank, FACT_BANK_NOTES.format(day=today(), name=state.get("name", "your CV")),
+               state["draft"])
+    new_cv.parent.mkdir(parents=True, exist_ok=True)
+    upload.replace(new_cv)
+    if old_cv != new_cv and old_cv.is_file() and not _example(settings, old_cv):
+        old_cv.unlink()
+    moved = {f"paths.{key}": path.relative_to(settings.root.resolve()).as_posix()
+             for key, path in (("master_cv", new_cv), ("master_profile", fact_bank)) if path != settings.path(key)}
+    if moved:
+        from ..preferences import LOCAL, write_local
+        write_local(settings.root / LOCAL, moved)
+    discard(settings)
+
+
+def discard(settings) -> None:
+    """Remove the pending import (the upload and its draft); nothing else changes. Refused when there is none."""
+    place = folder(settings)
+    if not _state(settings):
+        raise Refused(NO_DRAFT)
+    for item in place.iterdir():
+        shutil.rmtree(item) if item.is_dir() else item.unlink()
+
+
+FACT_BANK_NOTES = """\
+# Your Fact bank: the record of your experience everything the agent writes for you comes from. Read from your CV
+# ({name}) on {day} and looked over by you on the Job board; every line is in your CV word for word. This file is
+# git-ignored, so it is never committed. verified_equivalents lists terms your CV doesn't spell out but your bullets
+# prove (the list holds the proving bullet ids); an empty list means NOT verified.
+"""
+
+
+def _example(settings, path: Path) -> bool:
+    """Whether this path is the fictional example candidate's, which is never written to or used as the Candidate's."""
+    example = (settings.root / EXAMPLE_PROFILE_DIR).resolve()
+    return path == example or example in path.parents
 
 
 def _state(settings) -> dict:
@@ -122,10 +192,19 @@ def _state(settings) -> dict:
 
 
 def _save(settings, state: dict) -> None:
+    """The import's state, written whole. On Windows a file being read can't be replaced: the board's page may be
+    reading it at that moment, so the write waits a little for it."""
     file = folder(settings) / STATE
     temporary = file.with_name(file.name + ".saving")
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-    temporary.replace(file)
+    for attempt in range(50):
+        try:
+            temporary.replace(file)
+            return
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
 
 NOT_IN_CV = "not in your CV's text"
 DATES_NOT_IN_CV = "its dates aren't in your CV's text"

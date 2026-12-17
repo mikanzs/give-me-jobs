@@ -35,3 +35,14 @@ def upload(server, body: dict) -> tuple[int, dict]:
     server.cv_reading = threading.Thread(target=importer.read, args=(settings, ai), daemon=True)
     server.cv_reading.start()
     return 202, view(server)
+
+
+def decide(server, change: str) -> tuple[int, dict]:
+    """The Candidate's decision on the draft they looked over: "use" makes it current, "discard" drops it."""
+    settings = server.reload()
+    try:
+        importer.use(settings) if change == "use" else importer.discard(settings)
+    except importer.Refused as refused:
+        return 409, {"error": str(refused)}
+    server.reload()  # the master CV, the Fact bank, or their paths in the Preferences, may have changed
+    return 200, view(server)

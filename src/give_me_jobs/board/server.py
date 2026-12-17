@@ -145,6 +145,7 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", "/api/setup"): ("_check_setup",),  # "Check again" on the Finish setup checklist (12)
         ("POST", "/api/run"): ("_run_now",),  # Run now (board-design 02)
         ("POST", "/api/cv"): ("_upload_cv",),  # Your CV (cv-import)
+        **{("POST", f"/api/cv/{change}"): ("_decide_cv", change) for change in ("use", "discard")},
     }
 
     # ------------------------------------------------------------ the guard every request passes
@@ -376,6 +377,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self._change()
         if body is not None:
             self._json(*cv.upload(self.server, body))
+
+    def _decide_cv(self, change: str) -> None:
+        """Use this, or Discard, on the draft the Candidate looked over (see `cv.decide`)."""
+        if self._change() is not None:
+            self._json(*cv.decide(self.server, change))
 
     # ------------------------------------------------------------ answering
     def _json(self, status: int, body: dict) -> None:

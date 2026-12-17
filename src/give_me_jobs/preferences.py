@@ -638,7 +638,7 @@ def save(settings: Settings, changes: Any, confirm_auto: bool = False) -> Saved:
             raise Refused([{"section": "answers", "reason": str(e)}]) from None
     with _saving:
         if updates:
-            _write(settings.root / LOCAL, updates)
+            write_local(settings.root / LOCAL, updates)
         if answered:  # Application answers go only to the Candidate's personal answers file
             answers.save(settings, answered)
         saved = read_settings(settings.root)
@@ -740,7 +740,7 @@ def _contradictions(settings: Settings, updates: dict[str, Any]) -> list[dict]:
 NO_SERVER = "AI server address: enter your AI server's address to use a local model or another AI server."
 
 
-def _write(path: Path, updates: dict[str, Any]) -> None:
+def write_local(path: Path, updates: dict[str, Any]) -> None:
     """The local Preferences with these settings changed; everything else in the file stays as it was."""
     raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
     raw = raw if isinstance(raw, dict) else {}

@@ -160,6 +160,90 @@ def test_without_a_fact_bank_finish_setup_points_to_uploading_your_cv(workspace,
     assert "Upload your CV" in fact_bank["fix"]["how"]
 
 
+def word_cv() -> bytes:
+    """The example candidate's CV saved as a Word file: the same text, another format."""
+    import io
+
+    import docx
+    document = docx.Document()
+    for line in cv_text().splitlines():
+        document.add_paragraph(line)
+    saved = io.BytesIO()
+    document.save(saved)
+    return saved.getvalue()
+
+
+def ready(board, **upload_with) -> dict:
+    board.server.ai = FakeAI(example_fact_bank())
+    assert upload(board, **upload_with).status_code == 202
+    cv = read_to_the_end(board)
+    assert cv["state"] == "ready", cv
+    return cv
+
+
+# ---------------------------------------------------------------- 02: Use this, Discard
+def test_use_this_makes_the_uploaded_cv_and_its_draft_current_and_keeps_only_the_latest_cv(workspace, board):
+    from give_me_jobs.config import load_settings
+    from give_me_jobs.pipeline import App
+    profile = workspace / "profile"
+    word = word_cv()
+    draft = ready(board, name="Marina CV.docx", data=word)["draft"]
+    before = App(load_settings(workspace)).inputs
+
+    response = board.change("/api/cv/use", {})
+
+    assert response.status_code == 200, response.text
+    assert (profile / "master_cv.docx").read_bytes() == word
+    assert not (profile / "master_cv.pdf").exists()  # only the latest CV is kept
+    settings = load_settings(workspace)
+    assert settings.path("master_cv") == (profile / "master_cv.docx").resolve()
+    assert settings.profile == draft  # the Fact bank is the draft the Candidate looked over
+    assert files(profile / "import") == {}
+    after = App(settings).inputs  # what the next Run compares each Job's scores against
+    assert after["master_cv"] != before["master_cv"] and after["fact_bank"] != before["fact_bank"]
+    cv = response.json()["cv"]
+    assert cv["state"] == "none"
+    assert cv["current"]["file"] == "master_cv.docx"
+    assert cv["current"]["readability"]["items"]  # the readability check, shown next
+    assert board.get("/api/cv").json()["cv"]["current"]["file"] == "master_cv.docx"
+
+
+def test_use_this_never_writes_into_the_fictional_example_candidate(workspace, board):
+    from give_me_jobs.config import load_settings
+    (workspace / "config" / "settings.local.yaml").write_text(
+        "paths:\n  master_profile: profile.example/master_profile.yaml\n  master_cv: profile.example/master_cv.pdf\n",
+        encoding="utf-8")
+    ready(board)
+
+    assert board.change("/api/cv/use", {}).status_code == 200
+
+    assert not (workspace / "profile.example").exists()
+    settings = load_settings(workspace)
+    assert settings.path("master_profile") == (workspace / "profile" / "master_profile.yaml").resolve()
+    assert settings.path("master_cv") == (workspace / "profile" / "master_cv.pdf").resolve()
+    assert settings.onboarding_needed is None
+
+
+def test_discard_removes_the_upload_and_its_draft_and_changes_nothing_else(workspace, board):
+    before = {name: data for name, data in files(workspace / "profile").items() if not name.startswith("import")}
+    ready(board)
+
+    response = board.change("/api/cv/discard", {})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["cv"]["state"] == "none"
+    assert files(workspace / "profile" / "import") == {}
+    assert {name: data for name, data in files(workspace / "profile").items()} == before
+
+
+@pytest.mark.parametrize("change", ["use", "discard"])
+def test_use_this_and_discard_need_a_draft_ready(workspace, board, change):
+    response = board.change(f"/api/cv/{change}", {})
+
+    assert response.status_code == 409
+    assert "Upload your CV" in response.json()["error"]
+
+
 def test_a_read_the_board_was_closed_during_is_failed_with_how_to_go_on(workspace, board):
     folder = workspace / "profile" / "import"
     folder.mkdir()

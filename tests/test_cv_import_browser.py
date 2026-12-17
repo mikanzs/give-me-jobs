@@ -47,3 +47,34 @@ def test_finish_setup_leads_to_your_cv_where_a_cv_is_uploaded_read_and_shown_or_
             expect(cv.get_by_role("alert")).to_be_hidden()
         finally:
             browser.close()
+
+
+def test_the_draft_is_used_or_discarded_from_its_review_and_the_cv_in_use_shows_its_readability(workspace, board):
+    from playwright.sync_api import expect, sync_playwright
+    board.server.ai = FakeAI(example_fact_bank())
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(board.server.url)
+            page.locator("#views").get_by_role("button", name="Your CV").click()
+            cv = page.get_by_role("region", name="Your CV", exact=True)
+            draft = cv.get_by_role("region", name="What was read")
+            in_use = cv.get_by_role("region", name="Your CV in use")
+            expect(in_use).to_contain_text("master_cv.pdf")  # the example candidate's CV, copied to the workspace
+
+            cv.locator('input[type="file"]').set_input_files(str(EXAMPLE / "master_cv.pdf"))
+            draft.get_by_role("button", name="Use this").click()
+            expect(draft).to_be_hidden()
+            expect(cv.get_by_role("status")).to_contain_text("in use")
+            expect(in_use).to_contain_text("risk of not being scored")
+            expect(in_use.get_by_role("listitem").first).to_be_visible()
+
+            cv.locator('input[type="file"]').set_input_files(str(EXAMPLE / "master_cv.pdf"))
+            expect(draft).to_be_visible(timeout=10_000)
+            draft.get_by_role("button", name="Discard").click()
+            expect(draft).to_be_hidden()
+            expect(in_use).to_contain_text("master_cv.pdf")
+        finally:
+            browser.close()

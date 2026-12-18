@@ -178,8 +178,9 @@ def evaluate(uid: Optional[str] = typer.Argument(None), all_new: bool = True):
 
 @app.command()
 def rescore(uid: Optional[str] = typer.Argument(None, help="Job id; omit for every Job whose scores are out of date")):
-    """Work scores out again after your Fact bank, master CV, Application answers or Preferences changed (the next Run
-    does it too). With a job id, that Job is rescored even when it is up to date."""
+    """Work scores out again after your Fact bank, master CV, Application answers or Preferences changed, or the way
+    the ATS match is worked out was updated (the next Run does it too). With a job id, that Job is rescored even when
+    it is up to date."""
     from .freshness import PAST_APPLYING, RESCORED, kept_why
     a = _app()
     j = _job(a, uid) if uid else None
@@ -193,14 +194,18 @@ def rescore(uid: Optional[str] = typer.Argument(None, help="Job id; omit for eve
     done = a.rescore([j["uid"]], force=True) if j is not None else a.rescore()
     if _refused(done):
         raise typer.Exit(1)
-    for key, what in (("rescored", "Fit score, ATS match and checks worked out again"),
-                      ("rechecked", "Checks worked out again (only your Application answers changed)")):
+    said = (("rescored", "Fit score, ATS match and checks worked out again"),
+            ("ats_match_redone", "ATS match worked out again (the way it is worked out was updated)"),
+            ("ats_match_waiting", "Waiting for your AI option to work the ATS match out again (the way it is worked "
+                                  "out was updated; the next Run where it answers does it)"),
+            ("rechecked", "Checks worked out again (your Application answers changed)"))
+    for key, what in said:
         if done[key]:
             n = len(done[key])
             typer.echo(f"{what} for {n} Job{'s' if n > 1 else ''}:")
             for r in (a.tracker.job(u) for u in done[key]):
                 typer.echo(f"  {r['uid'][:8]}  {r['company']} — {r['title']}")
-    if not (done["rescored"] or done["rechecked"]):
+    if not any(done[key] for key, _ in said):
         typer.echo("Every score is up to date: nothing to rescore.")
 
 

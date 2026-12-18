@@ -167,8 +167,12 @@ class App:
         """Works the scores out again for the Jobs whose inputs changed since they were scored (`stale`), or for
         the Jobs given with `force`. Jobs past applying (applied, closed) keep theirs. A changed Fact bank, master CV
         or Preferences redo the Fit score, the ATS ratings and the checks (a posting's requirement analysis is reused
-        while its text is unchanged); changed Application answers redo only the checks, the one part reading them."""
-        out = {"rescored": [], "rechecked": []}
+        while its text is unchanged); a changed way of working the ATS match out redoes only the ATS match
+        (`ats_match_redone`), even when asked with `force` (`gmj rescore <job>`, as `gmj show` suggests), and only
+        while the AI is there to (else the stored one stays, out of date: `ats_match_waiting`); changed Application
+        answers redo only the checks, the one part reading them."""
+        reading_input = freshness.ATS_READING_INPUT
+        out = {"rescored": [], "ats_match_redone": [], "ats_match_waiting": [], "rechecked": []}
         refusal = self._onboarding_refusal()
         if refusal:
             return {**out, **refusal}
@@ -177,15 +181,39 @@ class App:
             if j is None or j["stage"] not in freshness.RESCORED:
                 continue
             changed = set(self.stale(j))
-            if force or changed & freshness.RESCORED_FROM:
+            if changed & freshness.RESCORED_FROM or (force and reading_input not in changed):
                 self.evaluate([j["uid"]], force=True, age_filter=False)
                 out["rescored"].append(j["uid"])
-            elif changed:
+                continue
+            if reading_input in changed:
+                if self._redo_ats_match(j):  # its checks read the answers as they are now
+                    out["ats_match_redone"].append(j["uid"])
+                    continue
+                out["ats_match_waiting"].append(j["uid"])
+            if changed - {reading_input}:
                 match = self.assessment.recheck(j)  # the checks, and the system's label that reads them
                 self.tracker.update_job(j["uid"], ats_explanation=match)
                 out["rechecked"].append(j["uid"])
         self.tracker.commit()
         return out
+
+    def _redo_ats_match(self, j) -> bool:
+        """Work the Job's AI match out again on its own (the Fit score left as it is), reusing the posting's stored
+        requirement analysis, with its checks and tailoring kept up to date; whether it could. The AI match stays as
+        it is, out of date, while the AI isn't there to redo it or stops answering: a rough estimate never replaces
+        it. When the AI answers but finds no requirement to quote (the posting's text changed), what the match gives
+        then is stored, as a Run's evaluation stores it."""
+        if not self.llm.available:
+            return False
+        before = ats_match.ats_of(j)
+        ats = self.assessment.match(self.llm, j)
+        answered = ats is not None and not ats_match.is_rough(ats)
+        if not answered and self.tracker.requirement_analysis(ats_match.posting_hash(j["description"])) != []:
+            return False  # the AI failed half-way
+        self.tracker.update_job(j["uid"], ats_explanation=self.assessment.with_checks(j, ats) if ats else None)
+        if ats and before.get("tailoring"):
+            self.assessment.keep_tailoring(self.llm, j["uid"], before["tailoring"])
+        return True
 
     def recheck_eligibility(self) -> dict:
         """The rules' Eligibility worked out again for every checked Job not past applying, with no AI call, so a fix
@@ -225,7 +253,8 @@ class App:
         return self.assessment.checks_for(j, el, limits)
 
     def stale(self, j) -> list[str]:
-        """The inputs (fact_bank, master_cv, answers, preferences) that changed since the Job's scores were worked out."""
+        """The inputs (fact_bank, master_cv, answers, preferences, ats_reading: see freshness) that changed since the
+        Job's scores were worked out."""
         return freshness.changed(j, self.inputs)
 
     # ----------------------------------------------------------------- prepare

@@ -34,3 +34,6 @@ See spec: ATS match citations (Solution; Implementation Decisions).
   (`ats_match_waiting`), rather than being replaced by the rough estimate; changed answers are still rechecked.
 - Review fixes (PR #11): the force path, the waiting list returned by `rescore`, one constant for the input, the Tailored
   CV "after" test, wording aligned in the spec.
+- Second review: an AI that answers with no requirement to quote no longer leaves the Job waiting on every rescore;
+  waiting matches show in the daily report and the Run's counts; a Job with a Tailored CV is tested (one rating call
+  per CV, no extraction).

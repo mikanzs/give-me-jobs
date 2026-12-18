@@ -198,7 +198,7 @@ def rescore(uid: Optional[str] = typer.Argument(None, help="Job id; omit for eve
             ("ats_match_redone", "ATS match worked out again (the way it is worked out was updated)"),
             ("ats_match_waiting", "Waiting for your AI option to work the ATS match out again (the way it is worked "
                                   "out was updated; the next Run where it answers does it)"),
-            ("rechecked", "Checks worked out again (only your Application answers changed)"))
+            ("rechecked", "Checks worked out again (your Application answers changed)"))
     for key, what in said:
         if done[key]:
             n = len(done[key])

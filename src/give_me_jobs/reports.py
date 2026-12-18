@@ -93,6 +93,9 @@ def daily(app, run: dict | None = None) -> Path:
     if rescored.get("ats_match_redone"):
         L.append(f"- ATS matches worked out again, as the way the ATS match is worked out was updated: "
                  f"**{len(rescored['ats_match_redone'])}**")
+    if rescored.get("ats_match_waiting"):
+        L.append(f"- ATS matches waiting for your AI option to be worked out again, as the way the ATS match is worked "
+                 f"out was updated: **{len(rescored['ats_match_waiting'])}** (the next Run where it answers does it)")
     if app.s.onboarding_needed:
         L.append(f"- **{app.s.onboarding_needed}** Jobs found are kept as new: nothing is scored, prepared or "
                  "applied to until then.")

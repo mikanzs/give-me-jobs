@@ -202,6 +202,26 @@ def test_the_tailored_cvs_match_credits_citations_the_ai_wraps_in_brackets(app, 
     assert ats_of(app.tracker.job(uid))["tailoring"]["after"] == 82  # as with bare citations, above
 
 
+def test_redoing_a_match_stored_before_the_fix_rates_the_tailored_cv_again_too(app, sample_jobs):
+    """#5: a Job with a Tailored CV is redone with one rating call per CV (the master CV, then the Tailored CV for
+    the "after" value), and no requirement extraction."""
+    app.ingest(sample_jobs)
+    uid = evaluated(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    app.prepare(uid, check_live=False)
+    ats = ats_of(app.tracker.job(uid))
+    ats["inputs"].pop("ats_reading")  # as stored before #5
+    ats["tailoring"]["after"] = 0  # the spoiled "after"
+    app.tracker.update_job(uid, ats_explanation=ats)
+
+    app.llm = ats_ai(ACME_REQUIREMENTS, ACME_RATINGS)
+    done = app.rescore()
+
+    assert done["ats_match_redone"] == [uid]
+    assert app.llm.asked == {"extract": 0, "rate": 2, "other": 0}
+    tailoring = ats_of(app.tracker.job(uid))["tailoring"]
+    assert (tailoring["before"], tailoring["after"]) == (73, 73)  # rated as the master CV is, by this fake AI
+
+
 def _master_cv_without_cloud(workspace):
     """The agent, with a master CV (DOCX) made from the example candidate's Fact bank but leaving out the Google Cloud
     certification and skill: the only places the Fact bank names cloud."""

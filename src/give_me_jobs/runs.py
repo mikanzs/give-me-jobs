@@ -78,6 +78,7 @@ def _counts(this_run: dict) -> dict:
             "review": len(ev.get("review", [])), "low_fit": ev.get("low_fit", 0), "filtered": ev.get("filtered", 0),
             "rescored": len(rescore.get("rescored", [])),
             "ats_match_redone": len(rescore.get("ats_match_redone", [])),
+            "ats_match_waiting": len(rescore.get("ats_match_waiting", [])),
             "rechecked": len(rescore.get("rechecked", [])),
             "expired": len(this_run.get("expire") or []),
             "outcomes": dict(Counter(r["status"] for _, r in this_run["results"]))}

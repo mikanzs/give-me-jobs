@@ -181,6 +181,37 @@ def test_when_the_ai_fails_while_redoing_a_match_the_stored_ai_match_stays_out_o
     assert app.stale(row) == ["ats_reading"]  # tried again by the next Run
 
 
+def test_a_match_redone_when_the_ai_finds_nothing_to_quote_is_worked_out_not_left_waiting(app, sample_jobs):
+    """The AI answered, but the posting's text changed and holds no requirement to quote: the match the Job then gets
+    is stored, as a Run's evaluation stores it, rather than listed as waiting for the AI on every rescore."""
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, met(0, 0, partly="unknown"))
+    _as_stored_before_the_fix(app, uid)
+    app.tracker.update_job(uid, description=app.tracker.job(uid)["description"] + " Updated: see our careers page.")
+
+    app.llm = ats_ai([], ACME_RATINGS)  # no requirement to quote
+    done = app.rescore()
+
+    assert (done["ats_match_redone"], done["ats_match_waiting"]) == ([uid], [])
+    assert app.stale(app.tracker.job(uid)) == []
+    assert app.llm.asked["rate"] == 0
+    assert app.rescore()["ats_match_waiting"] == []  # never tried again
+
+
+def test_the_daily_report_says_which_matches_wait_for_the_ai(workspace, sample_jobs):
+    app = App(load_settings(workspace))
+    app.ingest(sample_jobs)
+    uid = job_of(app, "Acme AI")["uid"]
+    estimate(app, "Acme AI", ACME_REQUIREMENTS, ACME_RATINGS)
+    _as_stored_before_the_fix(app, uid)
+
+    app.llm = FakeAI(available=False)
+    report = reports.daily(app, {"rescore": app.rescore(), "results": []}).read_text(encoding="utf-8")
+
+    assert "ATS matches waiting for your AI option to be worked out again" in report and "**1**" in report
+
+
 def test_changed_answers_are_still_rechecked_while_the_ai_isnt_there_to_redo_the_match(workspace, sample_jobs):
     from helpers import answering
     app = App(load_settings(workspace))

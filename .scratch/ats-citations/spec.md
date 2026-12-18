@@ -53,7 +53,8 @@ Application answers or Preferences change, and none of them did.
 9. As the Candidate, I want `gmj rescore` to redo them at once when I ask, so that I don't have to wait for the next
    Run.
 10. As the Candidate, I want a Job's requirement analysis reused when its match is redone, so that fixing this costs
-    one rating call per Job, not two.
+    one rating call per CV the Job is matched on (the master CV, and its Tailored CV when it has one), with no
+    extraction.
 11. As the Candidate, I want a Job I have applied to or closed to keep the match it had then, so that my history
     isn't rewritten.
 12. As the Candidate, I want the Tailored CV's "after" value read the same way, so that before → after compares like
@@ -82,7 +83,9 @@ Application answers or Preferences change, and none of them did.
   freshness names what changed, so the sentence reads "worked out before … the way the ATS match is worked out
   changed"; it isn't said on a Job that keeps its scores (applied, closed, filtered out), as it is no change of the
   Candidate's. While the AI is away, or stops answering half-way, the AI match stays as it is, out of date, and
-  `gmj rescore` lists it as still to be worked out again.
+  `gmj rescore` and the daily report list it as still to be worked out again. When the AI answers but finds no
+  requirement to quote (the posting's text changed), the match it then gives is stored, as a Run's evaluation
+  stores it, and isn't tried again.
 - **Redoing reuses the stored requirement analysis** (kept by the posting's text), so only the rating is asked again.
 - **No change** to the formula, the tier, the rough estimate or the system (ATS model) part of the match.
 
